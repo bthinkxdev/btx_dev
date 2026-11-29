@@ -10,7 +10,9 @@ class Migration(migrations.Migration):
 
     dependencies = [
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
-        ("pages", "__latest__"),
+        # The migration that creates WebinarRegistration. Never "__latest__": that moves with every new website migration
+        # and `migrate` then refuses to run, because this one is already applied before its "dependency".
+        ("pages", "0011_webinars"),
         ("crm", "0008_mcp_oauth"),
     ]
 

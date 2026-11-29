@@ -1,7 +1,8 @@
 import uuid
-from datetime import date, timedelta
+from datetime import timedelta
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.validators import FileExtensionValidator
 from django.db import models
 from django.utils import timezone
@@ -244,40 +245,35 @@ class BlogPageSettings(models.Model):
 class SiteSettings(models.Model):
     """Single row: site-wide switches editable from the admin."""
 
-    diwali_enabled = models.BooleanField(
-        'Diwali Special on',
-        default=True,
-        help_text='Shows the Diwali chip in the navbar and the Diwali strip, lamps and CTA on the home page.',
+    xmas_enabled = models.BooleanField(
+        'Christmas theme on',
+        default=False,
+        help_text='Shows the Christmas theme on the website: the Bee in a Santa cap, and a visitor switch for the festive '
+                  'colours, tree, mini Santa and snow.',
     )
-    diwali_ends_on = models.DateField(
-        'Diwali Special ends on',
+    xmas_starts_on = models.DateField(
+        'Starts on',
         null=True,
         blank=True,
-        help_text='Optional. The Diwali Special switches itself off after this date.',
+        help_text='Optional. The theme stays hidden before this date.',
     )
-    diwali_date = models.DateField(
-        'Diwali day',
+    xmas_ends_on = models.DateField(
+        'Ends on',
         null=True,
         blank=True,
-        default=date(2026, 11, 8),
-        help_text='Drives the "days to Diwali" countdown on the home page. Leave empty to hide the countdown.',
+        help_text='Optional. The theme switches itself off after this date.',
     )
-    diwali_glitter_enabled = models.BooleanField(
-        'Golden glitter',
+    xmas_snow_enabled = models.BooleanField(
+        'Snow',
         default=True,
-        help_text='Floating golden glitter and the sparkle trail that follows the cursor.',
-    )
-    diwali_crackers_enabled = models.BooleanField(
-        'Crackers',
-        default=True,
-        help_text='Fireworks that burst when visitors click or tap, scroll, hover the offer button or send a form.',
+        help_text='A light snowfall at the top of the page.',
     )
 
     class Meta:
         verbose_name = 'Site settings'
         verbose_name_plural = 'Site settings'
 
-    CACHE_KEY = 'pages:site-settings'
+    CACHE_KEY = 'pages:site-settings:v2'      # changed with the fields, so an old cached row is never read
     CACHE_SECONDS = 60
 
     def __str__(self) -> str:
@@ -309,21 +305,20 @@ class SiteSettings(models.Model):
         cache.delete(self.CACHE_KEY)
         return result
 
-    @property
-    def diwali_active(self) -> bool:
-        from django.utils import timezone
+    def clean(self):
+        super().clean()
+        if self.xmas_starts_on and self.xmas_ends_on and self.xmas_ends_on < self.xmas_starts_on:
+            raise ValidationError({'xmas_ends_on': 'The end date cannot be before the start date.'})
 
-        if not self.diwali_enabled:
+    @property
+    def xmas_active(self) -> bool:
+        """Switched on, and today (India time) is inside the start and end dates. Both dates count; both are optional."""
+        if not self.xmas_enabled:
             return False
-        return not (self.diwali_ends_on and timezone.localdate() > self.diwali_ends_on)
-
-    @property
-    def days_to_diwali(self):
-        """Days left until Diwali day, 0 on the day itself, None when unset or already past."""
-        if not self.diwali_date:
-            return None
-        days = (self.diwali_date - timezone.localdate()).days
-        return days if days >= 0 else None
+        today = timezone.localdate()
+        if self.xmas_starts_on and today < self.xmas_starts_on:
+            return False
+        return not (self.xmas_ends_on and today > self.xmas_ends_on)
 
 
 class BlogPost(models.Model):

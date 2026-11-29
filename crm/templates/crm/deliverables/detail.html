@@ -105,6 +105,16 @@
         </form>
       </div></div>
 
+    {% if studio_tasks or can_studio %}
+    <div class="card"><div class="card-header"><h2 class="card-title">Studio work</h2><span class="muted">{{ studio_tasks|length }}</span></div>
+      <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+        {% for t in studio_tasks %}<li class="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm"><a class="font-medium text-gray-800 hover:text-brand-500 dark:text-white/90" href="{% url 'crm:studio_detail' t.pk %}">{{ t.number }}</a><span class="text-gray-500">{% if t.assignee %}{{ t.assignee|uname }}{% else %}Not assigned{% endif %}</span><span class="badge badge-{{ t.tone }}">{{ t.get_status_display }}</span></li>
+        {% empty %}<li class="muted px-5 py-3 text-sm">Nothing has been sent to the studio for this yet.</li>{% endfor %}
+      </ul>
+      {% if can_studio %}<form method="post" action="{% url 'crm:deliverable_action' d.pk 'studio' %}" class="border-t border-gray-100 p-4 dark:border-gray-800">{% csrf_token %}{% idem %}<div class="flex flex-wrap gap-2"><button class="btn btn-secondary btn-sm" data-loading-text="Sending…">Send one to the studio</button>{% if studio_room > 1 %}<button class="btn btn-primary btn-sm" name="all" value="1" data-loading-text="Sending…">Send all {{ studio_room }}</button>{% endif %}</div><p class="muted mt-2 text-theme-xs">It becomes a studio task for the coordinator to assign. When it is delivered it counts towards this item.</p></form>{% endif %}
+    </div>
+    {% endif %}
+
     <div class="card"><div class="card-header"><h2 class="card-title">Files and links</h2><span class="muted">{{ assets|length }}</span></div>
       <ul class="divide-y divide-gray-100 dark:divide-gray-800">
         {% for a in assets %}

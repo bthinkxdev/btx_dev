@@ -20,6 +20,18 @@ class LLMUnavailable(Exception):
     pass
 
 
+class LLMBusy(LLMUnavailable):
+    """The provider asked for a pause ("too many requests") of `wait` seconds."""
+
+    def __init__(self, wait: float, message: str):
+        super().__init__(message)
+        self.wait = wait
+
+
+class LLMGarbled(LLMUnavailable):
+    """The model answered, but not in a usable form. Asking again usually works."""
+
+
 def configured() -> bool:
     return bool(settings.CHATBOT_API_KEY)
 
@@ -69,3 +81,48 @@ def complete(messages: list[dict], *, max_tokens: int = 450, temperature: float 
         if r.status_code in (401, 403):   # bad key: the other model will not help
             break
     raise LLMUnavailable(last)
+
+
+def tool_models() -> list[str]:
+    """The configured model, then the fallback."""
+    return list(dict.fromkeys(m for m in (settings.CHATBOT_MODEL, settings.CHATBOT_FALLBACK_MODEL) if m))
+
+
+def converse(messages: list[dict], tools: list[dict], *, model: str, max_tokens: int = 1000, temperature: float = 0.2,
+             timeout: int = 20) -> dict:
+    """One turn of a chat in which the model may ask for tools. Returns the assistant message.
+
+    It tries once and never sleeps, so the web request that called it stays short: the caller decides whether to pause,
+    try the other model or give up."""
+    if not configured():
+        raise LLMUnavailable('no API key')
+    if not _take_daily_slot():
+        raise LLMUnavailable('daily AI limit reached')
+    try:
+        r = requests.post(
+            f'{settings.CHATBOT_BASE_URL}/chat/completions',
+            headers={'Authorization': f'Bearer {settings.CHATBOT_API_KEY}', 'Content-Type': 'application/json'},
+            json={'model': model, 'messages': messages, 'tools': tools, 'tool_choice': 'auto',
+                  'max_tokens': max_tokens, 'temperature': temperature},
+            timeout=timeout)
+    except requests.RequestException as exc:
+        logger.warning('LLM request failed (%s: %s)', model, exc.__class__.__name__)
+        raise LLMUnavailable(f'{model}: {exc.__class__.__name__}') from exc
+    if r.status_code == 200:
+        try:
+            message = r.json()['choices'][0]['message']
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            raise LLMUnavailable(f'{model}: bad response') from exc
+        if message.get('content') or message.get('tool_calls'):
+            return message
+        raise LLMGarbled(f'{model}: empty')
+    logger.warning('LLM error %s %s', r.status_code, r.text[:200])
+    if r.status_code == 429:
+        try:
+            wait = float(r.headers.get('retry-after', ''))
+        except ValueError:
+            wait = 20.0
+        raise LLMBusy(wait, f'{model}: too many requests')
+    if r.status_code == 400 and ('tool_use_failed' in r.text or 'Tool call validation failed' in r.text):
+        raise LLMGarbled(f'{model}: malformed tool call')
+    raise LLMUnavailable(f'{model}: HTTP {r.status_code}')

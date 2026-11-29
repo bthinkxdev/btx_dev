@@ -1,0 +1,2 @@
+{% load crm_tags %}<button type="button" class="btn" :class="listening ? 'btn-danger' : 'btn-secondary'" x-show="canListen" x-cloak @click="toggleMic()" :disabled="busy"
+        :aria-pressed="listening ? 'true' : 'false'" :aria-label="listening ? 'Stop listening and send' : 'Speak your question'" :title="listening ? 'Stop listening and send' : 'Speak your question'">{% icon 'mic' 18 %}</button>

@@ -250,6 +250,12 @@ CRM_IMAGE_REGION = os.environ.get('CRM_IMAGE_REGION', os.environ.get('AWS_S3_REG
 CRM_IMAGE_PREFIX = os.environ.get('CRM_IMAGE_PREFIX', 'crm-images').strip('/ ')
 CRM_IMAGE_MAX_MB = int(os.environ.get('CRM_IMAGE_MAX_MB', '25'))
 CRM_IMAGE_URL_SECONDS = int(os.environ.get('CRM_IMAGE_URL_SECONDS', '300'))
+# Videos and documents go from the browser straight to the bucket (the CRM never carries the bytes), so these limits are enforced by
+# the bucket itself. Without a bucket a file comes through the CRM, which is limited to CRM_SERVER_UPLOAD_MB (keep it under the web
+# server's own limit, for example nginx client_max_body_size).
+CRM_VIDEO_MAX_MB = int(os.environ.get('CRM_VIDEO_MAX_MB', '500'))
+CRM_DOC_MAX_MB = int(os.environ.get('CRM_DOC_MAX_MB', '50'))
+CRM_SERVER_UPLOAD_MB = int(os.environ.get('CRM_SERVER_UPLOAD_MB', '25'))
 
 # Key used to encrypt gateway secrets at rest. Keep it outside the database (env / secret
 # manager). Falls back to a key derived from SECRET_KEY for development only.
@@ -272,6 +278,9 @@ CHATBOT_MODEL = os.environ.get('CHATBOT_MODEL', 'llama-3.3-70b-versatile').strip
 CHATBOT_FALLBACK_MODEL = os.environ.get('CHATBOT_FALLBACK_MODEL', 'llama-3.1-8b-instant').strip()
 CHATBOT_DAILY_AI_LIMIT = int(os.environ.get('CHATBOT_DAILY_AI_LIMIT', '900'))  # stay inside the free quota
 CHATBOT_WHATSAPP_NUMBER = os.environ.get('CHATBOT_WHATSAPP_NUMBER', '917736094292').strip()
+
+# BEE, the admin's voice assistant on the owner dashboard: the name she greets and answers to.
+BEE_OWNER_NAME = os.environ.get('BEE_OWNER_NAME', '').strip() or 'Joseph'
 
 # Upload limits (Part 15.1)
 CRM_MAX_UPLOAD_MB = int(os.environ.get('CRM_MAX_UPLOAD_MB', '10'))

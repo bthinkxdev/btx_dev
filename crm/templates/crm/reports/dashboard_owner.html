@@ -4,7 +4,7 @@
 {% can 'business_desk' 'view' as has_desk %}{% if has_desk %}
 <nav class="mb-4 flex gap-2 border-b border-gray-200 dark:border-gray-800" aria-label="Owner views">
   <a href="{% url 'crm:dashboard_owner' %}" class="-mb-px border-b-2 border-brand-500 px-4 py-3 text-sm font-medium text-brand-500" aria-current="page">Overview</a>
-  <a href="{% url 'crm:dashboard_owner' %}?tab=ai" class="-mb-px border-b-2 border-transparent px-4 py-3 text-sm font-medium text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white">Business analytics AI</a>
+  <a href="{% url 'crm:dashboard_owner' %}?tab=ai" class="-mb-px inline-flex items-center gap-1.5 border-b-2 border-transparent px-4 py-3 text-sm font-medium text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white">{% icon 'bee' 18 %} BEE</a>
 </nav>
 {% endif %}
 {% include "crm/reports/_dashboard_head.html" %}{% endblock %}
@@ -15,11 +15,13 @@
   <div class="card-body"><div id="trend-chart" class="min-h-72"></div><p class="mt-2 text-theme-xs text-gray-500">Invoiced is billed value before tax; collected is cash received. Revenue (recognised) is on the profit and loss.</p></div></div>
 {{ charts.trend|json_script:"trend-data" }}
 {% endif %}
+{% if desk %}{% include "crm/desk/_overview.html" %}{% endif %}
 {% include "crm/reports/_configure.html" %}
 {% endblock %}
 {% block extra_js %}
+{% if charts.trend or desk %}<script src="{% static 'crm/vendor/apexcharts.min.js' %}"></script>{% endif %}
+{% if desk %}<script src="{% asset 'crm/js/assistant-voice.js' %}"></script>{% endif %}
 {% if charts.trend %}
-<script src="{% static 'crm/vendor/apexcharts.min.js' %}"></script>
 <script>
   (function () {
     var d = JSON.parse(document.getElementById('trend-data').textContent);

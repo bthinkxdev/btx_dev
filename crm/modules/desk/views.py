@@ -1,10 +1,11 @@
-"""The AI business staff: a Dashboard tab and an Analyst tab for the owner, plus goals and business-plan upload."""
+"""BEE, the AI business assistant: the chat tab and the desk's part of the owner's overview, plus goals and the business plan.
+The chat's own endpoints are in `chat`."""
 from __future__ import annotations
 
-import logging
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
+from django.conf import settings
 from django.contrib import messages
 from django.core.files.base import ContentFile
 from django.core.cache import cache
@@ -15,18 +16,17 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from crm.core import audit, india, llm, permissions
-from crm.core.views import json_body, staff_required
+from crm.core.views import staff_required
 from crm.models import BusinessGoal, BusinessPlan, DeskAction, DeskBriefing
 from crm.models.desk import METRIC_CHOICES, MONEY_METRICS
 
-from . import assistant, metrics, plan as plan_svc, rules
+from . import assistant, chat, metrics, plan as plan_svc, rules
 
-logger = logging.getLogger('crm.desk')
 MODULE = 'business_desk'
 
 
 def _gate(request, action: str = 'view') -> None:
-    """The business staff sees the whole company, so company-wide access is required, not just the permission."""
+    """BEE sees the whole company, so company-wide access is required, not just the permission."""
     permissions.require(request.user, MODULE, action, request)
     if not permissions.has_scope(request.user, MODULE, action, 'company'):
         permissions.denied(request.user, MODULE, action, request, detail='needs company-wide access')
@@ -42,58 +42,58 @@ def _month(value: str | None) -> date:
 
 # ------------------------------------------------------------------ the two tabs
 def home_url() -> str:
-    """The business analytics AI is the second tab of the owner dashboard, not a page of its own."""
+    """BEE is the second tab of the owner dashboard, not a page of its own."""
     return f"{reverse('crm:dashboard_owner')}?tab=ai"
+
+
+def overview_url() -> str:
+    """The first tab, where the briefing, the day's figures and the suggested actions are."""
+    return f"{reverse('crm:dashboard_owner')}#bee-briefing"
 
 
 @staff_required
 def desk_home(request):
-    """Old address: send people to the owner dashboard's AI tab."""
+    """Old address: send people to the chat."""
     return redirect(home_url())
 
 
 def render_home(request):
-    """Draws the AI tab. Called by the owner dashboard view when it is asked for ?tab=ai."""
+    """Draws the chat. Called by the owner dashboard view when it is asked for ?tab=ai."""
     _gate(request)
+    owner = settings.BEE_OWNER_NAME
+    config = {
+        'owner': owner, 'greeting': assistant.greeting(metrics.full_context(), owner),
+        'can_change': chat.can_change(request.user), 'max_file_mb': chat.MAX_FILE_MB, 'max_files': chat.MAX_FILES,
+        'starters': ['What happened today?', 'Show my latest leads', 'Add a new lead', 'What should I do today?',
+                     'Which customers might we lose?', 'Who is delayed and who is going well?'],
+        'urls': {'chats': reverse('crm:bee_chats'), 'chat': reverse('crm:bee_chat', args=[0]),
+                 'edit': reverse('crm:bee_chat_edit', args=[0, 'verb']), 'send': reverse('crm:bee_send'),
+                 'step': reverse('crm:bee_step', args=[0]), 'stop': reverse('crm:bee_stop', args=[0]),
+                 'retry': reverse('crm:bee_retry', args=[0]), 'change': reverse('crm:bee_change', args=[0, 'verb']),
+                 'upload': reverse('crm:bee_file_upload'), 'file': reverse('crm:bee_file', args=[0]),
+                 'suggestion': reverse('crm:desk_action', args=[0, 'verb'])},
+    }
+    return render(request, 'crm/desk/index.html', {'config': config, 'ai_on': llm.configured()})
+
+
+def overview_context(user) -> dict:
+    """The business desk's part of the Overview tab, for those who may see the whole company."""
+    if not (permissions.has_perm(user, MODULE, 'view') and permissions.has_scope(user, MODULE, 'view', 'company')):
+        return {}
     today = india.today()
     ctx = metrics.full_context(today)
     if not DeskAction.objects.filter(for_date=today).exists():
         rules.suggest_actions(ctx, today)        # first visit of the day: fill the suggestions list once
     comp = [ctx['compare'][k] for k in ('leads_created', 'leads_won', 'won_value', 'collected', 'invoiced', 'delivered',
                                        'clients_onboarded', 'leads_lost')]
-    team = sorted(ctx['team'], key=lambda p: ({'red': 0, 'amber': 1, 'green': 2}[p['status']], p['name']))
-    active_plan = plan_svc.active_plan()
-    return render(request, 'crm/desk/index.html', {
-        'ctx': ctx, 'comp': comp, 'team': team, 'trend': metrics.trend(today),
-        'briefing': assistant.latest_briefing(today),
+    return {'desk': {
+        'ctx': ctx, 'comp': comp, 'trend': metrics.trend(today),
+        'team': sorted(ctx['team'], key=lambda p: ({'red': 0, 'amber': 1, 'green': 2}[p['status']], p['name'])),
+        'briefing': assistant.latest_briefing(today), 'strengths': rules.strengths(ctx), 'plan': plan_svc.active_plan(),
         'actions': DeskAction.objects.filter(for_date=today, status='suggested').select_related('assignee', 'lead'),
-        'handled_actions': DeskAction.objects.filter(for_date=today).exclude(status='suggested').select_related('assignee')[:6],
-        'strengths': rules.strengths(ctx), 'ai_on': llm.configured(), 'plan': active_plan,
-        'can_configure': permissions.has_perm(request.user, MODULE, 'configure'),
-        'can_approve': permissions.has_perm(request.user, MODULE, 'approve'),
-        'suggestions': ['What happened today?', 'Who is delayed and who is going well?', 'What should I do today?',
-                        'What is planned for tomorrow?', 'Which customers might we lose?',
-                        'Compare today with yesterday', 'What are our weak areas against the plan?',
-                        'Plan for next month'],
-        'today': today,
-    })
-
-
-@staff_required
-@require_POST
-def desk_ask(request):
-    if not (permissions.has_perm(request.user, MODULE, 'view') and permissions.has_scope(request.user, MODULE, 'view', 'company')):
-        return JsonResponse({'ok': False, 'error': 'You do not have access to the business staff.'}, status=403)
-    data = json_body(request)
-    history = data.get('history') if isinstance(data.get('history'), list) else []
-    question = str(data.get('question', ''))
-    try:
-        result = assistant.ask(question, history)
-    except Exception:
-        logger.exception('Business staff could not answer')
-        return JsonResponse({'ok': False, 'error': 'Something went wrong reading the numbers. Please try again.'}, status=500)
-    audit.log('desk.asked', request.user, actor=request.user, changes={'q': question[:120], 'intents': result['intents']})
-    return JsonResponse({'ok': True, **result})
+        'handled': DeskAction.objects.filter(for_date=today).exclude(status='suggested').select_related('assignee')[:6],
+        'can_approve': permissions.has_perm(user, MODULE, 'approve'),
+    }}
 
 
 @staff_required
@@ -103,10 +103,10 @@ def desk_briefing_generate(request):
     key = f'desk:brief:{request.user.pk}'
     if not cache.add(key, 1, 45):                 # a double-click must not cost two AI calls
         messages.info(request, 'A briefing was just written. Give it a few seconds.')
-        return redirect(home_url())
+        return redirect(overview_url())
     assistant.generate_briefing('manual')
     messages.success(request, 'Briefing written from the latest numbers.')
-    return redirect(home_url())
+    return redirect(overview_url())
 
 
 @staff_required
@@ -115,7 +115,7 @@ def desk_actions_refresh(request):
     _gate(request)
     made = rules.suggest_actions(metrics.full_context(fresh=True))
     messages.success(request, f'{made} new suggestion{"" if made == 1 else "s"} added.' if made else 'No new suggestions right now.')
-    return redirect(home_url())
+    return redirect(overview_url())
 
 
 @staff_required
@@ -231,8 +231,8 @@ def desk_plan_review(request, pk):
             messages.error(request, str(exc))
             return redirect('crm:desk_plan_review', pk=pk)
         cache.delete(f'desk:ctx:{india.today().isoformat()}')
-        messages.success(request, f'Plan saved with {saved} goal{"" if saved == 1 else "s"}. The business staff now measures you against it.')
-        return redirect(home_url())
+        messages.success(request, f'Plan saved with {saved} goal{"" if saved == 1 else "s"}. BEE now measures you against it.')
+        return redirect(overview_url())
     existing = {g.metric: float(g.target) for g in BusinessGoal.objects.filter(month=month)}
     return render(request, 'crm/desk/plan_review.html', {
         'plan': plan, 'month': month, 'metrics': METRIC_CHOICES, 'existing': existing,

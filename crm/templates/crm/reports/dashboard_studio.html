@@ -1,0 +1,25 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}{{ title }}{% endblock %}
+{% block page_header %}{% include "crm/reports/_dashboard_head.html" %}{% endblock %}
+{% block content %}
+{% include "crm/reports/_cards.html" %}
+<div class="grid grid-cols-1 gap-6 xl:grid-cols-2">
+  <div class="card"><div class="card-header"><h2 class="card-title">By kind of work</h2></div>
+    <div class="overflow-x-auto"><table class="table-base w-full">
+      <thead><tr><th class="th">Kind</th><th class="th">In progress</th><th class="th">Delivered</th><th class="th">Revisions</th></tr></thead>
+      <tbody>{% for r in by_category %}<tr><td class="td td-strong" data-label="Kind">{{ r.label }}</td><td class="td" data-label="In progress">{{ r.active }}</td><td class="td" data-label="Delivered">{{ r.delivered }}</td><td class="td" data-label="Revisions">{{ r.revisions }}</td></tr>
+      {% empty %}<tr><td class="td muted" colspan="4">No studio work yet.</td></tr>{% endfor %}</tbody>
+    </table></div></div>
+  <div class="card"><div class="card-header"><h2 class="card-title">Who has the work</h2><a class="link text-sm" href="{% url 'crm:studio_team' %}">Team load</a></div>
+    <div class="overflow-x-auto"><table class="table-base w-full">
+      <thead><tr><th class="th">Person</th><th class="th">Role</th><th class="th">Open</th><th class="th">Late</th><th class="th">Waiting on client</th></tr></thead>
+      <tbody>{% for w in workload %}<tr><td class="td td-strong" data-label="Person">{{ w.name }}</td><td class="td" data-label="Role">{{ w.role }}</td><td class="td" data-label="Open">{{ w.active }}</td><td class="td {% if w.late %}text-error-600{% endif %}" data-label="Late">{{ w.late }}</td><td class="td" data-label="Waiting on client">{{ w.waiting }}</td></tr>
+      {% empty %}<tr><td class="td muted" colspan="5">Nobody has any work.</td></tr>{% endfor %}</tbody>
+    </table></div></div>
+  <div class="card xl:col-span-2"><div class="card-header"><h2 class="card-title">Clients who ask for the most changes</h2><span class="text-theme-xs text-gray-500">All time</span></div>
+    <ul class="divide-y divide-gray-100 dark:divide-gray-800">{% for r in revising %}
+      <li class="flex items-center justify-between gap-3 px-5 py-3 text-sm"><span>{{ r.client__display_name }}</span><span class="text-gray-500">{{ r.revisions }} change round{{ r.revisions|pluralize }} on {{ r.tasks }} task{{ r.tasks|pluralize }}</span></li>
+    {% empty %}<li class="muted px-5 py-4">No changes have been asked for.</li>{% endfor %}</ul></div>
+</div>
+{% include "crm/reports/_configure.html" %}
+{% endblock %}

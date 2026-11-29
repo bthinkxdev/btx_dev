@@ -1,0 +1,62 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}Client work{% endblock %}
+{% block page_header %}
+<div class="mb-5 flex flex-wrap items-start justify-between gap-3">
+  <div><h1 class="page-title">Client work</h1><p class="muted mt-1">Everything in progress, who has it, and what is next. Start with the red and amber ones.</p></div>
+  <div class="flex flex-wrap gap-2">
+    {% if can_team %}<a href="{% url 'crm:studio_team' %}" class="btn btn-secondary">Team load</a>{% endif %}
+    <a href="{% url 'crm:studio_requirements' %}" class="btn btn-secondary">Submissions</a>
+    {% if can_upload %}<a href="{% url 'crm:studio_new' %}" class="btn btn-secondary">{% icon 'plus' 18 %} New request</a>{% endif %}
+    {% if can_upload %}<a href="{% url 'crm:studio_upload' %}" class="btn btn-primary">{% icon 'plus' 18 %} Upload for a client</a>{% endif %}
+  </div>
+</div>
+{% endblock %}
+{% block content %}
+{% if queue is not None %}{% include "crm/partials/install_card.html" %}{% endif %}
+<div class="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
+  <a href="{% url 'crm:studio_list' %}?quick=overdue" class="card p-4"><p class="text-theme-xs text-gray-500">Overdue</p><p class="text-title-sm mt-1 font-bold {% if counts.overdue %}text-error-600{% else %}text-gray-800 dark:text-white/90{% endif %}">{{ counts.overdue }}</p></a>
+  <a href="{% url 'crm:studio_list' %}?quick=unassigned" class="card p-4"><p class="text-theme-xs text-gray-500">Not assigned yet</p><p class="text-title-sm mt-1 font-bold {% if counts.unassigned %}text-warning-600{% else %}text-gray-800 dark:text-white/90{% endif %}">{{ counts.unassigned }}</p></a>
+  <a href="{% url 'crm:studio_list' %}?status=coordinator_review" class="card p-4"><p class="text-theme-xs text-gray-500">Under coordinator review</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ counts.coordinator_review }}</p></a>
+  <a href="{% url 'crm:studio_list' %}?status=clarification" class="card p-4"><p class="text-theme-xs text-gray-500">Awaiting clarification</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ counts.clarification }}</p></a>
+  <a href="{% url 'crm:studio_list' %}?status=editing" class="card p-4"><p class="text-theme-xs text-gray-500">In progress</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ counts.being_edited }}</p></a>
+  <a href="{% url 'crm:studio_list' %}?quick=review" class="card p-4"><p class="text-theme-xs text-gray-500">Internal review</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ counts.internal_review }}</p></a>
+  <a href="{% url 'crm:studio_list' %}?quick=client" class="card p-4"><p class="text-theme-xs text-gray-500">With the client</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ counts.client_review }}</p></a>
+  <a href="{% url 'crm:studio_list' %}?quick=revisions" class="card p-4"><p class="text-theme-xs text-gray-500">Revisions</p><p class="text-title-sm mt-1 font-bold {% if counts.revision %}text-warning-600{% else %}text-gray-800 dark:text-white/90{% endif %}">{{ counts.revision }}</p></a>
+  <a href="{% url 'crm:studio_list' %}?status=approved" class="card p-4"><p class="text-theme-xs text-gray-500">Approved</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ counts.approved }}</p></a>
+  <a href="{% url 'crm:studio_list' %}?status=delivered" class="card p-4"><p class="text-theme-xs text-gray-500">Delivered</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ counts.delivered }}</p></a>
+  <a href="{% url 'crm:studio_list' %}" class="card p-4"><p class="text-theme-xs text-gray-500">All work</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ counts.total }}</p></a>
+  <a href="{% url 'crm:studio_requirements' %}" class="card p-4"><p class="text-theme-xs text-gray-500">Submissions</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ counts.submissions }}</p></a>
+  <a href="{% url 'crm:studio_list' %}?status=on_hold" class="card p-4"><p class="text-theme-xs text-gray-500">On hold</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ counts.on_hold }}</p></a>
+</div>
+
+{% if attention is not None %}
+<section class="card mb-5" aria-labelledby="h-att">
+  <div class="card-header"><h2 id="h-att" class="card-title">Needs your action {% if attention %}{% badge 'overdue' attention|length %}{% endif %}</h2><a class="btn-link text-sm" href="{% url 'crm:studio_list' %}?quick=attention">See all</a></div>
+  {% if attention %}<ul class="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 lg:grid-cols-5">{% for a in attention %}{% include "crm/studio/_card.html" with a=a is_client=False %}{% endfor %}</ul>
+  {% else %}<p class="px-5 py-6 text-sm text-gray-500">Nothing is waiting for you.</p>{% endif %}
+</section>
+{% endif %}
+
+{% if extras %}
+<section class="card mb-5" aria-labelledby="h-ex">
+  <div class="card-header"><h2 id="h-ex" class="card-title">Outside the package <span class="badge badge-amber">{{ extras_total }}</span></h2><a class="btn-link text-sm" href="{% url 'crm:studio_packages' %}">Client packages</a></div>
+  <ul class="divide-y divide-gray-100 text-sm dark:divide-gray-800">{% for x in extras %}
+    <li class="flex flex-wrap items-center justify-between gap-2 px-5 py-3"><span><a class="btn-link font-medium" href="{% url 'crm:studio_detail' x.task_id %}">{{ x.task.number }}</a> · {{ x.task.client.display_name }}<span class="block text-theme-xs text-gray-500">{{ x.get_kind_display }}: {{ x.detail }}</span></span><a class="btn btn-secondary btn-sm" href="{% url 'crm:studio_detail' x.task_id %}">Decide</a></li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if queue is not None %}
+<section class="card mb-5" aria-labelledby="h-q">
+  <div class="card-header"><h2 id="h-q" class="card-title">My work queue {% if queue %}<span class="badge badge-brand">{{ queue|length }}</span>{% endif %}</h2></div>
+  {% if queue %}<ul class="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 lg:grid-cols-5">{% for a in queue %}{% include "crm/studio/_card.html" with a=a is_client=False %}{% endfor %}</ul>
+  {% else %}<p class="px-5 py-6 text-sm text-gray-500">Nothing is waiting for you. New work appears here the moment it is assigned.</p>{% endif %}
+</section>
+{% endif %}
+
+<section class="card" aria-labelledby="h-rec">
+  <div class="card-header"><h2 id="h-rec" class="card-title">Latest activity</h2><a class="btn-link text-sm" href="{% url 'crm:studio_list' %}">All work</a></div>
+  {% if recent %}<ul class="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 lg:grid-cols-5">{% for a in recent %}{% include "crm/studio/_card.html" with a=a is_client=False %}{% endfor %}</ul>
+  {% else %}<div class="px-6 py-10 text-center"><p class="text-base font-medium text-gray-800 dark:text-white/90">No work yet</p><p class="muted mt-1">It appears here as soon as a client sends something.</p></div>{% endif %}
+</section>
+{% endblock %}

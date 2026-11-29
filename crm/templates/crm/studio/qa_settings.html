@@ -1,0 +1,44 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}Quality checks{% endblock %}
+{% block page_header %}
+<div class="mb-5">
+  <h1 class="page-title">Quality checks</h1>
+  <p class="muted mt-1">What the team checks before work goes to the client, for each kind of work. Someone other than the person who made it ticks each one. Every check must pass on the latest version before it can be sent. Photo editing has no checklist.</p>
+</div>
+{% endblock %}
+{% block content %}
+<div class="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Kind of work">
+  {% for k, l in categories %}<a href="?category={{ k }}" class="btn btn-sm {% if k == category %}btn-primary{% else %}btn-secondary{% endif %}">{{ l }}</a>{% endfor %}
+</div>
+<div x-data="{ f: { item: '', label: '', sort: 100 }, editing: false,
+     edit(q) { this.f = q; this.editing = true; this.$nextTick(() => this.$refs.label.focus()); },
+     reset() { this.f = { item: '', label: '', sort: 100 }; this.editing = false; } }">
+<section class="card mb-5" aria-labelledby="h-q">
+  <div class="card-header"><h2 id="h-q" class="card-title">{{ category_label }}: {{ items|length }} check{{ items|length|pluralize }}</h2></div>
+  <div class="overflow-x-auto"><table class="table-base w-full">
+    <thead><tr><th class="th">Check</th><th class="th">Order</th><th class="th"><span class="sr-only">Actions</span></th></tr></thead>
+    <tbody>
+      {% for i in items %}
+      <tr class="{% if not i.is_active %}opacity-60{% endif %}">
+        <td class="td" data-label="Check">{{ i.label }}{% if not i.is_active %} <span class="badge badge-grey">Switched off</span>{% endif %}</td>
+        <td class="td" data-label="Order">{{ i.sort }}</td>
+        <td class="td text-right">
+          <button type="button" class="btn-link text-sm" data-q="{{ i.json }}" @click="edit(JSON.parse($el.dataset.q))">Edit</button>
+          <form method="post" class="inline">{% csrf_token %}{% idem %}<input type="hidden" name="do" value="toggle"><input type="hidden" name="category" value="{{ category }}"><input type="hidden" name="item" value="{{ i.pk }}"><button class="btn-link ml-3 text-sm">{% if i.is_active %}Switch off{% else %}Switch on{% endif %}</button></form>
+        </td>
+      </tr>
+      {% empty %}<tr><td class="td" colspan="3"><span class="text-gray-500">No checks for this kind of work. It goes to the client without a check.</span></td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+<section class="card" aria-labelledby="h-add">
+  <div class="card-header"><h2 id="h-add" class="card-title" x-text="editing ? 'Change this check' : 'Add a check'">Add a check</h2></div>
+  <form method="post" class="card-body grid grid-cols-1 gap-4 md:grid-cols-2">{% csrf_token %}{% idem %}
+    <input type="hidden" name="category" value="{{ category }}"><input type="hidden" name="item" :value="f.item">
+    <div class="md:col-span-2"><label class="form-label" for="q-label">What is checked</label><input id="q-label" x-ref="label" name="label" x-model="f.label" class="form-input" maxlength="200" required></div>
+    <div><label class="form-label" for="q-sort">Order</label><input id="q-sort" type="number" name="sort" x-model="f.sort" class="form-input"></div>
+    <div class="flex items-end justify-end gap-3"><button type="button" class="btn btn-secondary" x-show="editing" @click="reset()">Cancel</button><button class="btn btn-primary">Save check</button></div>
+  </form>
+</section>
+</div>
+{% endblock %}

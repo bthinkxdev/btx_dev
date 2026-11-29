@@ -22,6 +22,7 @@ from crm.modules.reports import catalogue
 from .base import CrmTestCase
 
 PUBLIC_APP_FILES = {'/crm/manifest.webmanifest', '/crm/service-worker.js'}      # installable phone app: public on purpose
+LEGACY_REDIRECTS = {'/crm/images/'}                                              # the module's old address: it only redirects, and reveals nothing
 SKIP_PARAMS = {'action', 'token', 'order', 'contact_id', 'rule_id', 'source_key', 'model_name', 'provider'}
 SLUGS = {'key': ['owner'], 'slug': [r.slug for r in catalogue.REPORTS]}
 # url-name prefix -> dataset key (first match wins)
@@ -225,6 +226,9 @@ class CrawlTest(CrmTestCase):
                 continue
             if url in PUBLIC_APP_FILES:                       # the phone must read these before anyone signs in
                 self.assertEqual(r.status_code, 200, url)
+                continue
+            if url in LEGACY_REDIRECTS:                       # moves to the new address, where signing in is asked for
+                self.assertEqual((r.status_code, r['Location']), (307, '/crm/studio/'), url)
                 continue
             self.assertIn(r.status_code, (302, 401, 403, 404, 405), url)
             if r.status_code == 302:

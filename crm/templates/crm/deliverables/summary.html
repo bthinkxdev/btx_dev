@@ -19,6 +19,12 @@
   </div>
 </div>
 
+{% if billing_periods %}
+<div class="mb-4 rounded-xl border border-gray-200 bg-white p-4 text-sm text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300" aria-label="Billing and delivery periods">
+  <p><strong>Delivery month:</strong> {{ period|date:"j F Y" }} to the end of the month. <strong>Billing periods</strong> follow the contract start date, so they are different:</p>
+  <ul class="mt-2 space-y-1">{% for b in billing_periods %}<li>{{ b.line|truncatechars:44 }}: {{ b.start|date:"j M" }} to {{ b.end|date:"j M Y" }}{% if b.invoice %} · <a class="link" href="{% url 'crm:invoice_detail' b.invoice.pk %}">{{ b.invoice.display_number }}</a>{% endif %} {% badge b.state.key b.state.label b.state.tone %}</li>{% endfor %}</ul>
+</div>
+{% endif %}
 <div class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
   <div class="card p-4"><p class="text-theme-xs text-gray-500">Delivered</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ summary.delivered }} of {{ summary.promised }}</p></div>
   <div class="card p-4"><p class="text-theme-xs text-gray-500">Complete</p><p class="text-title-sm mt-1 font-bold {% if summary.percent >= 100 %}text-success-600{% else %}text-gray-800 dark:text-white/90{% endif %}">{{ summary.percent }}%</p></div>
@@ -38,6 +44,21 @@
   </ul>
 </div>
 {% empty %}
-<div class="card"><div class="card-body">{% include "crm/components/empty_state.html" with title="Nothing was due this month" text="Deliverables appear here once the client has a monthly plan." icon="tasks" %}</div></div>
+<div class="card mb-4"><div class="card-body">{% include "crm/components/empty_state.html" with title="Nothing was due this month" text="Deliverables appear here once the client has a monthly plan." icon="tasks" %}</div></div>
 {% endfor %}
+{% if studio %}
+<section class="card mt-6" aria-labelledby="h-studio">
+  <div class="card-header"><h2 id="h-studio" class="card-title">Studio work</h2><span class="muted">Included in the email summary</span></div>
+  <div class="card-body grid grid-cols-3 gap-3 text-sm">
+    <div><p class="dl-label">Requests received</p><p class="text-title-sm font-bold text-gray-800 dark:text-white/90">{{ studio.received }}</p></div>
+    <div><p class="dl-label">Delivered</p><p class="text-title-sm font-bold text-gray-800 dark:text-white/90">{{ studio.delivered }}</p></div>
+    <div><p class="dl-label">Rounds of changes</p><p class="text-title-sm font-bold text-gray-800 dark:text-white/90">{{ studio.revisions }}</p></div>
+  </div>
+  <ul class="divide-y divide-gray-100 border-t border-gray-100 text-sm dark:divide-gray-800 dark:border-gray-800">
+    {% for k in studio.by_kind %}<li class="flex justify-between gap-3 px-5 py-2"><span>{{ k.label }}</span><span class="text-gray-500">{{ k.received }} received, {{ k.delivered }} delivered</span></li>{% endfor %}
+    {% for p in studio.published %}<li class="px-5 py-2"><strong>{{ p.get_channel_display }}</strong> · {{ p.published_at|d }} · {{ p.task.title }}{% if p.url %} · <a class="link break-all" href="{{ p.url }}" rel="noopener noreferrer" target="_blank">{{ p.url }}</a>{% endif %}</li>{% endfor %}
+    {% for r in studio.ads %}<li class="px-5 py-2">Ad: <strong>{{ r.ad.name }}</strong> ({{ r.ad.get_platform_display }}) · {{ r.ad.get_status_display }}{% if r.result %} · {{ r.result }}{% endif %}</li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
 {% endblock %}

@@ -27,8 +27,9 @@ DEFAULT_SERIES = {
     'TKT': ('Support ticket', 'TKT'),
     'PRJ': ('Project', 'PRJ'),
     'PL': ('Payment link', 'PL'),
-    'SUB': ('Photo submission', 'SUB'),
-    'IMG': ('Client photo', 'IMG'),
+    'SUB': ('Client requirement', 'SUB'),
+    'IMG': ('Client photo task', 'IMG'),
+    'TSK': ('Client work task', 'TSK'),
 }
 
 

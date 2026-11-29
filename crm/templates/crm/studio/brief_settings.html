@@ -1,0 +1,54 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}Request questions{% endblock %}
+{% block page_header %}
+<div class="mb-5">
+  <h1 class="page-title">Request questions</h1>
+  <p class="muted mt-1">What a client is asked for each kind of work. Reword a question, add one, or switch one off. Requests already sent keep the question as it was asked.</p>
+</div>
+{% endblock %}
+{% block content %}
+<div class="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Kind of work">
+  {% for k, l in categories %}<a href="?category={{ k }}" class="btn btn-sm {% if k == category %}btn-primary{% else %}btn-secondary{% endif %}">{{ l }}</a>{% endfor %}
+</div>
+
+<div x-data="{ f: { key: '', label: '', kind: 'text', choices: '', help_text: '', sort: 100, required: false }, editing: false,
+     edit(q) { this.f = q; this.editing = true; this.$nextTick(() => this.$refs.label.focus()); },
+     reset() { this.f = { key: '', label: '', kind: 'text', choices: '', help_text: '', sort: 100, required: false }; this.editing = false; } }">
+<section class="card mb-5" aria-labelledby="h-q">
+  <div class="card-header"><h2 id="h-q" class="card-title">{{ category_label }}: {{ fields|length }} question{{ fields|length|pluralize }}</h2></div>
+  <div class="overflow-x-auto">
+    <table class="table-base w-full">
+      <thead><tr><th class="th">Question</th><th class="th">Answer</th><th class="th">Needed</th><th class="th">Order</th><th class="th"><span class="sr-only">Actions</span></th></tr></thead>
+      <tbody>
+        {% for q in fields %}
+        <tr class="{% if not q.is_active %}opacity-60{% endif %}">
+          <td class="td" data-label="Question">{{ q.label }}{% if not q.is_active %} <span class="badge badge-grey">Switched off</span>{% endif %}{% if q.help_text %}<p class="text-theme-xs text-gray-500">{{ q.help_text }}</p>{% endif %}</td>
+          <td class="td" data-label="Answer">{{ q.get_kind_display }}{% if q.choice_list %}<p class="text-theme-xs text-gray-500">{{ q.choice_list|join:", "|truncatechars:80 }}</p>{% endif %}</td>
+          <td class="td" data-label="Needed">{% if q.required %}Yes{% else %}No{% endif %}</td>
+          <td class="td" data-label="Order">{{ q.sort }}</td>
+          <td class="td text-right">
+            <button type="button" class="btn-link text-sm" data-q="{{ q.json }}" @click="edit(JSON.parse($el.dataset.q))">Edit</button>
+            <form method="post" class="inline">{% csrf_token %}{% idem %}<input type="hidden" name="do" value="toggle"><input type="hidden" name="category" value="{{ category }}"><input type="hidden" name="key" value="{{ q.key }}"><button class="btn-link ml-3 text-sm">{% if q.is_active %}Switch off{% else %}Switch on{% endif %}</button></form>
+          </td>
+        </tr>
+        {% empty %}<tr><td class="td" colspan="5"><span class="text-gray-500">No questions yet for this kind of work.</span></td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card" aria-labelledby="h-add">
+  <div class="card-header"><h2 id="h-add" class="card-title" x-text="editing ? 'Change this question' : 'Add a question'">Add a question</h2></div>
+  <form method="post" class="card-body grid grid-cols-1 gap-4 md:grid-cols-2">{% csrf_token %}{% idem %}
+    <input type="hidden" name="do" value="save"><input type="hidden" name="category" value="{{ category }}"><input type="hidden" name="key" :value="f.key">
+    <div class="md:col-span-2"><label class="form-label" for="q-label">Question</label><input id="q-label" x-ref="label" name="label" x-model="f.label" class="form-input" maxlength="200" required></div>
+    <div><label class="form-label" for="q-kind">Kind of answer</label><select id="q-kind" name="kind" x-model="f.kind" class="form-select">{% for k, l in kinds %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+    <div><label class="form-label" for="q-sort">Order</label><input id="q-sort" type="number" name="sort" x-model="f.sort" class="form-input"></div>
+    <div class="md:col-span-2" x-show="f.kind === 'choice' || f.kind === 'multichoice'"><label class="form-label" for="q-ch">Choices, one on each line</label><textarea id="q-ch" name="choices" rows="4" x-model="f.choices" class="form-textarea"></textarea></div>
+    <div class="md:col-span-2"><label class="form-label" for="q-help">Hint under the question (optional)</label><input id="q-help" name="help_text" x-model="f.help_text" class="form-input" maxlength="300"></div>
+    <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="required" value="1" x-model="f.required" class="form-checkbox-box"> The client must answer</label>
+    <div class="flex items-center justify-end gap-3 md:col-span-2"><button type="button" class="btn btn-secondary" x-show="editing" @click="reset()">Cancel</button><button class="btn btn-primary">Save question</button></div>
+  </form>
+</section>
+</div>
+{% endblock %}

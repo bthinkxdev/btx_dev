@@ -2627,134 +2627,188 @@ select.form-control{cursor:pointer}
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   DIWALI SPECIAL — built from the site's own components (badge, btn, form-control, cards).
-   Switched on/off from Django admin > Site settings. Effects: assets/diwali.js (WebGL).
+   CHRISTMAS THEME. Switched on/off, with start and end dates, from Django admin > Site settings.
+   Everything under html.btx-xmas-on applies once the visitor turns Christmas mode on (assets/xmas.js).
 ═══════════════════════════════════════════════════════════════ */
-.navbar-pill{max-width:960px}
 
-/* nav: a normal pill link with a small marker, a ghost button in the menus */
-.pill-links a.nav-offer{color:var(--accent);display:inline-flex;align-items:center;gap:7px}
-.pill-links a.nav-offer::before{
-  content:'';width:6px;height:6px;border-radius:50%;background:var(--accent);
-  animation:offerDot 2.4s ease-in-out infinite;
-}
-@keyframes offerDot{0%,100%{opacity:.35}50%{opacity:1}}
-.nav-offer-block{display:flex;justify-content:center;width:100%;margin-bottom:16px}
-
-/* announcement row in the hero */
-.diwali-note{
-  display:flex;align-items:center;gap:14px;flex-wrap:wrap;
-  margin:0 0 28px;padding:14px 16px;
-  background:var(--bg-card);border:1px solid var(--accent-border);border-radius:var(--radius-md);
-}
-.diwali-note__icon{
-  flex:none;display:flex;align-items:center;justify-content:center;width:40px;height:40px;
-  background:var(--accent-dim);border:1px solid var(--accent-border);border-radius:var(--radius-md);
-  color:var(--accent);cursor:pointer;transition:border-color var(--t),background var(--t);
-}
-.diwali-note__icon:hover{background:var(--bg-card-hover);border-color:var(--accent)}
-.diwali-note__icon:focus-visible,.cracker:focus-visible,.diwali-mute:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.diwali-note__text{flex:1 1 220px;min-width:0}
-.diwali-note__text strong{display:block;font-family:var(--font-display);font-size:.98rem;color:var(--text-primary)}
-.diwali-note__text span{display:block;margin-top:2px;font-size:.84rem;line-height:1.5;color:var(--text-secondary)}
-.diwali-note__text .diwali-count{margin-top:6px;color:var(--accent);font-weight:600}
-.diwali-note .btn{flex:none}
-
-/* string of bulbs hanging from a wavy wire across the top of the page (drawn by diwali.js, at most 10% of the screen) */
-.diwali-lights{position:absolute;top:0;left:0;right:0;height:10vh;z-index:150;pointer-events:none;overflow:hidden;display:none}
-html.btx-diwali-on .diwali-lights{display:block}
-.diwali-lights svg{display:block;width:100%;height:100%;overflow:visible}
-.diwali-lights .wire{fill:none;stroke:var(--text-muted);stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round;opacity:.75}
-.diwali-lights .cap{fill:var(--text-muted);opacity:.85}
-.diwali-lights .b0,.diwali-lights .b1,.diwali-lights .b2,.diwali-lights .b3{opacity:.2}
-.diwali-lights .b0{animation:bulb0 12s linear infinite}
-.diwali-lights .b1{animation:bulb1 12s linear infinite}
-.diwali-lights .b2{animation:bulb2 12s linear infinite}
-.diwali-lights .b3{animation:bulb3 12s linear infinite}
-@keyframes bulb0{0.00%{opacity:0.2}0.50%{opacity:1}3.67%{opacity:1}4.17%{opacity:0.2}16.67%{opacity:0.2}17.17%{opacity:1}20.33%{opacity:1}20.83%{opacity:0.2}33.33%{opacity:0.2}33.83%{opacity:1}37.00%{opacity:1}37.50%{opacity:0.2}50.00%{opacity:0.2}50.50%{opacity:1}53.67%{opacity:1}54.17%{opacity:0.2}66.67%{opacity:0.2}67.17%{opacity:1}70.83%{opacity:1}71.33%{opacity:0.2}75.00%{opacity:0.2}75.50%{opacity:1}79.17%{opacity:1}79.67%{opacity:0.2}83.33%{opacity:0.2}83.83%{opacity:1}95.83%{opacity:1}96.33%{opacity:0.2}100.00%{opacity:0.2}}
-@keyframes bulb1{0.00%{opacity:0.2}4.17%{opacity:0.2}4.67%{opacity:1}7.83%{opacity:1}8.33%{opacity:0.2}20.83%{opacity:0.2}21.33%{opacity:1}24.50%{opacity:1}25.00%{opacity:0.2}37.50%{opacity:0.2}38.00%{opacity:1}41.17%{opacity:1}41.67%{opacity:0.2}54.17%{opacity:0.2}54.67%{opacity:1}57.83%{opacity:1}58.33%{opacity:0.2}66.67%{opacity:0.2}67.17%{opacity:1}70.83%{opacity:1}71.33%{opacity:0.2}75.00%{opacity:0.2}75.50%{opacity:1}79.17%{opacity:1}79.67%{opacity:0.2}83.33%{opacity:0.2}83.83%{opacity:1}95.83%{opacity:1}96.33%{opacity:0.2}100.00%{opacity:0.2}}
-@keyframes bulb2{0.00%{opacity:0.2}8.33%{opacity:0.2}8.83%{opacity:1}12.00%{opacity:1}12.50%{opacity:0.2}25.00%{opacity:0.2}25.50%{opacity:1}28.67%{opacity:1}29.17%{opacity:0.2}41.67%{opacity:0.2}42.17%{opacity:1}45.33%{opacity:1}45.83%{opacity:0.2}58.33%{opacity:0.2}58.83%{opacity:1}62.00%{opacity:1}62.50%{opacity:0.2}66.67%{opacity:0.2}67.17%{opacity:1}70.83%{opacity:1}71.33%{opacity:0.2}75.00%{opacity:0.2}75.50%{opacity:1}79.17%{opacity:1}79.67%{opacity:0.2}83.33%{opacity:0.2}83.83%{opacity:1}95.83%{opacity:1}96.33%{opacity:0.2}100.00%{opacity:0.2}}
-@keyframes bulb3{0.00%{opacity:0.2}12.50%{opacity:0.2}13.00%{opacity:1}16.17%{opacity:1}16.67%{opacity:0.2}29.17%{opacity:0.2}29.67%{opacity:1}32.83%{opacity:1}33.33%{opacity:0.2}45.83%{opacity:0.2}46.33%{opacity:1}49.50%{opacity:1}50.00%{opacity:0.2}62.50%{opacity:0.2}63.00%{opacity:1}66.17%{opacity:1}66.67%{opacity:0.2}67.17%{opacity:1}70.83%{opacity:1}71.33%{opacity:0.2}75.00%{opacity:0.2}75.50%{opacity:1}79.17%{opacity:1}79.67%{opacity:0.2}83.33%{opacity:0.2}83.83%{opacity:1}95.83%{opacity:1}96.33%{opacity:0.2}100.00%{opacity:0.2}}
-@media(prefers-reduced-motion:reduce){.diwali-lights .b0,.diwali-lights .b1,.diwali-lights .b2,.diwali-lights .b3{animation:none;opacity:.9}}
-
-/* effects layer (WebGL) + visitor switch + greeting */
-#diwali-fx{position:fixed;inset:0;z-index:140;pointer-events:none}
-.diwali-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.diwali-mute{
-  position:fixed;left:max(16px,env(safe-area-inset-left,0px) + 10px);
-  bottom:max(18px,env(safe-area-inset-bottom,0px) + 10px);z-index:9970;pointer-events:auto;
+/* snow layer + visitor switch + greeting */
+#xmas-fx{position:fixed;inset:0;z-index:140;pointer-events:none}
+.xmas-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.xmas-switch{
+  position:fixed;left:max(6px,env(safe-area-inset-left,0px));width:104px;white-space:nowrap;
+  bottom:max(8px,env(safe-area-inset-bottom,0px));z-index:9970;pointer-events:auto;
   background:var(--bg-card);color:var(--text-secondary);border:1px solid var(--border);
-  padding:8px 14px;border-radius:var(--radius-full);font:600 .76rem/1 var(--font-body);cursor:pointer;
+  padding:8px 4px;border-radius:var(--radius-full);font:600 .7rem/1 var(--font-body);cursor:pointer;
   transition:border-color var(--t),color var(--t);
 }
-.diwali-mute:hover{border-color:var(--accent-border);color:var(--text-primary)}
-.diwali-toast{
+.xmas-switch:hover{border-color:var(--accent-border);color:var(--text-primary)}
+.xmas-switch:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.xmas-toast{
   position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom,0px) + 16px);z-index:9975;pointer-events:none;
   max-width:min(92vw,360px);padding:12px 18px;text-align:center;
   background:var(--bg-card);border:1px solid var(--accent-border);border-radius:var(--radius-md);
   box-shadow:var(--shadow-md);transform:translate(-50%,16px);opacity:0;transition:transform .35s ease,opacity .3s ease;
 }
-.diwali-toast.is-in{transform:translate(-50%,0);opacity:1}
-.diwali-toast strong{display:block;font:700 .9rem/1.3 var(--font-display);color:var(--text-primary)}
-.diwali-toast small{display:block;margin-top:2px;font-size:.78rem;color:var(--text-secondary)}
+.xmas-toast.is-in{transform:translate(-50%,0);opacity:1}
+.xmas-toast strong{display:block;font:700 .9rem/1.3 var(--font-display);color:var(--text-primary)}
+.xmas-toast small{display:block;margin-top:2px;font-size:.78rem;color:var(--text-secondary)}
 
-/* iOS-style alert: the Bee asks the visitor to turn Diwali mode on */
-.diwali-ask{
+/* iOS-style alert: the Bee asks the visitor to turn Christmas mode on */
+.xmas-ask{
   position:fixed;inset:0;z-index:10060;display:flex;align-items:center;justify-content:center;padding:24px;
   background:rgba(0,0,0,0);transition:background .25s ease;
 }
-.diwali-ask.is-in{background:rgba(0,0,0,.42)}
-.diwali-ask__box{
+.xmas-ask.is-in{background:rgba(0,0,0,.42)}
+.xmas-ask__box{
   width:min(270px,100%);overflow:hidden;border-radius:14px;text-align:center;
   background:rgba(34,34,40,.88);color:var(--text-primary);
   -webkit-backdrop-filter:saturate(1.8) blur(24px);backdrop-filter:saturate(1.8) blur(24px);
   box-shadow:0 18px 50px rgba(0,0,0,.45);
   transform:scale(1.12);opacity:0;transition:transform .28s cubic-bezier(.2,.9,.3,1.05),opacity .22s ease;
 }
-.diwali-ask.is-in .diwali-ask__box{transform:scale(1);opacity:1}
-.diwali-ask__body{padding:18px 16px 16px}
-.diwali-ask__bee{width:68px;height:51px;margin:0 auto 8px}
-.diwali-ask__bee svg{width:100%;height:100%;display:block;overflow:visible}
-.diwali-ask__body h2{margin:0 0 4px;font:600 1.0625rem/1.3 var(--font-body);letter-spacing:-.01em}
-.diwali-ask__body p{margin:0;font-size:.8125rem;line-height:1.4;color:var(--text-secondary)}
-.diwali-ask__actions{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid rgba(255,255,255,.14)}
-.diwali-ask__actions button{
+.xmas-ask.is-in .xmas-ask__box{transform:scale(1);opacity:1}
+.xmas-ask__body{padding:18px 16px 16px}
+.xmas-ask__bee{width:84px;height:63px;margin:0 auto 8px}
+.xmas-ask__bee svg{width:100%;height:100%;display:block;overflow:visible}
+.xmas-ask__body h2{margin:0 0 4px;font:600 1.0625rem/1.3 var(--font-body);letter-spacing:-.01em}
+.xmas-ask__body p{margin:0;font-size:.8125rem;line-height:1.4;color:var(--text-secondary)}
+.xmas-ask__actions{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid rgba(255,255,255,.14)}
+.xmas-ask__actions button{
   height:44px;border:0;background:transparent;color:var(--accent);cursor:pointer;
   font:400 1.0625rem/1 var(--font-body);transition:background .15s ease;-webkit-tap-highlight-color:transparent;
 }
-.diwali-ask__actions button + button{border-left:1px solid rgba(255,255,255,.14)}
-.diwali-ask__actions button.is-primary{font-weight:600}
-.diwali-ask__actions button:hover,.diwali-ask__actions button:focus-visible{background:rgba(255,255,255,.08);outline:none}
-.diwali-ask__actions button:active{background:rgba(255,255,255,.14)}
-:root[data-theme="light"] .diwali-ask__box{background:rgba(248,248,250,.9)}
-:root[data-theme="light"] .diwali-ask__actions,:root[data-theme="light"] .diwali-ask__actions button + button{border-color:rgba(0,0,0,.14)}
-:root[data-theme="light"] .diwali-ask__actions button:hover,:root[data-theme="light"] .diwali-ask__actions button:focus-visible{background:rgba(0,0,0,.05)}
+.xmas-ask__actions button + button{border-left:1px solid rgba(255,255,255,.14)}
+.xmas-ask__actions button.is-primary{font-weight:600}
+.xmas-ask__actions button:hover,.xmas-ask__actions button:focus-visible{background:rgba(255,255,255,.08);outline:none}
+.xmas-ask__actions button:active{background:rgba(255,255,255,.14)}
+:root[data-theme="light"] .xmas-ask__box{background:rgba(248,248,250,.9)}
+:root[data-theme="light"] .xmas-ask__actions,:root[data-theme="light"] .xmas-ask__actions button + button{border-color:rgba(0,0,0,.14)}
+:root[data-theme="light"] .xmas-ask__actions button:hover,:root[data-theme="light"] .xmas-ask__actions button:focus-visible{background:rgba(0,0,0,.05)}
 
-@media(max-width:640px){
-  .diwali-note .btn{width:100%;justify-content:center}
-}
 @media(prefers-reduced-motion:reduce){
-  .pill-links a.nav-offer::before{animation:none}
-  .diwali-toast,.diwali-ask,.diwali-ask__box{transition:none}
+  .xmas-toast,.xmas-ask,.xmas-ask__box{transition:none}
 }
-@media print{.diwali-lights,#diwali-fx,.diwali-mute,.diwali-note,.diwali-ask{display:none}}
+/* the tree and mini Santa, standing above the switch in the bottom-left corner; they never block a click.
+   On laptops they are narrow enough to stay in the page margin, clear of the text and buttons. */
+.xmas-scene{position:fixed;left:max(6px,env(safe-area-inset-left,0px));bottom:calc(env(safe-area-inset-bottom,0px) + 40px);width:104px;z-index:120;pointer-events:none;display:none}
+.xmas-scene svg{display:block;width:100%;height:auto;overflow:visible}
+html.btx-xmas-on .xmas-scene{display:block}
+html.btx-xmas-on .footer{padding-bottom:130px}                      /* room for the scene under the footer text */
+.xmas-orn{animation:xmasTwinkle 2.4s ease-in-out infinite}
+.xmas-orn--b{animation-delay:-1.2s}
+.xmas-topstar{animation:xmasStar 2.8s ease-in-out infinite}
+.xmas-santa{transform-box:view-box;transform-origin:162px 170px;animation:xmasSway 4s ease-in-out infinite}
+.xmas-wave{transform-box:view-box;transform-origin:178px 121px;animation:xmasWave 3.2s ease-in-out infinite}
+@keyframes xmasTwinkle{0%,100%{opacity:1}50%{opacity:.45}}
+@keyframes xmasStar{0%,100%{transform:scale(.92)}50%{transform:scale(1.1)}}
+@keyframes xmasSway{0%,100%{transform:rotate(-1.5deg)}50%{transform:rotate(1.5deg)}}
+@keyframes xmasWave{0%,55%,100%{transform:rotate(0)}65%{transform:rotate(-18deg)}75%{transform:rotate(10deg)}85%{transform:rotate(-14deg)}}
+@media(min-width:1600px){                                          /* wide screens have a wide margin */
+  .xmas-scene{width:180px}
+  .xmas-switch{left:44px}
+  html.btx-xmas-on .footer{padding-bottom:190px}
+}
+@media(max-width:640px){                                            /* phones: side by side along the bottom edge */
+  .xmas-scene{width:92px;left:4px;bottom:env(safe-area-inset-bottom,0px)}
+  html.btx-xmas-on .xmas-switch{left:100px;bottom:max(14px,env(safe-area-inset-bottom,0px))}
+  html.btx-xmas-on .footer{padding-bottom:96px}
+}
+@media(prefers-reduced-motion:reduce){.xmas-orn,.xmas-topstar,.xmas-santa,.xmas-wave{animation:none}}
+@media print{.xmas-scene,#xmas-fx,.xmas-switch,.xmas-ask{display:none}}
 
-/* Diwali mode: the navbar is 95% transparent so the string of bulbs shows through it */
-html.btx-diwali-on .pill-wrap,
-html.btx-diwali-on .pill-wrap:hover{
-  background:rgba(13,13,16,.05);
-  -webkit-backdrop-filter:none;backdrop-filter:none;
-  box-shadow:none;
-  border-color:rgba(255,255,255,.12);
+/* ── Christmas colours: holly red, pine green and gold. `:root` in these selectors outranks the light theme rules. ── */
+html.btx-xmas-on:root{
+  --bg-primary:     #06110c;
+  --bg-secondary:   #0a1811;
+  --bg-card:        #0e1e16;
+  --bg-card-hover:  #14281e;
+  --accent:         #ff6b6f;
+  --accent-hover:   #ff5257;
+  --accent-dim:     rgba(255,107,111,.12);
+  --accent-border:  rgba(255,107,111,.30);
+  --accent-glow:    rgba(255,107,111,.18);
+  --accent2:        #1f9d58;
+  --teal:           #ffd166;
+  --teal-dim:       rgba(255,209,102,.10);
+  --text-secondary: #a9b8af;
+  --text-muted:     #6b7f73;
+  --shadow-accent:  0 0 50px rgba(255,107,111,.14);
 }
-html.btx-diwali-on .pill-logo,
-html.btx-diwali-on .pill-links a,
-html.btx-diwali-on .pill-menu-btn{text-shadow:0 1px 8px rgba(0,0,0,.65)}
-html.btx-diwali-on:root[data-theme="light"] .pill-wrap,
-html.btx-diwali-on:root[data-theme="light"] .pill-wrap:hover{
-  background:rgba(255,255,255,.05);
-  border-color:rgba(18,18,32,.14);
+html.btx-xmas-on:root[data-theme="light"]{
+  --bg-primary:     #f4f8f6;
+  --bg-secondary:   #e8f0eb;
+  --bg-card:        #ffffff;
+  --bg-card-hover:  #f6faf8;
+  --accent:         #c01f2f;
+  --accent-hover:   #a4121f;
+  --accent-dim:     rgba(192,31,47,.08);
+  --accent-border:  rgba(192,31,47,.28);
+  --accent-glow:    rgba(192,31,47,.08);
+  --accent2:        #146c3c;
+  --teal:           #146c3c;
+  --teal-dim:       rgba(20,108,60,.10);
+  --text-secondary: #43544a;
+  --text-muted:     #66776d;
 }
-html.btx-diwali-on:root[data-theme="light"] .pill-logo,
-html.btx-diwali-on:root[data-theme="light"] .pill-links a,
-html.btx-diwali-on:root[data-theme="light"] .pill-menu-btn{text-shadow:0 1px 8px rgba(255,255,255,.8)}
+
+html.btx-xmas-on:root .blob-1{background:radial-gradient(circle at 40% 40%,rgba(222,45,58,.30) 0%,rgba(150,20,35,.12) 50%,transparent 70%)}
+html.btx-xmas-on:root .blob-2{background:radial-gradient(circle at 60% 40%,rgba(31,157,88,.28) 0%,rgba(20,108,60,.10) 50%,transparent 70%)}
+html.btx-xmas-on:root .blob-3{background:radial-gradient(circle at 50% 50%,rgba(255,209,102,.14) 0%,rgba(31,157,88,.08) 55%,transparent 70%)}
+html.btx-xmas-on:root .blob-4{background:radial-gradient(circle at 50% 60%,rgba(31,157,88,.22) 0%,rgba(222,45,58,.08) 55%,transparent 70%)}
+html.btx-xmas-on:root .blob-canvas.hero-blobs::after{background:radial-gradient(ellipse 70% 60% at 50% 20%,rgba(222,45,58,.09) 0%,transparent 70%)}
+html.btx-xmas-on:root .hero::before{
+  background:
+    radial-gradient(ellipse 70% 55% at 75% 35%,rgba(222,45,58,.10) 0%,transparent 55%),
+    radial-gradient(ellipse 50% 45% at 15% 75%,rgba(31,157,88,.10) 0%,transparent 50%);
+}
+html.btx-xmas-on:root .page-hero::before{background:radial-gradient(ellipse 70% 50% at 50% 0%,rgba(222,45,58,.11) 0%,transparent 60%)}
+html.btx-xmas-on:root .cta-bg{background:radial-gradient(ellipse 70% 60% at 50% 50%,rgba(31,157,88,.14) 0%,transparent 65%)}
+html.btx-xmas-on:root .cta-inner{
+  background:linear-gradient(145deg,rgba(222,45,58,.10),transparent 45%,rgba(31,157,88,.12)),var(--bg-card);
+  border-color:var(--accent-border);box-shadow:var(--shadow-lg),0 0 80px rgba(222,45,58,.08);
+}
+html.btx-xmas-on:root .cta-inner::before{background:radial-gradient(ellipse 60% 40% at 50% 0%,rgba(255,209,102,.08) 0%,transparent 60%)}
+html.btx-xmas-on:root #cursor-glow{background:radial-gradient(circle,rgba(222,45,58,.09) 0%,transparent 70%)}
+/* the chat button and window (chatbot.css) */
+html.btx-xmas-on:root .btx-chat-launcher{background:linear-gradient(145deg,#e5434f,#a91724);box-shadow:0 10px 28px rgba(200,32,47,.45),0 2px 6px rgba(0,0,0,.3)}
+html.btx-xmas-on:root .btx-chat-head,
+html.btx-xmas-on:root .btx-msg-me,
+html.btx-xmas-on:root .btx-chat-send,
+html.btx-xmas-on:root .btx-btn:not(.btx-btn-ghost){background:linear-gradient(135deg,#d42a35,#146c3c)}
+html.btx-xmas-on:root .btn-primary{background:#c8202f;border-color:#c8202f;color:#fff}
+html.btx-xmas-on:root .btn-primary:hover{background:#a91724;border-color:#a91724;box-shadow:0 8px 28px rgba(200,32,47,.40)}
+html.btx-xmas-on:root .hero-eyebrow{background:var(--accent-dim)}
+html.btx-xmas-on:root .hero-eyebrow-dot{color:#fff;background:#c8202f}
+html.btx-xmas-on:root .hc-icon.teal{border-color:rgba(255,209,102,.25)}
+html.btx-xmas-on:root .service-card:hover .service-icon,
+html.btx-xmas-on:root .process-step:hover .process-num{background:var(--accent-dim);box-shadow:0 0 22px var(--accent-glow)}
+html.btx-xmas-on:root .portfolio-tag{background:rgba(255,107,111,.18);border-color:rgba(255,107,111,.28);color:#ffb3b5}
+html.btx-xmas-on:root .form-control:focus{box-shadow:0 0 0 3px var(--accent-dim)}
+html.btx-xmas-on:root .float-img img{filter:hue-rotate(110deg) saturate(.5) brightness(.55) contrast(1.1)}
+@keyframes xmasHighlight{0%,100%{opacity:.4;box-shadow:0 0 0 0 rgba(255,107,111,0)}50%{opacity:.8;box-shadow:0 0 20px 4px rgba(255,107,111,.18)}}
+html.btx-xmas-on:root .hero-highlight::after{animation-name:xmasHighlight}
+
+/* Santa cap worn on the logo (images/santa-cap.png, 380 x 300; the middle of its fur brim is at 43% / 79%).
+   Everything is worked out from the logo size, so the cap sits the same way at every screen width. */
+html.btx-xmas-on .footer-logo-link{position:relative}
+@media(min-width:769px){html.btx-xmas-on .pill-logo{position:relative}}   /* on phones the logo is already positioned (centred) */
+html.btx-xmas-on .pill-logo,html.btx-xmas-on .footer-logo-link{--logo:30px}
+html.btx-xmas-on .pill-logo::after,html.btx-xmas-on .footer-logo-link::after{
+  content:'';position:absolute;pointer-events:none;
+  width:calc(var(--logo) * 1.34);height:calc(var(--logo) * 1.058);
+  left:calc(var(--logo) * -0.20);                 /* brim centred a little left of the middle of the logo */
+  top:calc(50% - var(--logo) * 1.22);             /* pulled down onto the logo's top edge, clear of the lettering */
+  transform-origin:43% 79%;transform:rotate(-14deg);
+  background:url("images/santa-cap.png") center/contain no-repeat;
+  filter:drop-shadow(0 2px 2px rgba(0,0,0,.35));
+}
+@media(max-width:375px){html.btx-xmas-on .pill-logo,html.btx-xmas-on .footer-logo-link{--logo:26px}}
+@media(max-width:320px){html.btx-xmas-on .pill-logo,html.btx-xmas-on .footer-logo-link{--logo:24px}}
+
+/* snow settled along the top of the footer */
+html.btx-xmas-on .footer{position:relative}
+html.btx-xmas-on .footer::before{
+  content:'';position:absolute;left:0;right:0;top:-1px;height:18px;pointer-events:none;opacity:.92;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 18' preserveAspectRatio='none'%3E%3Cpath d='M0 0H240V6C232 6 230 13 220 13S208 5 196 5 184 17 170 17 156 7 142 7 128 12 116 12 104 4 90 4 76 15 62 15 50 6 38 6 26 11 16 11 6 6 0 6Z' fill='%23eef6ff'/%3E%3C/svg%3E") repeat-x;
+  background-size:240px 18px;
+}

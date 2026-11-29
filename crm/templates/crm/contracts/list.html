@@ -7,6 +7,15 @@
 </div>
 {% endblock %}
 {% block content %}
+{% if metrics %}
+<section class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-5" aria-label="Recurring revenue and cash">
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Contracted MRR</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ metrics.mrr|inr0 }}</p><p class="text-theme-xs text-gray-500">What the contracts say</p></div>
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Billed this month</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ metrics.invoiced|inr0 }}</p><p class="text-theme-xs text-gray-500">Excluding GST</p></div>
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Collected this month</p><p class="text-title-sm mt-1 font-bold text-success-600">{{ metrics.collected|inr0 }}</p><p class="text-theme-xs text-gray-500">Cash received, not invoices</p></div>
+  <a href="?quick=overdue" class="card p-4"><p class="text-theme-xs text-gray-500">Overdue recurring</p><p class="text-title-sm mt-1 font-bold {% if metrics.overdue_balance %}text-error-600{% else %}text-gray-800 dark:text-white/90{% endif %}">{{ metrics.overdue_balance|inr0 }}</p><p class="text-theme-xs text-gray-500">{{ metrics.overdue_count }} invoice{{ metrics.overdue_count|pluralize }}, {{ metrics.overdue_contracts }} contract{{ metrics.overdue_contracts|pluralize }}</p></a>
+  <a href="?quick=overdue" class="card p-4"><p class="text-theme-xs text-gray-500">MRR at risk</p><p class="text-title-sm mt-1 font-bold {% if metrics.mrr_at_risk %}text-warning-600{% else %}text-gray-800 dark:text-white/90{% endif %}">{{ metrics.mrr_at_risk|inr0 }}</p><p class="text-theme-xs text-gray-500">{{ metrics.at_risk_percent }}% of MRR, unpaid past the warning</p></a>
+</section>
+{% endif %}
 <div class="card">
   {% include "crm/components/list_toolbar.html" %}
   {% if object_list %}

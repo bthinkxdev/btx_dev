@@ -15,7 +15,7 @@ from crm.core import india, notify
 from crm.models import DailySnapshot, DeskBriefing
 
 from . import assistant, metrics, rules
-from .views import home_url
+from .views import overview_url
 
 logger = logging.getLogger('crm.desk')
 
@@ -56,7 +56,7 @@ def _send(kind: str) -> int:
     today = india.today()
     brief = assistant.generate_briefing(kind, today)
     titles = {'morning': 'Your morning briefing is ready', 'evening': 'Your evening business report is ready'}
-    n = notify.notify(notify.owners(), titles[kind], body=_plain(brief.text), url=home_url(),
+    n = notify.notify(notify.owners(), titles[kind], body=_plain(brief.text), url=overview_url(),
                       event_type='desk_briefing', level='info', email=(kind == 'evening'),
                       dedupe_key=f'desk-{kind}:{today:%Y%m%d}')
     return n or 1

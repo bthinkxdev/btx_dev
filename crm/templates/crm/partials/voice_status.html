@@ -1,0 +1,10 @@
+<div class="mt-3 space-y-2" x-show="canListen || canSpeak" x-cloak>
+  <div class="flex flex-wrap items-center gap-3 text-sm text-gray-700 dark:text-gray-300">
+    <label class="flex items-center gap-2" x-show="canListen && canSpeak"><input type="checkbox" class="form-checkbox-box" x-model="handsFree"> Keep listening after each answer</label>
+    <span class="font-medium text-brand-500" role="status" x-text="listening ? 'Listening… speak now' : (speaking ? 'Speaking…' : '')"></span>
+    <button type="button" class="btn btn-secondary btn-sm" x-show="listening || speaking" @click="stopVoice()">Stop</button>
+  </div>
+  <p class="text-theme-xs text-error-600" role="alert" x-show="voiceError" x-text="voiceError"></p>
+  <p class="text-theme-xs text-gray-500" x-show="canListen">Voice works in English. Your browser may send what you say, including any names, to its maker (such as Google, Microsoft or Apple) to turn it into text.</p>
+  <p class="text-theme-xs text-gray-500" x-show="!canListen">Voice input is not available in this browser. Use Chrome, Edge or Safari to speak your questions.</p>
+</div>

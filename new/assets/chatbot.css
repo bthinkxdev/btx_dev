@@ -252,11 +252,16 @@
 }
 .btx-bee-x:hover { color: var(--text-primary, #fff); }
 
+/* Christmas: the star on the bee's wand twinkles */
+.btxb-star { animation: btxbTwinkle 1.8s ease-in-out infinite; }
+@keyframes btxbTwinkle { 0%, 100% { transform: scale(.88) rotate(-8deg); } 50% { transform: scale(1.12) rotate(10deg); } }
+.btx-bee-perch:not(.is-visible) .btxb-star { animation-play-state: paused; }
+
 @media (max-width: 520px) {
   .btx-bee-fly { width: 72px; height: 54px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .btxb-wing, .btxb-legs, .btxb-ant, .btxf-wl, .btxf-wr, .btxf-head, .btxf-eyes, .btx-bee-perch, .btx-bee-sheet .btxb { animation: none !important; }
+  .btxb-wing, .btxb-legs, .btxb-ant, .btxf-wl, .btxf-wr, .btxf-head, .btxf-eyes, .btx-bee-perch, .btx-bee-sheet .btxb, .btxb-star { animation: none !important; }
 }
 
 /* once the bee has settled, the launcher's robot icon (only the icon, not the button) turns black and yellow */

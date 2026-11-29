@@ -5,6 +5,9 @@
  * Easter egg: tapping the bee while it flies splashes it, and on release it drops to the bottom of the screen
  * and stays there; its "soul" then floats up and perches on the chat icon instead.
  *
+ * While the Christmas theme runs (<html data-xmas="1">, set by the server) the bee wears a Santa cap and carries a
+ * wand with a star.
+ *
  * Cost: a single element positioned with a compositor-only transform from requestAnimationFrame for ~11s,
  * after which the loop stops completely. No libraries, no canvas/WebGL; the only layout read is the
  * perch rect while landing. Honours prefers-reduced-motion. */
@@ -34,6 +37,29 @@
   function markIntroSeen(value) {
     try { window.sessionStorage.setItem(SEEN_KEY, value || '1'); } catch (e) { /* private mode: intro may replay */ }
   }
+
+  var XMAS = document.documentElement.getAttribute('data-xmas') === '1';
+  var STAR = 'M0 -9L2.35 -3.2L8.56 -2.78L3.8 1.23L5.29 7.28L0 4L-5.29 7.28L-3.8 1.23L-8.56 -2.78L-2.35 -3.2Z';
+  function wand(arm, stick, sx, sy, scale) {
+    return '<g class="btxb-wand">' +
+      '<path d="' + stick + '" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>' +
+      '<path d="' + stick + '" stroke="#d92632" stroke-width="2.4" stroke-dasharray="3 3.4"/>' +
+      '<path d="' + arm + '" fill="none" stroke="#1b130a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<g transform="translate(' + sx + ' ' + sy + ') scale(' + scale + ')"><g class="btxb-star">' +
+        '<circle r="12" fill="#ffd84a" opacity=".22"/>' +
+        '<path d="' + STAR + '" fill="#ffd84a" stroke="#e09b00" stroke-width="1" stroke-linejoin="round"/>' +
+      '</g></g></g>';
+  }
+  // the same cap picture as on the logo and Santa (380 x 300), found next to this script
+  var CAP_SRC = ((document.currentScript && document.currentScript.src) || '/static/assets/bee.js').replace(/bee\.js[^/]*$/, 'images/santa-cap.png');
+  function cap(x, y, width, transform) {
+    return '<image class="btxb-cap" href="' + CAP_SRC + '" x="' + x + '" y="' + y + '" width="' + width + '" height="' + (width * 300 / 380).toFixed(2) +
+      '" transform="' + transform + '"/>';
+  }
+  var SIDE_CAP = XMAS ? cap(80.1, 13.6, 36, 'rotate(10 95.5 36) translate(191 0) scale(-1 1)') : '';      // mirrored: it trails behind
+  var SIDE_WAND = XMAS ? wand('M82 58L91 65L97 67', 'M89 72L111 60', 114, 58, 0.85) : '';
+  var FRONT_CAP = XMAS ? cap(39.1, -6.5, 47.5, 'rotate(-8 59.5 23)') : '';
+  var FRONT_WAND = XMAS ? wand('M70 57Q77 63 85 61', 'M82 69L99 42', 103, 35, 1.15) : '';
 
   var DEFS = '<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>' +
     '<linearGradient id="btxbAb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd84a"/><stop offset=".55" stop-color="#f7ae0c"/><stop offset="1" stop-color="#b86f00"/></linearGradient>' +
@@ -67,6 +93,7 @@
     '<g class="btxb-ant" fill="none" stroke="#1a1208" stroke-width="1.6" stroke-linecap="round">' +
       '<path d="M100 38Q103 28 111 24"/><path d="M95 37Q94 26 101 20"/>' +
       '<circle cx="111.5" cy="23.6" r="1.7" fill="#1a1208" stroke="none"/><circle cx="101.5" cy="19.6" r="1.7" fill="#1a1208" stroke="none"/></g>' +
+    SIDE_CAP + SIDE_WAND +
     '<g class="btxb-wing btxb-w1"><path d="M72 35C66 10 40 2 24 8C22 22 44 36 72 36Z" fill="url(#btxbWg)" stroke="#8fb4d6" stroke-opacity=".6" stroke-width=".8"/>' +
       '<path d="M71 34C60 22 44 12 28 10M71 35C58 28 44 22 30 16" fill="none" stroke="#8fb4d6" stroke-opacity=".45" stroke-width=".6"/></g>' +
     '</svg>';
@@ -89,14 +116,15 @@
       '<g class="btxf-eyes"><ellipse cx="51.5" cy="36" rx="6" ry="8.5" transform="rotate(-8 51.5 36)" fill="url(#btxbEye)"/><ellipse cx="68.5" cy="36" rx="6" ry="8.5" transform="rotate(8 68.5 36)" fill="url(#btxbEye)"/>' +
       '<circle cx="49.5" cy="32.5" r="1.9" fill="#fff" opacity=".85"/><circle cx="66.5" cy="32.5" r="1.9" fill="#fff" opacity=".85"/></g>' +
       '<path d="M56 48Q60 51.5 64 48" fill="none" stroke="#f7d46a" stroke-width="1.4" stroke-linecap="round"/>' +
-    '</g></svg>';
+      FRONT_CAP +
+    '</g>' + FRONT_WAND + '</svg>';
 
   window.btxBeeFace = function () { return FRONT; };
 
   var SPLAT = '<svg viewBox="0 0 68 68" aria-hidden="true" focusable="false"><path d="M34 6c6 0 7 8 12 9s12-3 14 4-6 9-4 14 10 6 6 12-10 2-13 7-1 12-9 12-7-9-13-10-14 4-16-3 6-9 5-14S2 30 8 24s11 0 14-6 6-12 12-12z" fill="#b3121a"/>' +
     '<circle cx="26" cy="26" r="5" fill="#d9232c" opacity=".8"/><circle cx="43" cy="40" r="3.4" fill="#7d0a11" opacity=".7"/></svg>';
 
-  var MSG_HELLO = 'Hi! I am <b>Bee</b>, your assistant from <b>BTX</b>';
+  var MSG_HELLO = (XMAS ? 'Merry Christmas! ' : 'Hi! ') + 'I am <b>Bee</b>, your assistant from <b>BTX</b>';
   var MSG_KILLED = 'You killed me, right? No worries, my soul will always assist you';
 
   var els = {};

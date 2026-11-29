@@ -212,7 +212,15 @@ def owner(request, rng: Range) -> dict:
     if permissions.get_scope(user, 'contracts', 'view') == 'company':
         from crm.modules.contracts.services import mrr
         cards.append(Card('mrr', 'Monthly recurring revenue', mrr(today), reverse('crm:contract_list') + '?quick=active', 'money',
-                          'refresh', 'Active contracts today'))
+                          'refresh', 'Contracted value, active contracts today'))
+        from crm.modules.contracts.retainer import recurring_metrics
+        rm = recurring_metrics(today)
+        cards.append(Card('recurring_collected', 'Recurring revenue collected', rm['collected'], reverse('crm:contract_list'), 'money', 'rupee',
+                          'Cash received this month on retainer invoices', sub=f'Billed {rm["invoiced"]:,.0f} excluding GST'))
+        cards.append(Card('recurring_overdue', 'Overdue retainer invoices', rm['overdue_balance'], reverse('crm:contract_list') + '?quick=overdue', 'money',
+                          'alert', f'{rm["overdue_count"]} invoice(s) past their due date', tone='bad' if rm['overdue_balance'] else ''))
+        cards.append(Card('mrr_at_risk', 'MRR at risk', rm['mrr_at_risk'], reverse('crm:contract_list') + '?quick=overdue', 'money', 'shield',
+                          f'{rm["at_risk_percent"]}% of MRR is unpaid past the warning', tone='warn' if rm['mrr_at_risk'] else ''))
     cards += [
         list_card(request, 'renewals', 'Renewals due in 60 days', v['contract'], 'crm:contract_list', {'quick': 'renewal'},
                   icon='calendar', note='Next 60 days', tone_if_any='warn'),
@@ -430,11 +438,60 @@ def hr(request, rng: Range) -> dict:
     return {'cards': cards, 'charts': {}, 'on_leave': on_leave, 'joiners': joiners, 'exits': exits, 'run': run}
 
 
+def studio(request, rng: Range) -> dict:
+    """How the studio is doing: what is moving, what is late, who is loaded, how fast work is delivered and how often it comes back."""
+    from django.db.models import Count, Sum
+
+    from crm.models.work import ACTIVE, CATEGORY_LABELS
+    from crm.modules.studio import ads, monthly, packages, services as svc
+    user = request.user
+    today = india.today()
+    qs = svc.tasks_for(user).filter(archived_at__isnull=True)
+    live = qs.filter(status__in=ACTIVE)
+    studio_url = lambda q: reverse('crm:studio_list') + q  # noqa: E731
+    done = list(qs.filter(status='delivered', status_changed_at__date__gte=rng.start, status_changed_at__date__lte=rng.end)
+                .only('created_at', 'status_changed_at', 'deadline'))
+    days = [max(0, (t.status_changed_at - t.created_at).total_seconds() / 86400) for t in done]
+    with_deadline = [t for t in done if t.deadline]
+    on_time = sum(1 for t in with_deadline if timezone.localtime(t.status_changed_at).date() <= t.deadline)
+    extras = packages.pending_for(user).count()
+    cards = [
+        Card('active', 'Work in progress', live.count(), studio_url('?quick=active'), 'count', 'tasks', 'Now'),
+        Card('overdue', 'Overdue', live.filter(deadline__lt=today).count(), studio_url('?quick=overdue'), 'count', 'alert', 'As of now',
+             tone='bad' if live.filter(deadline__lt=today).exists() else ''),
+        Card('unassigned', 'Not assigned yet', qs.filter(status__in=('new', 'ready', 'clarification'), assignee__isnull=True).count(),
+             studio_url('?quick=unassigned'), 'count', 'user', 'Waiting for a coordinator'),
+        Card('with_client', 'With the client', qs.filter(status='client_review').count(), studio_url('?quick=client'), 'count', 'clock', 'Waiting for an answer'),
+        Card('revisions', 'Asking for changes', qs.filter(status__in=('revision_requested', 'revision_in_progress')).count(), studio_url('?quick=revisions'),
+             'count', 'refresh', 'As of now'),
+        Card('delivered', 'Delivered', len(done), studio_url('?status=delivered'), 'count', 'check', rng.label),
+        Card('turnaround', 'Average turnaround', f'{sum(days) / len(days):.1f} days' if days else '—', '', 'text', 'clock', f'Request to delivery, {rng.label}'),
+        Card('on_time', 'Delivered on time', int(on_time * 100 / len(with_deadline)) if with_deadline else None, '', 'percent', 'check',
+             f'{len(with_deadline)} with a deadline, {rng.label}', tone='' if not with_deadline or on_time * 100 / len(with_deadline) >= 80 else 'warn'),
+        Card('escalations', 'Escalations', len(monthly.escalations_for(user)) if permissions.has_perm(user, 'studio', 'approve') else 0,
+             reverse('crm:studio_escalations') if permissions.has_perm(user, 'studio', 'approve') else '', 'count', 'alert', 'Open now'),
+        Card('ads_live', 'Ads live', ads.live_ads_for(user).count(), reverse('crm:studio_ads') + '?show=live', 'count', 'chart', 'Now'),
+        Card('ads_check', 'Ads to check in on', ads.needing_check(user).count(), reverse('crm:studio_ads') + '?show=check', 'count', 'clock', f'No check-in for {ads.STALE_DAYS} days',
+             tone='warn' if ads.needing_check(user).exists() else ''),
+        Card('ads_below', 'Ads below target', len(ads.below_target(user)), reverse('crm:studio_ads') + '?show=below', 'count', 'alert', 'Latest check-in', tone='bad' if ads.below_target(user) else ''),
+        Card('extras', 'Outside the package', extras, reverse('crm:studio_home'), 'count', 'alert', 'Waiting for a decision', tone='warn' if extras else ''),
+    ]
+    by_category = []
+    for r in qs.values('category').annotate(active=Count('id', filter=Q(status__in=ACTIVE)), delivered=Count('id', filter=Q(status='delivered')),
+                                            revisions=Sum('revision_count')).order_by('-active', 'category'):
+        by_category.append({'label': CATEGORY_LABELS.get(r['category'], r['category']), 'active': r['active'], 'delivered': r['delivered'],
+                            'revisions': r['revisions'] or 0})
+    revising = list(qs.filter(revision_count__gt=0).values('client__display_name').annotate(tasks=Count('id'), revisions=Sum('revision_count'))
+                    .order_by('-revisions')[:8])
+    return {'cards': cards, 'charts': {}, 'workload': svc.workload(user)[:20], 'by_category': by_category, 'revising': revising, 'today': today}
+
+
 DASHBOARDS = {
     'owner': ('Owner dashboard', owner, ('reports', 'view')),
     'sales': ('Sales dashboard', sales, ('leads', 'view')),
     'finance': ('Finance dashboard', finance, ('invoices', 'view')),
     'delivery': ('Delivery dashboard', delivery, ('projects', 'view')),
+    'studio': ('Studio dashboard', studio, ('studio', 'view')),
     'hr': ('HR dashboard', hr, ('employees', 'view')),
 }
 
@@ -444,6 +501,8 @@ COMPANY_ONLY = {'owner', 'finance', 'hr'}
 
 
 def can_open(user, key: str) -> bool:
+    if permissions.is_client(user):
+        return False                         # a client's login never opens a company dashboard
     _, _, (module, action) = DASHBOARDS[key]
     if key in COMPANY_ONLY:
         return permissions.has_scope(user, module, action, 'company')

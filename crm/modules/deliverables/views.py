@@ -194,7 +194,17 @@ def detail(request, pk):
         'events': d.events.select_related('actor')[:80], 'assets': d.assets.select_related('added_by'),
         'can_edit': can_edit, 'open': d.is_open, 'can_review': d.status == 'in_review' and svc.can_review(user, d),
         'can_assign': permissions.has_perm(user, MODULE, 'assign') and d.is_open, 'people': list(_assignable(user)) or list(staff_users()),
-        'is_owner': d.plan.account_owner_id == user.pk})
+        'is_owner': d.plan.account_owner_id == user.pk, **_studio_context(user, d)})
+
+
+def _studio_context(user, d) -> dict:
+    """The studio tasks that make up this promise, for people who may see the studio, and whether one more can be sent."""
+    from crm.modules.studio import services as studio
+    if permissions.is_client(user) or not permissions.has_perm(user, 'studio', 'view'):
+        return {'studio_tasks': [], 'can_studio': False}
+    tasks = list(studio.tasks_for(user).filter(deliverable=d).select_related('assignee').order_by('id'))
+    can = d.is_open and permissions.has_perm(user, 'studio', 'create') and studio.can_upload_for(user, d.client) and studio.studio_room_for(d) > 0
+    return {'studio_tasks': tasks, 'can_studio': can, 'studio_room': studio.studio_room_for(d) if can else 0}
 
 
 def _int(post, key, default=None):
@@ -235,6 +245,13 @@ def action(request, pk, verb):
         if verb == 'start':
             svc.start(d.pk, user)
             messages.success(request, 'Started.')
+        elif verb == 'studio':
+            from crm.modules.studio import services as studio
+            try:
+                made = studio.send_all_to_studio(d, user) if post.get('all') else [studio.send_deliverable_to_studio(d, user)]
+            except studio.WorkError as exc:
+                raise svc.DeliverableError(str(exc))
+            messages.success(request, f'Sent to the studio as {", ".join(t.number for t in made)}.')
         elif verb == 'progress':
             svc.log_progress(d.pk, user, done=_int(post, 'done', 0), note=post.get('note', ''))
             messages.success(request, 'Progress saved.')
@@ -503,8 +520,11 @@ def client_summary(request, pk):
     except ValueError:
         pass
     summary = svc.month_summary(client, period)
+    from crm.modules.contracts import retainer
+    from crm.modules.studio import monthly
     return render(request, 'crm/deliverables/summary.html', {
-        'client': client, 'period': period, 'summary': summary, 'prev_month': india.add_months(period, -1),
+        'studio': monthly.studio_month(client, period),
+        'billing_periods': retainer.billing_periods_in(client, period), 'client': client, 'period': period, 'summary': summary, 'prev_month': india.add_months(period, -1),
         'next_month': india.add_months(period, 1), 'plan': client.delivery_plans.exclude(status='closed').first(), 'plans': client.delivery_plans.exclude(status='closed').select_related('contract'),
         'can_send': permissions.has_perm(request.user, MODULE, 'edit') and bool(client.email or client.contacts.filter(email__gt='').exists()),
         'print': request.GET.get('print') == '1'})
@@ -513,13 +533,21 @@ def client_summary(request, pk):
 def _summary_text(client, period, summary) -> str:
     from crm.models import CompanySettings
     co = CompanySettings.get()
-    lines = [f'Dear {client.legal_name},', '', f'Here is what we delivered for you in {period:%B %Y}.', '']
+    from crm.modules.contracts import retainer
+    lines = [f'Dear {client.legal_name},', '', f'Here is what we delivered for you in {period:%B %Y} (1 to {india.add_months(period, 1) - timedelta(days=1):%d %B}).']
+    bp = retainer.billing_periods_in(client, period)
+    if bp:
+        lines.append('Your billing periods are different from calendar months: ' + '; '.join(f'{r["line"]} {r["start"]:%d %b} to {r["end"]:%d %b}' for r in bp) + '.')
+    lines.append('')
     for r in summary['rows']:
         lines.append(f'- {r["title"]}: {r["delivered"]} of {r["promised"]} delivered' + (f', {r["open"]} still to come' if r['open'] else ''))
         for d in r['items']:
             if d.status == 'delivered':
                 lines.append(f'    {d.delivered_at:%d %b}: {d.delivery_note}')
-    lines += ['', f'Overall: {summary["delivered"]} of {summary["promised"]} ({summary["percent"]}%).', '', f'Regards,\n{co.legal_name}']
+    lines += ['', f'Overall: {summary["delivered"]} of {summary["promised"]} ({summary["percent"]}%).']
+    from crm.modules.studio import monthly
+    lines += monthly.studio_month_lines(client, period)
+    lines += ['', f'Regards,\n{co.legal_name}']
     return '\n'.join(lines)
 
 

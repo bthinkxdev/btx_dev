@@ -35,11 +35,15 @@ from .people import (  # noqa: F401
     SalaryComponent, SalaryStructure, SalaryStructureLine, Shift, WorkingDayException,
 )
 from .webinars import WebinarLead, WebinarLeadActivity  # noqa: F401
-from .desk import BusinessGoal, BusinessPlan, DailySnapshot, DeskAction, DeskBriefing  # noqa: F401
+from .desk import (  # noqa: F401
+    BeeChange, BeeChat, BeeFile, BeeMessage, BusinessGoal, BusinessPlan, DailySnapshot, DeskAction, DeskBriefing,
+)
 from .deliverables import (  # noqa: F401
     CalendarFeedToken, Deliverable, DeliverableAsset, DeliverableEvent, DeliveryPlan, PlanItem, PlanRevision,
     ServiceDeliverable,
 )
 from .worktime import BreakPeriod, WorkPeriod  # noqa: F401
 from .performance import DailyReport, StaffDayStat  # noqa: F401
-from .images import ClientAccess, ImageAsset, ImageEvent, ImageSubmission, ImageVersion, ImageVoice  # noqa: F401
+from .work import (BriefField, ClientAccess, Requirement, WorkEvent, WorkExtra, WorkNote, WorkNoteAck, WorkPackage,  # noqa: F401
+                   AdCheckin, AdRecord, WorkApproval, WorkPublication, QaCheck, QaItem, WorkTask, WorkVersion, WorkVoice)
+from .operations import OperationalException  # noqa: F401

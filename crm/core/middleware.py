@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextvars
 import logging
 import uuid
+from contextlib import contextmanager
 
 from django.contrib import messages
 from django.contrib.auth import logout
@@ -26,13 +27,23 @@ CRM_PREFIX = '/crm/'
 PUBLIC_PREFIXES = ('/crm/pay/', '/crm/q/', '/crm/api/', '/crm/webhooks/', '/crm/login', '/crm/static/')
 IDEMPOTENCY_FIELD = '_idem'
 # A customer's login sees the photo pages and the few shared screens they need (alerts, their own profile, sign out). Nothing else.
-CLIENT_ALLOWED = ('/crm/images/', '/crm/notifications/', '/crm/me/', '/crm/login', '/crm/logout/', '/crm/push/',
+CLIENT_ALLOWED = ('/crm/studio/', '/crm/images/', '/crm/notifications/', '/crm/me/', '/crm/login', '/crm/logout/', '/crm/push/',
                   '/crm/manifest.webmanifest', '/crm/service-worker.js', '/crm/api/')
 CLIENT_SESSION_SECONDS = 30 * 24 * 3600     # a customer stays signed in on their phone for 30 days since they last used it
 
 
 def current_context() -> dict:
     return _request_ctx.get()
+
+
+@contextmanager
+def audit_channel(name: str):
+    """Audit rows written inside this block say how the change was made, for example through BEE."""
+    token = _request_ctx.set({**_request_ctx.get(), 'channel': name})
+    try:
+        yield
+    finally:
+        _request_ctx.reset(token)
 
 
 def client_ip(request) -> str | None:
@@ -145,7 +156,7 @@ class CrmRequestMiddleware:
             return None
         audit.security_event('forbidden', user=user, request=request, detail=f'client login outside photo pages: {path[:120]}')
         from django.urls import reverse
-        return HttpResponseRedirect(reverse('crm:image_home'))
+        return HttpResponseRedirect(reverse('crm:studio_home'))
 
     @staticmethod
     def _end_session_row(request, now):

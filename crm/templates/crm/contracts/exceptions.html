@@ -1,0 +1,29 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}Exceptions to fix{% endblock %}
+{% block page_header %}
+<div class="mb-5 flex flex-wrap items-start justify-between gap-3">
+  <div><h1 class="page-title">Exceptions to fix</h1><p class="muted mt-1">Things that went wrong or were missed. Each stays here until the problem is gone, and closes itself when it is.</p></div>
+  <div class="flex gap-2"><a href="?show=open" class="chip {% if show == 'open' %}chip-active{% else %}chip-inactive{% endif %}">Open ({{ open_count }})</a><a href="?show=closed" class="chip {% if show == 'closed' %}chip-active{% else %}chip-inactive{% endif %}">Closed</a></div>
+</div>
+{% endblock %}
+{% block content %}
+{% if critical_count %}<div class="alert alert-error mb-5" role="alert"><p class="text-sm"><strong>{{ critical_count }} critical.</strong> These can lose money or break a promise to a client.</p></div>{% endif %}
+<div class="space-y-3">
+  {% for e in rows %}
+  <article class="card p-4 {% if e.severity == 'critical' and e.status == 'open' %}border-error-200 dark:border-error-500/40{% endif %}">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div class="min-w-0">
+        <p class="text-sm font-semibold text-gray-800 dark:text-white/90">{{ e.title }}</p>
+        <p class="mt-1 text-sm text-gray-600 dark:text-gray-400">{{ e.detail }}</p>
+        <p class="mt-2 flex flex-wrap items-center gap-2 text-theme-xs text-gray-500">{% badge e.status e.get_status_display %}<span class="badge badge-grey">{{ e.get_kind_display }}</span>{% if e.owner %}<span>Owner {{ e.owner|uname }}</span>{% endif %}<span>Raised {{ e.created_at|dt }}{% if e.status == 'open' %} · {{ e.age_days }} day{{ e.age_days|pluralize }} ago{% endif %}</span>{% if e.resolution %}<span>· {{ e.resolution }}</span>{% endif %}</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        {% if e.contract %}<a href="{% url 'crm:contract_detail' e.contract_id %}" class="btn btn-secondary btn-sm">Open contract</a>{% endif %}
+        {% if e.status == 'open' and can_dismiss %}<form method="post" action="{% url 'crm:exception_dismiss' e.pk %}" data-confirm="Dismiss this exception?" data-confirm-body="Say why. It stays on record." data-confirm-reason="required">{% csrf_token %}{% idem %}<button class="btn btn-secondary btn-sm">Dismiss</button></form>{% endif %}
+      </div>
+    </div>
+  </article>
+  {% empty %}<div class="card px-6 py-12 text-center"><p class="text-base font-medium text-gray-800 dark:text-white/90">{% if show == 'open' %}Nothing needs fixing{% else %}Nothing closed yet{% endif %}</p><p class="muted mt-1">{% if show == 'open' %}The checks run every night, and the moment something is wrong it appears here.{% else %}Closed exceptions are listed here.{% endif %}</p></div>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -302,7 +302,7 @@ def approve(action: DeskAction, user) -> DeskAction:
                 raise ActionError('That lead is no longer open.')
             due = action.due_at if action.due_at and action.due_at > timezone.now() else india.next_working_day_at(10, 30)
             lead_svc.schedule_follow_up(action.lead, kind='call', due_at=due, assignee=action.assignee,
-                                        purpose=f'Suggested by the business staff: {action.detail}'[:200], actor=user)
+                                        purpose=f'Suggested by BEE: {action.detail}'[:200], actor=user)
             action.result = f'Follow-up booked for {timezone.localtime(due):%d %b %H:%M}.'
         else:
             notify.notify([action.assignee], action.title, body=action.detail, url=action.url, event_type='desk_action',

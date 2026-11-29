@@ -1,0 +1,18 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}New request{% endblock %}
+{% block page_header %}
+<div class="mb-5">
+  <h1 class="page-title">{% if is_client %}What do you need?{% else %}New request{% endif %}</h1>
+  <p class="muted mt-1">{% if is_client %}Choose the kind of work. We will ask only what we need to do it well.{% else %}Choose the kind of work. Use this to record a request a client sent you by WhatsApp, a call, an email or in person.{% endif %}</p>
+</div>
+{% endblock %}
+{% block content %}
+<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+  {% for c in cards %}
+  <a href="{{ c.url }}" class="no-tap card block p-5 hover:border-brand-300">
+    <p class="text-base font-semibold text-gray-800 dark:text-white/90">{{ c.label }}</p>
+    <p class="muted mt-1 text-sm">{{ c.help }}</p>
+  </a>
+  {% endfor %}
+</div>
+{% endblock %}

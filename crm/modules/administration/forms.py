@@ -71,7 +71,8 @@ POLICY_FIELDS = ['first_response_minutes', 'unassigned_manager_alert_minutes', '
                  'lost_approval_threshold', 'win_back_days', 'exec_discount_limit', 'manager_discount_limit', 'special_terms_days',
                  'exec_payment_link_limit', 'payment_link_default_expiry_days', 'payment_link_max_expiry_days', 'min_partial_payment',
                  'lead_export_approval_rows', 'manual_payment_proof_above', 'expense_proof_above', 'expense_manager_limit',
-                 'credit_note_approval_above', 'journal_approval_above', 'margin_floor_percent', 'idle_timeout_minutes']
+                 'credit_note_approval_above', 'journal_approval_above', 'margin_floor_percent', 'idle_timeout_minutes',
+                 'retainer_warn_after_days', 'retainer_hold_after_days', 'retainer_hold_mode', 'retainer_hold_notice_days']
 
 
 class PolicyForm(VersionedModelFormMixin, CrmModelForm):
@@ -96,6 +97,11 @@ class PolicyForm(VersionedModelFormMixin, CrmModelForm):
             self.add_error('payment_link_default_expiry_days', 'The default expiry cannot exceed the maximum.')
         if d.get('idle_timeout_minutes') is not None and not 60 <= d['idle_timeout_minutes'] <= 1440:
             self.add_error('idle_timeout_minutes', 'Use 60 to 1440 minutes (1 to 24 hours). 720 is 12 hours.')
+        warn, hold, notice = d.get('retainer_warn_after_days'), d.get('retainer_hold_after_days'), d.get('retainer_hold_notice_days')
+        if hold and warn is not None and hold <= warn:
+            self.add_error('retainer_hold_after_days', 'The hold must come after the warning, so the owner has time to act.')
+        if hold and notice is not None and notice >= hold:
+            self.add_error('retainer_hold_notice_days', 'The client notice must be shorter than the grace period.')
         for f in ('exec_discount_limit', 'manager_discount_limit', 'margin_floor_percent'):
             if d.get(f) is not None and not 0 <= d[f] <= 100:
                 self.add_error(f, 'Use a percentage from 0 to 100.')

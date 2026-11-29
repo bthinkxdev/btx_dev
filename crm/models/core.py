@@ -111,6 +111,16 @@ class CompanySettings(Versioned):
     margin_floor_percent = RateField(default=Decimal('20.00'))
     idle_timeout_minutes = models.PositiveIntegerField(default=720, help_text='Minutes of no activity before someone is signed out. 720 is 12 hours.')
 
+    # Retainers that are not being paid. Nothing is ever held without a warning period and a decision (Part 9).
+    retainer_warn_after_days = models.PositiveIntegerField('Warn after days overdue', default=7,
+                                                           help_text='The owner and their manager are told when a retainer invoice is this many days overdue.')
+    retainer_hold_after_days = models.PositiveIntegerField('Propose a hold after days overdue', default=0,
+                                                           help_text='0 never proposes a hold. Otherwise this is the grace period before service is put on hold.')
+    retainer_hold_mode = models.CharField('When the time comes', max_length=10, default='approval',
+                                          choices=[('approval', 'Ask a manager to approve the hold'), ('automatic', 'Hold automatically')])
+    retainer_hold_notice_days = models.PositiveIntegerField('Tell the client this many days before', default=7,
+                                                            help_text='The client gets a written notice this long before service is held.')
+
     # Payment gateway (Part 6.8); secrets are encrypted and write-only.
     gateway_provider = models.CharField(max_length=20, default='none',
                                         choices=[('none', 'Not configured'), ('cashfree', 'Cashfree'),

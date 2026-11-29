@@ -25,11 +25,15 @@ DELIVERABLES_MANAGER = {'view': 'team', 'create': 'team', 'edit': 'team', 'assig
                         'configure': 'team', 'export': 'team'}
 
 # Client photos and editing. The sales team coordinates (they own the client relationship); editors do the work; HR watches.
-IMAGES_COORDINATOR = {'view': 'own', 'create': 'own', 'edit': 'own', 'assign': 'own', 'approve': 'own'}
-IMAGES_MANAGER = {'view': 'team', 'create': 'team', 'edit': 'team', 'assign': 'team', 'approve': 'team', 'export': 'team',
+STUDIO_COORDINATOR = {'view': 'own', 'create': 'own', 'edit': 'own', 'assign': 'own', 'approve': 'own'}
+STUDIO_MANAGER = {'view': 'team', 'create': 'team', 'edit': 'team', 'assign': 'team', 'approve': 'team', 'export': 'team',
                   'configure': 'team'}
-IMAGES_EDITOR = {'view': 'own', 'edit': 'own'}
-IMAGES_CLIENT = {'view': 'own', 'create': 'own'}
+STUDIO_EDITOR = {'view': 'own', 'edit': 'own'}
+STUDIO_SPECIALIST = {'view': 'own', 'edit': 'own'}       # a designer or an ads expert: works what is given to them, like an editor
+# The supervisor watches the whole studio and may step in at any stage. Company-wide, because the work crosses every team.
+STUDIO_SUPERVISOR = {'view': 'company', 'create': 'company', 'edit': 'company', 'assign': 'company', 'approve': 'company',
+                     'override': 'company', 'export': 'company', 'configure': 'company'}
+STUDIO_CLIENT = {'view': 'own', 'create': 'own'}
 
 ROLE_TEMPLATES = [
     {
@@ -57,7 +61,7 @@ ROLE_TEMPLATES = [
             chats={'view': 'company'},
             ai_analyst={'view': 'company'},
             deliverables=DELIVERABLES_MANAGER,
-            images=IMAGES_MANAGER,
+            studio=STUDIO_MANAGER,
         ),
         'field_groups': ['internal_notes', 'cost_price'],
     },
@@ -77,7 +81,7 @@ ROLE_TEMPLATES = [
             attendance={'view': 'own', 'create': 'own'},
             expenses={'view': 'own', 'create': 'own'},
             deliverables=DELIVERABLES_EXECUTIVE,
-            images=IMAGES_COORDINATOR,
+            studio=STUDIO_COORDINATOR,
         ),
         'field_groups': ['internal_notes'],
     },
@@ -154,7 +158,7 @@ ROLE_TEMPLATES = [
             commissions={'view': 'company'},
             reports={'view': 'company'},
             expenses={'view': 'own', 'create': 'own'},
-            images={'view': 'company'},          # read-only: HR watches progress, overdue work and who did what
+            studio={'view': 'company'},          # read-only: HR watches progress, overdue work and who did what
         ),
         'field_groups': ['salary', 'bank_details', 'tax_ids', 'internal_notes'],
     },
@@ -212,10 +216,10 @@ ROLE_TEMPLATES = [
         'field_groups': ['tax_ids'],
     },
     {
-        'code': 'image_editor', 'name': 'Image Editor', 'home': 'crm:image_home',
+        'code': 'image_editor', 'name': 'Image Editor', 'home': 'crm:studio_home',
         'description': 'Edits client photos assigned to them: downloads the original, uploads edited versions, sends for review.',
         'grants': _grant(
-            images=IMAGES_EDITOR,
+            studio=STUDIO_EDITOR,
             leave={'view': 'own', 'create': 'own'},
             attendance={'view': 'own', 'create': 'own'},
             expenses={'view': 'own', 'create': 'own'},
@@ -223,9 +227,44 @@ ROLE_TEMPLATES = [
         'field_groups': [],
     },
     {
-        'code': 'image_client', 'name': 'Client (photo portal)', 'home': 'crm:image_home',
+        'code': 'studio_supervisor', 'name': 'Studio Supervisor', 'home': 'crm:studio_home',
+        'description': 'Watches all studio work for every client. Can create requests for clients, leave instructions for the team, '
+                       'reassign anyone and step in at any stage with a reason.',
+        'grants': _grant(
+            studio=STUDIO_SUPERVISOR,
+            clients={'view': 'company'},
+            leave={'view': 'own', 'create': 'own'},
+            attendance={'view': 'own', 'create': 'own'},
+            expenses={'view': 'own', 'create': 'own'},
+        ),
+        'field_groups': ['internal_notes'],
+    },
+    {
+        'code': 'creative_specialist', 'name': 'Creative Specialist', 'home': 'crm:studio_home',
+        'description': 'Designs and makes videos for clients: posters, social posts, reels, banners. Works the tasks given to them.',
+        'grants': _grant(
+            studio=STUDIO_SPECIALIST,
+            leave={'view': 'own', 'create': 'own'},
+            attendance={'view': 'own', 'create': 'own'},
+            expenses={'view': 'own', 'create': 'own'},
+        ),
+        'field_groups': [],
+    },
+    {
+        'code': 'ads_expert', 'name': 'Ads Expert', 'home': 'crm:studio_home',
+        'description': 'Plans and runs paid advertising and campaigns for clients. Works the tasks given to them.',
+        'grants': _grant(
+            studio=STUDIO_SPECIALIST,
+            leave={'view': 'own', 'create': 'own'},
+            attendance={'view': 'own', 'create': 'own'},
+            expenses={'view': 'own', 'create': 'own'},
+        ),
+        'field_groups': [],
+    },
+    {
+        'code': 'image_client', 'name': 'Client (photo portal)', 'home': 'crm:studio_home',
         'description': 'A customer login. Sees only their own company photos: uploads, follows progress, approves or asks for changes.',
-        'grants': _grant(images=IMAGES_CLIENT),
+        'grants': _grant(studio=STUDIO_CLIENT),
         'field_groups': [],
     },
 ]

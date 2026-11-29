@@ -1,0 +1,122 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}{{ category_label }} request{% endblock %}
+{% block page_header %}
+<div class="mb-5">
+  <a href="{% url 'crm:studio_new' %}" class="btn-link text-sm">&larr; Choose another kind of work</a>
+  <h1 class="page-title mt-2">{{ category_label }}</h1>
+  <p class="muted mt-1">{{ help }}</p>
+</div>
+{% endblock %}
+{% block extra_js %}<script src="{% asset 'crm/js/voice.js' %}"></script>{% endblock %}
+{% block content %}
+{% if error %}<div class="alert alert-error mb-5" role="alert"><p class="text-sm">{{ error }}</p></div>{% endif %}
+<form method="post" enctype="multipart/form-data" class="space-y-5" novalidate
+      x-data="{ voice: null, setVoice(v) { this.voice = v; var type = (v.blob.type || '').toLowerCase(); var ext = type.indexOf('mp4') >= 0 ? 'm4a' : (type.indexOf('ogg') >= 0 ? 'ogg' : 'webm'); var dt = new DataTransfer(); dt.items.add(new File([v.blob], 'voice.' + ext, { type: v.blob.type })); this.$refs.voice.files = dt.files; this.$refs.vsec.value = v.seconds; }, clearVoice() { this.voice = null; this.$refs.voice.value = ''; this.$refs.vsec.value = ''; } }">
+  {% csrf_token %}{% idem %}
+
+  {% if not is_client %}
+  <section class="card" aria-labelledby="h-who">
+    <div class="card-header"><h2 id="h-who" class="card-title">Who is this for?</h2></div>
+    <div class="card-body grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div><label class="form-label" for="f-client">Client</label>
+        <select id="f-client" name="client" class="form-select" required><option value="">Choose the client</option>{% for c in clients %}<option value="{{ c.pk }}" {% if values.client == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.display_name }}</option>{% endfor %}</select></div>
+      <div><label class="form-label" for="f-source">Where did the request come from?</label>
+        <select id="f-source" name="source" class="form-select">{% for k, l in sources %}{% if k != 'portal' %}<option value="{{ k }}" {% if values.source == k %}selected{% endif %}>{{ l }}</option>{% endif %}{% endfor %}</select></div>
+      <div class="md:col-span-2"><label class="form-label" for="f-by">Who asked for it?</label>
+        <input id="f-by" name="requested_by" value="{{ values.requested_by }}" class="form-input" placeholder="Name and role at the client, for example Asha Menon (owner)"></div>
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="card" aria-labelledby="h-what">
+    <div class="card-header"><h2 id="h-what" class="card-title">What is it?</h2></div>
+    <div class="card-body space-y-4">
+      <div><label class="form-label" for="f-title">Title</label><input id="f-title" name="title" value="{{ values.title }}" class="form-input" maxlength="200" required placeholder="A few words, for example Diwali offer poster"></div>
+      <div><label class="form-label" for="f-desc">Tell us what you need</label>
+        <textarea id="f-desc" name="description" rows="4" class="form-textarea" :required="!voice" placeholder="Write at least {{ min_note }} characters, or record a voice message below.">{{ values.description }}</textarea></div>
+      <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+        <div x-data="voiceRecorder({{ voice_max }})" @voice-ready="setVoice($event.detail)" @voice-cleared="clearVoice()">
+          <template x-if="supported">
+            <div>
+              <div class="flex flex-wrap items-center gap-2" x-show="state === 'idle'">
+                <button type="button" class="btn btn-secondary" @click="start()">{% icon 'mic' 18 %} <span class="ml-1">Record a voice message</span></button>
+                <span class="text-theme-xs text-gray-500">Up to {{ voice_max|floatformat:0 }} seconds. Small and quick to send.</span>
+              </div>
+              <div class="flex items-center gap-3" x-show="state === 'recording'" x-cloak>
+                <span class="relative flex h-3 w-3"><span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-error-400 opacity-75"></span><span class="relative inline-flex h-3 w-3 rounded-full bg-error-500"></span></span>
+                <span class="text-sm font-medium text-gray-800 dark:text-white/90">Recording <span x-text="clock()"></span></span>
+                <button type="button" class="btn btn-primary btn-sm" @click="stop()">Stop</button>
+              </div>
+              <div class="space-y-2" x-show="state === 'ready'" x-cloak>
+                <audio controls :src="url" class="h-10 w-full max-w-xs" preload="metadata"></audio>
+                <div class="flex items-center gap-3"><span class="text-theme-xs text-gray-500">Voice message, <span x-text="clock()"></span></span><button type="button" class="btn-link text-sm" @click="discard()">Record again</button></div>
+              </div>
+            </div>
+          </template>
+          <p x-show="error" x-cloak class="mt-2 text-sm text-error-600" x-text="error"></p>
+          <template x-if="!supported"><p class="text-theme-xs text-gray-500">This browser cannot record voice. Please type instead.</p></template>
+        </div>
+        <input type="file" name="voice" x-ref="voice" class="hidden" tabindex="-1" aria-hidden="true"><input type="hidden" name="voice_seconds" x-ref="vsec">
+      </div>
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div><label class="form-label" for="f-dl">Preferred deadline</label><input id="f-dl" type="date" name="preferred_deadline" value="{{ values.preferred_deadline }}" min="{{ today|date:'Y-m-d' }}" class="form-input"></div>
+        <div><label class="form-label" for="f-pr">Priority</label><select id="f-pr" name="priority" class="form-select">{% for k, l in priorities %}<option value="{{ k }}" {% if values.priority == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+      </div>
+      <fieldset><legend class="form-label">Where will it be used?</legend>
+        <div class="flex flex-wrap gap-x-5 gap-y-2 text-sm">{% for p in platforms %}<label class="flex min-h-10 items-center gap-2"><input type="checkbox" name="platforms" value="{{ p }}" class="form-checkbox-box" {% if p in values.platforms %}checked{% endif %}> {{ p }}</label>{% endfor %}</div></fieldset>
+    </div>
+  </section>
+
+  {% if questions %}
+  <section class="card" aria-labelledby="h-brief">
+    <div class="card-header"><h2 id="h-brief" class="card-title">About this {{ category_label|lower }} work</h2></div>
+    <div class="card-body grid grid-cols-1 gap-4 md:grid-cols-2">
+      {% for q in questions %}
+      <div {% if q.kind == 'textarea' or q.kind == 'multichoice' %}class="md:col-span-2"{% endif %}>
+        {% if q.kind == 'multichoice' %}
+          <fieldset><legend class="form-label">{{ q.label }}{% if q.required %} <span class="text-error-600" aria-hidden="true">*</span>{% endif %}</legend>
+            <div class="flex flex-wrap gap-x-5 gap-y-2 text-sm">{% for c in q.choice_list %}<label class="flex min-h-10 items-center gap-2"><input type="checkbox" name="b_{{ q.key }}" value="{{ c }}" class="form-checkbox-box" {% if c in q.value %}checked{% endif %}> {{ c }}</label>{% endfor %}</div></fieldset>
+        {% else %}
+          <label class="form-label" for="b-{{ q.key }}">{{ q.label }}{% if q.required %} <span class="text-error-600" aria-hidden="true">*</span>{% endif %}</label>
+          {% if q.kind == 'textarea' %}<textarea id="b-{{ q.key }}" name="b_{{ q.key }}" rows="3" class="form-textarea">{{ q.value }}</textarea>
+          {% elif q.kind == 'choice' %}<select id="b-{{ q.key }}" name="b_{{ q.key }}" class="form-select"><option value="">Choose</option>{% for c in q.choice_list %}<option value="{{ c }}" {% if q.value == c %}selected{% endif %}>{{ c }}</option>{% endfor %}</select>
+          {% elif q.kind == 'date' %}<input id="b-{{ q.key }}" type="date" name="b_{{ q.key }}" value="{{ q.value }}" class="form-input">
+          {% elif q.kind == 'number' %}<input id="b-{{ q.key }}" type="number" step="any" name="b_{{ q.key }}" value="{{ q.value }}" class="form-input">
+          {% elif q.kind == 'url' %}<input id="b-{{ q.key }}" type="url" name="b_{{ q.key }}" value="{{ q.value }}" class="form-input" placeholder="https://">
+          {% else %}<input id="b-{{ q.key }}" name="b_{{ q.key }}" value="{{ q.value }}" class="form-input">{% endif %}
+        {% endif %}
+        {% if q.help_text %}<p class="mt-1 text-theme-xs text-gray-500">{{ q.help_text }}</p>{% endif %}
+        {% if q.error %}<p class="mt-1 text-sm text-error-600" role="alert">{{ q.error }}</p>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="card" aria-labelledby="h-ref">
+    <div class="card-header"><h2 id="h-ref" class="card-title">Samples and links</h2></div>
+    <div class="card-body space-y-4">
+      <div><label class="form-label" for="f-photos">Pictures, videos or documents (optional)</label><input id="f-photos" type="file" name="reference_photos" multiple accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,.mp4,.mov,.m4v,.webm,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip" class="form-input"><p class="mt-1 text-theme-xs text-gray-500">A logo, a sample you like, a product photo or a brief. Videos and documents up to 25 MB each here; add larger files on the request page after sending.</p></div>
+      <div><label class="form-label" for="f-links">Web addresses (optional)</label><textarea id="f-links" name="links" rows="2" class="form-textarea" placeholder="One web address on each line">{{ values.links }}</textarea></div>
+    </div>
+  </section>
+
+  {% if not is_client %}
+  <section class="card" aria-labelledby="h-team">
+    <div class="card-header"><h2 id="h-team" class="card-title">For the team</h2></div>
+    <div class="card-body space-y-4">
+      <div><label class="form-label" for="f-cn">Internal note</label><textarea id="f-cn" name="coordinator_note" rows="2" class="form-textarea" placeholder="Anything the team should know. The client never sees this.">{{ values.coordinator_note }}</textarea></div>
+      {% if can_direct %}
+      <div><label class="form-label" for="f-sn">Instructions for the team</label><textarea id="f-sn" name="supervisor_note" rows="2" class="form-textarea" placeholder="A direction from the supervisor, for example do this first. Specialists confirm they read it.">{{ values.supervisor_note }}</textarea></div>
+      <div><label class="form-label" for="f-co">Assigned coordinator</label><select id="f-co" name="coordinator" class="form-select"><option value="">The client&#39;s account owner</option>{% for u in coordinators %}<option value="{{ u.pk }}" {% if values.coordinator == u.pk|stringformat:"s" %}selected{% endif %}>{{ u|uname }}</option>{% endfor %}</select></div>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+
+  <div class="flex flex-wrap items-center justify-end gap-3">
+    <a href="{% url 'crm:studio_new' %}" class="btn btn-secondary">Cancel</a>
+    <button class="btn btn-primary" data-loading-text="Sending…">{% if is_client %}Send request{% else %}Record request{% endif %}</button>
+  </div>
+</form>
+{% endblock %}

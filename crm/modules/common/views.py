@@ -298,13 +298,13 @@ def _shortcut(name, short, url):
 APP_KINDS = {
     'client': {'manifest': lambda n: {
         'name': f'{n} Photos', 'short_name': 'Photos', 'description': 'Send photos for editing and follow each one until it is ready.',
-        'start_url': '/crm/images/?source=pwa',
-        'shortcuts': [_shortcut('Upload photos', 'Upload', '/crm/images/upload/'), _shortcut('My photos', 'My photos', '/crm/images/list/'),
+        'start_url': '/crm/studio/?source=pwa',
+        'shortcuts': [_shortcut('Upload photos', 'Upload', '/crm/studio/upload/'), _shortcut('My photos', 'My photos', '/crm/studio/list/'),
                       _shortcut('Alerts', 'Alerts', '/crm/notifications/')]}},
     'editor': {'manifest': lambda n: {
         'name': f'{n} Editor', 'short_name': 'Editor', 'description': 'Your photo editing queue, instructions and uploads.',
-        'start_url': '/crm/images/?source=pwa',
-        'shortcuts': [_shortcut('My editing queue', 'My queue', '/crm/images/'), _shortcut('All my photos', 'Photos', '/crm/images/list/'),
+        'start_url': '/crm/studio/?source=pwa',
+        'shortcuts': [_shortcut('My editing queue', 'My queue', '/crm/studio/'), _shortcut('All my photos', 'Photos', '/crm/studio/list/'),
                       _shortcut('Alerts', 'Alerts', '/crm/notifications/')]}},
 }
 

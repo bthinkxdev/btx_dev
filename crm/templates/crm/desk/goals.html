@@ -3,9 +3,9 @@
 {% block page_header %}
 <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
   <div>
-    <nav aria-label="Breadcrumb" class="mb-1"><a href="{% url 'crm:dashboard_owner' %}?tab=ai" class="text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400">Business analytics AI</a></nav>
+    <nav aria-label="Breadcrumb" class="mb-1"><a href="{% url 'crm:dashboard_owner' %}#bee-briefing" class="text-sm text-gray-500 hover:text-gray-700 dark:text-gray-400">Owner overview</a></nav>
     <h1 class="page-title">Goals for {{ month|date:"F Y" }}</h1>
-    <p class="muted mt-1">Targets for the month. The business staff measures every report against these and tells you when the pace is too slow.</p>
+    <p class="muted mt-1">Targets for the month. BEE measures every report against these and tells you when the pace is too slow.</p>
   </div>
   <div class="flex items-center gap-2">
     <a class="btn btn-secondary btn-sm" href="?month={{ prev_month|date:'Y-m' }}">&larr; {{ prev_month|date:"M Y" }}</a>

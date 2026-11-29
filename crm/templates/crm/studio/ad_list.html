@@ -1,0 +1,21 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}Ads{% endblock %}
+{% block page_header %}
+<div class="mb-5"><h1 class="page-title">Ads</h1><p class="muted mt-1">Open an ad's task to check in on it or change its status.</p></div>
+{% endblock %}
+{% block content %}
+<div class="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Which ads">{% for k, l in views %}<a href="?show={{ k }}" class="btn btn-sm {% if k == show %}btn-primary{% else %}btn-secondary{% endif %}">{{ l }}</a>{% endfor %}</div>
+<section class="card"><div class="overflow-x-auto"><table class="table-base w-full">
+  <thead><tr><th class="th">Ad</th><th class="th">Client</th><th class="th">Where</th><th class="th">Latest check-in</th><th class="th">Next</th></tr></thead>
+  <tbody>
+    {% for r in rows %}<tr>
+      <td class="td td-strong" data-label="Ad"><a class="btn-link" href="{% url 'crm:studio_detail' r.ad.task_id %}">{{ r.ad.name }}</a></td>
+      <td class="td" data-label="Client">{{ r.ad.task.client.display_name }}</td>
+      <td class="td" data-label="Where">{{ r.ad.get_platform_display }}</td>
+      <td class="td" data-label="Latest check-in">{% if r.latest %}<span class="{% if r.latest.is_bad %}text-error-600{% endif %}">{{ r.latest.get_results_display }}</span><span class="block text-theme-xs text-gray-500">{{ r.latest.created_at|dt }}</span>{% else %}<span class="text-gray-500">None yet</span>{% endif %}</td>
+      <td class="td" data-label="Next">{% if r.latest %}{{ r.latest.get_verdict_display }}{% else %}&ndash;{% endif %}</td>
+    </tr>
+    {% empty %}<tr><td class="td muted" colspan="5">No ads here.</td></tr>{% endfor %}
+  </tbody>
+</table></div></section>
+{% endblock %}

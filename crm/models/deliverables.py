@@ -43,6 +43,8 @@ class ServiceDeliverable(models.Model):
     handled_by = models.CharField(max_length=60, blank=True, help_text='The team that produces it, e.g. Media team.')
     requires_review = models.BooleanField(default=False)
     needs_client_approval = models.BooleanField(default=False)
+    auto_studio = models.BooleanField('Send to the studio automatically', default=False,
+                                      help_text='A few days before it is due, the studio tasks are made without anyone pressing a button.')
     preferences = models.TextField(blank=True)
     sort = models.PositiveSmallIntegerField(default=0)
 
@@ -101,6 +103,8 @@ class PlanItem(TimeStamped):
     reviewer = models.ForeignKey(USER, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
     requires_review = models.BooleanField(default=False)
     needs_client_approval = models.BooleanField(default=False)
+    auto_studio = models.BooleanField('Send to the studio automatically', default=False,
+                                      help_text='A few days before it is due, the studio tasks are made without anyone pressing a button.')
     preferences = models.TextField(blank=True)
     is_paused = models.BooleanField(default=False)
     is_removed = models.BooleanField(default=False)

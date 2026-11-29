@@ -10,13 +10,15 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 from django.http import Http404
+from django.db.models import Q
 
 from crm.core import approvals, audit, india, permissions
 from crm.core.money import ZERO
 from crm.core.views import Filter, ListPage, get_scoped, staff_required
-from crm.models import AuditLog, BillingSchedule, Client, Contract, Quotation
+from crm.models import AuditLog, BillingSchedule, Client, Contract, OperationalException, Quotation
 from crm.models.delivery import CONTRACT_STATUSES
 
+from . import retainer
 from . import services as svc
 from .forms import AmendForm, ContractForm, ContractLineFormSet, RenewForm, ScheduleRowForm, TerminateForm
 
@@ -36,6 +38,8 @@ class ContractList(ListPage):
         'renewal': ('Renewal due (60 days)', lambda qs, r: qs.filter(status='active', end_date__lte=india.today() + timedelta(days=60))),
         'mine': ('Mine', lambda qs, r: qs.filter(owner=r.user)),
         'drafts': ('Drafts', lambda qs, r: qs.filter(status__in=['draft', 'pending_approval'])),
+        'overdue': ('Unpaid and overdue', lambda qs, r: qs.filter(pk__in=list(retainer.overdue_invoices(india.today()).values_list('contract_id', flat=True)))),
+        'held': ('On hold for non-payment', lambda qs, r: qs.filter(status='suspended', suspended_by_policy=True)),
     }
     export_name = 'contracts'
     export_columns = [('Number', 'number'), ('Version', 'version'), ('Client', 'client'), ('Title', 'title'), ('Start', 'start_date'),
@@ -45,7 +49,8 @@ class ContractList(ListPage):
         return super().base_queryset().prefetch_related('lines')
 
     def extra_context(self, qs):
-        return {'module_code': 'contracts', 'mrr': svc.mrr(), 'search_placeholder': 'Search number, title, client'}
+        m = retainer.recurring_metrics() if permissions.has_scope(self.request.user, 'contracts', 'view', 'team') else None
+        return {'module_code': 'contracts', 'mrr': svc.mrr(), 'search_placeholder': 'Search number, title, client', 'metrics': m}
 
 
 def get_contract(request, pk, action='view'):
@@ -123,14 +128,22 @@ def contract_edit(request, pk):
     return _builder(request, c, False)
 
 
+def _amend_subtitle(safe) -> str:
+    text = 'Creates a new version effective from the date you choose. This version and its invoices stay unchanged.'
+    if safe:
+        text += ' A version cannot start inside a period that is already invoiced. Safe start dates: ' + ', '.join(f'{d:%d %b %Y}' for d in safe) + '.'
+    return text
+
+
 def _detail_ctx(request, c, forms=None, open_modal=''):
     user = request.user
     forms = forms or {}
-    defaults = {'amend': AmendForm(prefix='amend', initial={'effective_from': india.today()}),
+    safe = retainer.safe_dates(c, india.today()) if c.status == 'active' else []
+    defaults = {'amend': AmendForm(prefix='amend', initial={'effective_from': safe[0] if safe else india.today()}),
                 'renew': RenewForm(prefix='renew', initial={'new_end': india.add_months(c.end_date, 12) if c.end_date else None}),
                 'terminate': TerminateForm(prefix='terminate', initial={'on': india.today()})}
     defaults.update(forms)
-    rows = BillingSchedule.objects.filter(contract_line__contract=c).select_related('contract_line').order_by('invoice_date', 'id')
+    rows = retainer.with_payment(BillingSchedule.objects.filter(contract_line__contract=c).select_related('contract_line', 'invoice').order_by('invoice_date', 'id'))
     invoices = c.invoices.all() if hasattr(c, 'invoices') else []
     versions = []
     v = c
@@ -150,7 +163,11 @@ def _detail_ctx(request, c, forms=None, open_modal=''):
             'can_invoice': permissions.has_perm(user, 'invoices', 'create'),
             'projects': c.projects.all(), 'tickets': c.tickets.all()[:10],
             'activity': AuditLog.objects.filter(object_type='contract', object_id=str(c.pk))[:30],
-            'row_form': ScheduleRowForm(prefix='row'), 'today': india.today()}
+            'row_form': ScheduleRowForm(prefix='row'), 'today': india.today(),
+            'line_status': retainer.line_status(c) if c.status in ('active', 'suspended', 'expired') else [],
+            'open_exceptions': list(c.exceptions.filter(status='open')),
+            'amend_preview': retainer.amendment_preview(c) if c.status == 'draft' else None,
+            'safe_dates': safe, 'amend_subtitle': _amend_subtitle(safe), 'overdue': retainer.contract_overdue(c) if c.status in ('active', 'suspended') else None}
 
 
 @staff_required
@@ -255,7 +272,42 @@ def billing_schedule(request):
     today = india.today()
     if status == 'upcoming':
         qs = qs.filter(status='scheduled', invoice_date__lte=today + timedelta(days=7), contract_line__contract__status='active')
+    elif status == 'overdue':
+        qs = qs.filter(status__in=retainer.BILLED, invoice__status__in=['issued', 'partially_paid'], invoice__balance__gt=0,
+                       invoice__due_date__lt=today)
     elif status in dict(BillingSchedule.STATUSES):
         qs = qs.filter(status=status)
-    return render(request, 'crm/contracts/schedule.html', {'rows': qs[:300], 'status': status, 'statuses': BillingSchedule.STATUSES,
+    return render(request, 'crm/contracts/schedule.html', {'rows': retainer.with_payment(qs.select_related('invoice')[:300], today), 'status': status, 'statuses': BillingSchedule.STATUSES,
                                                            'today': today})
+
+
+
+@staff_required
+def exception_list(request):
+    """Everything the business must fix, kept here until the condition clears. Closed ones stay as the record."""
+    permissions.require(request.user, 'contracts', 'view', request)
+    user = request.user
+    qs = OperationalException.objects.select_related('client', 'contract', 'owner')
+    if not permissions.is_super_admin(user):
+        mine = permissions.scoped(Contract.objects.all(), user, 'contracts', 'view').values('pk')
+        qs = qs.filter(Q(contract__in=mine) | Q(owner=user))
+    show = request.GET.get('show', 'open')
+    shown = qs.filter(status='open') if show == 'open' else qs.exclude(status='open')[:200]
+    return render(request, 'crm/contracts/exceptions.html', {
+        'rows': shown, 'show': show, 'open_count': qs.filter(status='open').count(),
+        'critical_count': qs.filter(status='open', severity='critical').count(),
+        'can_dismiss': permissions.has_perm(user, 'contracts', 'approve')})
+
+
+@staff_required
+@require_POST
+def exception_action(request, pk):
+    permissions.require(request.user, 'contracts', 'approve', request)
+    from crm.core import ops
+    exc = get_object_or_404(OperationalException, pk=pk)
+    try:
+        ops.dismiss(exc, request.user, request.POST.get('reason', ''))
+        messages.success(request, 'Dismissed. It stays on record, and it comes back only if the problem is found again.')
+    except ValidationError as err:
+        messages.error(request, ' '.join(err.messages))
+    return redirect('crm:exception_list')

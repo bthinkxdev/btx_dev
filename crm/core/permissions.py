@@ -50,8 +50,8 @@ MODULES = {
     'chats': 'Website chat history',
     'ai_analyst': 'AI sales analyst',
     'deliverables': 'Monthly deliverables',
-    'images': 'Client photos and editing',
-    'business_desk': 'AI business staff',
+    'studio': 'Client studio: requirements and delivery',
+    'business_desk': 'BEE (AI business assistant)',
 }
 
 ACTIONS = {
@@ -106,9 +106,9 @@ OWNER_FIELDS = {
     'commissions': ('user',),
     'deliverables': ('assignee', 'plan__account_owner', 'reviewer'),
     # A photo is yours when you own its client, coordinate it, edit it, or it is your own company's photo (a client user).
-    'images': ('client__owner', 'coordinator', 'editor', 'client__image_access__user'),
+    'studio': ('client__owner', 'coordinator', 'supervisor', 'assignee', 'client__portal_access__user'),
 }
-MULTI_VALUED = ('members__', 'image_access__')
+MULTI_VALUED = ('members__', 'portal_access__')
 
 
 def _profile(user):

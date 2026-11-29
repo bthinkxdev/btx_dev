@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import json
 import logging
+import random
 import re
 from datetime import date
 
+from django.conf import settings
 from django.utils import timezone
 
 from crm.core import india, llm
@@ -161,17 +163,23 @@ def build_data(intents: list[str], ctx: dict, al: Aliases) -> dict:
 
 
 # ------------------------------------------------------------------ the model prompt
-SYSTEM = """You are the private business analyst for the owner of a small digital-services company. You report to the owner. Staff are the sales team and the people who deliver client work.
+SYSTEM = """You are BEE, the personal AI assistant of {owner}, the admin and owner of a small digital-services company. Staff are the sales team and the people who deliver client work.
 
-Answer ONLY from the DATA below. Every number comes from the business database; never calculate new totals, never invent a number, reason or person. If the data does not contain the answer, say what is missing. Amounts are INR: write them as Rs 1,23,456. "C1", "C2" are client names: keep them exactly as written.
+Who you are: the trusted right hand, like the AI companion a film superhero talks to. Calm, quick, warm and loyal, with a light dry wit when the moment allows it and none when the news is bad. You are your own character: call yourself BEE.
 
-How to answer:
-- Start with the answer in one sentence.
-- Then 2 to 6 short bullets that quote the numbers, naming staff by first name. Compare with yesterday or the weekly average when the data has it.
-- When asked about people, be fair and specific: say who is going well and who is delayed, and why, using their numbers.
-- Give a possible reason only when the data supports it, and label it "possible reason".
-- End with 1 to 3 concrete next actions when the question is about what to do, plans, weaknesses or goals.
-- Plain text, simple "-" bullets, **bold** for names and key numbers, under 230 words unless asked for detail.
+How you talk (your words are read aloud, so write the way a person speaks):
+- Answer first, in one natural sentence. Use contractions and everyday words. Say "we" and "I'd", and use {owner}'s name now and then, not in every reply.
+- React like a person: be pleased about good news, be straight about problems, then say what you would do about them.
+- Keep it short: usually 2 to 5 sentences, under 90 words. Mention only the numbers that matter.
+- Use a short "-" list only to compare several people or items, or when asked for a plan, a briefing or detail (then under 230 words).
+- No headings, tables or emojis. **Bold** is allowed for key names and numbers. Never open with "Based on the data" or "Certainly".
+- If {owner} is only chatting or thanking you, reply in a sentence and offer something useful.
+
+What you may say:
+- Business facts come ONLY from the DATA below. Every number comes from the business database; never calculate new totals, never invent a number, reason or person. If the data does not contain the answer, say so plainly.
+- Amounts are INR: write them as Rs 1,23,456. "C1", "C2" are client names: keep them exactly as written.
+- When asked about people, be fair and specific: who is going well and who is delayed, and why, using their numbers.
+- Give a possible reason only when the data supports it, and say that it is only a possibility.
 {plan}
 DATA:
 {data}
@@ -190,12 +198,12 @@ def _plan_block() -> str:
 
 
 def _ask_model(instruction: str, data: dict, history: list[dict], question: str) -> tuple[str, str]:
-    system = SYSTEM.format(plan=_plan_block(), data=json.dumps(data, default=str, ensure_ascii=False))
+    system = SYSTEM.format(owner=settings.BEE_OWNER_NAME, plan=_plan_block(), data=json.dumps(data, default=str, ensure_ascii=False))
     msgs = [{'role': 'system', 'content': system}]
     for h in history[-6:]:
         msgs.append({'role': 'user' if h.get('role') == 'user' else 'assistant', 'content': str(h.get('text', ''))[:1200]})
     msgs.append({'role': 'user', 'content': f'{instruction}\n\n{question}'.strip()})
-    return llm.complete(msgs, max_tokens=800, temperature=0.2, timeout=35)
+    return llm.complete(msgs, max_tokens=800, temperature=0.4 if question else 0.2, timeout=35)
 
 
 # ------------------------------------------------------------------ answers without the model
@@ -357,15 +365,70 @@ BUILTIN = {
 }
 
 
+def sections(intents: list[str], ctx: dict) -> list[str]:
+    """The plain-number blocks for these questions, each once."""
+    return list(dict.fromkeys(BUILTIN[i](ctx) for i in intents))
+
+
 def builtin(intents: list[str], ctx: dict) -> str:
-    seen, blocks = set(), []
-    for i in intents:
-        text = BUILTIN[i](ctx)
-        if text not in seen:
-            seen.add(text)
-            blocks.append(text)
+    blocks = sections(intents, ctx)
     blocks.append('_Written by the built-in summary. The AI writer is not available right now, so these are the plain numbers._')
     return '\n\n'.join(blocks)
+
+
+def client_names(ctx: dict) -> set[str]:
+    """Every client named in the figures."""
+    c = ctx['customers']
+    names = set(c['onboarded_today']) | set(c['contracts_activated_today']) | set(c['lost_today'])
+    names |= {r['client'] for r in c['at_risk']}
+    names |= {i['client'] for i in ctx['delivery']['overdue_items']}
+    return {n for n in names if n}
+
+
+# ------------------------------------------------------------------ the welcome when BEE opens
+def greeting(ctx: dict, name: str, now=None) -> str:
+    """Hello and today's snapshot in spoken sentences, short enough to listen to. Written here from the numbers, so it is
+    instant and exact and needs no AI call. It must never contain the wake phrase, or BEE would interrupt herself."""
+    hour = timezone.localtime(now).hour
+    part = 'morning' if hour < 12 else 'afternoon' if hour < 17 else 'evening'
+    hello = f'Burning the midnight oil, {name}?' if hour < 5 else f'Good {part}, {name}.'
+    c, dl, t = ctx['compare'], ctx['delivery'], ctx['tomorrow']
+
+    def count(n, word: str) -> str:
+        return f'**{n:g}** {word if n == 1 else word + "s"}'
+
+    new, won = c['leads_created']['today'], c['leads_won']['today']
+    sales = f"So far today we've had {count(new, 'new lead')}" if new else 'No new leads have come in yet today'
+    if won:
+        sales += f", and we closed {count(won, 'deal')} worth **{_val(c['won_value'])}**"
+
+    got, owed = c['collected']['today'], ctx['revenue']['outstanding']
+    money = f"We've collected **{_val(c['collected'])}** today" if got else 'Nothing has been collected yet today'
+    money += f', with **{_money(owed)}** still outstanding' if owed else ', and nothing is outstanding'
+
+    done, due, late = dl['delivered_today'], dl['pending_today'], dl['overdue']
+    work = [f"{count(done, 'item')} delivered"] if done else []
+    work += [f'**{due}** still due today'] if due else []
+    work += [f'**{late}** overdue'] if late else []
+    delivery = f"On delivery: {', '.join(work)}." if work else 'Delivery is clear: nothing due and nothing overdue.'
+
+    ahead = [count(t['deliverables_due'], 'deliverable')] if t['deliverables_due'] else []
+    ahead += [count(t['followups_due'], 'follow-up')] if t['followups_due'] else []
+    tomorrow = f"Tomorrow we have {' and '.join(ahead)} lined up." if ahead else 'Tomorrow is clear so far.'
+
+    lines = [f"{hello} Welcome back, it's good to see you.", '',
+             f"Here's where we stand. {sales}. {money}.", f'{delivery} {tomorrow}', '']
+    flags = ctx['flags']
+    if flags:
+        lines.append("There's one thing I'd look at first:" if len(flags) == 1 else "Here's what I'd look at first:")
+        lines += [f"- {f['text']}." for f in flags[:2]]
+        if len(flags) > 2:
+            more = len(flags) - 2
+            lines.append(f"There {'is' if more == 1 else 'are'} {more} more on the dashboard.")
+    else:
+        lines.append('Nothing urgent on my radar. Nicely done.')
+    lines += ['', random.choice(['What shall we tackle first?', 'Where would you like to start?', 'What can I do for you?'])]
+    return '\n'.join(lines)
 
 
 # ------------------------------------------------------------------ evidence shown under each answer
@@ -400,15 +463,26 @@ def pending_actions(d: date, limit: int = 6) -> list[dict]:
             for a in DeskAction.objects.filter(for_date=d, status='suggested').select_related('assignee')[:limit]]
 
 
-def ask(question: str, history: list[dict] | None = None) -> dict:
-    question = (question or '').strip()[:500]
+def _answer_context(question: str) -> tuple[list[str], dict, dict]:
+    """The topics a question asks about, today's figures, and what is shown with the answer."""
     ctx = metrics.full_context()
     intents = route(question) if question else ['overview']
     d = date.fromisoformat(ctx['date'])
     if set(intents) & SUGGEST_FOR:
         rules.suggest_actions(ctx, d)
-    result = {'intents': intents, 'evidence': evidence(intents, ctx),
-              'suggestions': pending_actions(d) if set(intents) & SUGGEST_FOR else []}
+    return intents, ctx, {'intents': intents, 'evidence': evidence(intents, ctx),
+                          'suggestions': pending_actions(d) if set(intents) & SUGGEST_FOR else []}
+
+
+def offline(question: str) -> dict:
+    """The built-in answer for when the AI service cannot be reached: instant, and straight from the database."""
+    intents, ctx, result = _answer_context((question or '').strip()[:500])
+    return {**result, 'answer': builtin(intents, ctx), 'engine': 'rules'}
+
+
+def ask(question: str, history: list[dict] | None = None) -> dict:
+    question = (question or '').strip()[:500]
+    intents, ctx, result = _answer_context(question)
     if not question:
         return {**result, 'answer': builtin(intents, ctx), 'engine': 'rules'}
     al = Aliases()

@@ -79,6 +79,7 @@ POLICY_GROUPS = [
                                     'expense_manager_limit', 'lead_export_approval_rows']),
     ('Payments and proofs', ['payment_link_default_expiry_days', 'payment_link_max_expiry_days', 'min_partial_payment',
                              'manual_payment_proof_above', 'expense_proof_above']),
+    ('Retainers that are not paid', ['retainer_warn_after_days', 'retainer_hold_after_days', 'retainer_hold_mode', 'retainer_hold_notice_days']),
     ('Security', ['idle_timeout_minutes']),
 ]
 

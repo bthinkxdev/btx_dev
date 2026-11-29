@@ -1,0 +1,61 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}Client packages{% endblock %}
+{% block page_header %}
+<div class="mb-5">
+  <h1 class="page-title">Client packages</h1>
+  <p class="muted mt-1">What each client's agreement covers: how many requests of each kind a month, and how many rounds of changes each one includes. Work that goes past a package is flagged for a coordinator to decide. The client is never refused. A client with no package is not checked.</p>
+</div>
+{% endblock %}
+{% block content %}
+<div x-data="{ f: { package: '', client: '{{ only }}', category: 'creative', title: '', monthly_quantity: 0, revisions_included: 2, unlimited_revisions: false, starts_on: '', ends_on: '', note: '', follow_contract: true }, editing: false,
+     edit(p) { this.f = p; this.editing = true; this.$nextTick(() => this.$refs.client.focus()); },
+     reset() { this.f = { package: '', client: '', category: 'creative', title: '', monthly_quantity: 0, revisions_included: 2, unlimited_revisions: false, starts_on: '', ends_on: '', note: '', follow_contract: true }; this.editing = false; } }">
+<section class="card mb-5" aria-labelledby="h-pk">
+  <div class="card-header"><h2 id="h-pk" class="card-title">Packages {% if only %}<a class="btn-link ml-2 text-sm" href="{% url 'crm:studio_packages' %}">Show all clients</a>{% endif %}</h2></div>
+  <div class="overflow-x-auto">
+    <table class="table-base w-full">
+      <thead><tr><th class="th">Client</th><th class="th">Kind of work</th><th class="th">A month</th><th class="th">This month</th><th class="th">Revisions each</th><th class="th"><span class="sr-only">Actions</span></th></tr></thead>
+      <tbody>
+        {% for r in rows %}
+        <tr class="{% if not r.p.is_active %}opacity-60{% endif %}">
+          <td class="td" data-label="Client"><a class="btn-link" href="?client={{ r.p.client_id }}">{{ r.p.client.display_name }}</a>{% if r.p.title %}<p class="text-theme-xs text-gray-500">{{ r.p.title }}</p>{% endif %}{% if r.p.contract %}<p class="text-theme-xs text-gray-500">Follows agreement {{ r.p.contract.number }}</p>{% endif %}{% if not r.p.is_active %} <span class="badge badge-grey">Switched off</span>{% endif %}</td>
+          <td class="td" data-label="Kind of work">{{ r.category }}</td>
+          <td class="td" data-label="A month">{% if r.p.monthly_quantity %}{{ r.p.monthly_quantity }}{% else %}No limit{% endif %}</td>
+          <td class="td" data-label="This month">{% if r.use %}<span class="{% if r.use.over %}font-semibold text-error-600{% endif %}">{{ r.use.used }}{% if r.use.limit %} of {{ r.use.limit }}{% endif %}</span>{% if r.use.over %}<p class="text-theme-xs text-error-600">{{ r.use.over }} over</p>{% endif %}{% else %}&ndash;{% endif %}</td>
+          <td class="td" data-label="Revisions each">{% if r.p.revisions_included is None %}Unlimited{% else %}{{ r.p.revisions_included }}{% endif %}</td>
+          <td class="td text-right">
+            {% if can_edit %}
+            <button type="button" class="btn-link text-sm" data-p="{{ r.json }}" @click="edit(JSON.parse($el.dataset.p))">Edit</button>
+            {% if r.p.is_active %}<form method="post" class="inline">{% csrf_token %}{% idem %}<input type="hidden" name="do" value="off"><input type="hidden" name="package" value="{{ r.p.pk }}"><input type="hidden" name="client" value="{{ r.p.client_id }}"><button class="btn-link ml-3 text-sm">Switch off</button></form>{% endif %}
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}<tr><td class="td" colspan="6"><span class="text-gray-500">No packages yet. Until a client has one, their work is not checked against anything.</span></td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% if can_edit %}
+<section class="card" aria-labelledby="h-add">
+  <div class="card-header"><h2 id="h-add" class="card-title" x-text="editing ? 'Change this package' : 'Add a package'">Add a package</h2></div>
+  <form method="post" class="card-body grid grid-cols-1 gap-4 md:grid-cols-2">{% csrf_token %}{% idem %}
+    <input type="hidden" name="package" :value="f.package">
+    <div><label class="form-label" for="p-client">Client</label>
+      <select id="p-client" name="client" x-ref="client" x-model="f.client" class="form-select" required><option value="">Choose the client</option>{% for c in clients %}<option value="{{ c.pk }}">{{ c.display_name }}</option>{% endfor %}</select></div>
+    <div><label class="form-label" for="p-cat">Kind of work</label>
+      <select id="p-cat" name="category" x-model="f.category" class="form-select">{% for k, l in categories %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+    <div class="md:col-span-2"><label class="form-label" for="p-title">Name of the plan (optional)</label><input id="p-title" name="title" x-model="f.title" class="form-input" maxlength="120" placeholder="For example Gold social media plan"></div>
+    <div><label class="form-label" for="p-q">Requests included each month</label><input id="p-q" type="number" min="0" max="5000" name="monthly_quantity" x-model="f.monthly_quantity" class="form-input"><p class="mt-1 text-theme-xs text-gray-500">0 means no limit.</p></div>
+    <div><label class="form-label" for="p-r">Rounds of changes included in each request</label><input id="p-r" type="number" min="0" max="50" name="revisions_included" x-model="f.revisions_included" class="form-input" :disabled="f.unlimited_revisions">
+      <label class="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" name="unlimited_revisions" value="1" x-model="f.unlimited_revisions" class="form-checkbox-box"> Unlimited revisions</label></div>
+    <div><label class="form-label" for="p-s">Starts (optional)</label><input id="p-s" type="date" name="starts_on" x-model="f.starts_on" class="form-input"></div>
+    <div><label class="form-label" for="p-e">Ends (optional)</label><input id="p-e" type="date" name="ends_on" x-model="f.ends_on" class="form-input"></div>
+    <label class="flex items-center gap-2 text-sm md:col-span-2"><input type="checkbox" name="follow_contract" value="1" x-model="f.follow_contract" class="form-checkbox-box"> Follow the client's current agreement: move to the renewal, and switch off when the agreement ends</label>
+    <div class="md:col-span-2"><label class="form-label" for="p-n">Note (optional)</label><input id="p-n" name="note" x-model="f.note" class="form-input" maxlength="300"></div>
+    <div class="flex items-center justify-end gap-3 md:col-span-2"><button type="button" class="btn btn-secondary" x-show="editing" @click="reset()">Cancel</button><button class="btn btn-primary">Save package</button></div>
+  </form>
+</section>
+{% endif %}
+</div>
+{% endblock %}

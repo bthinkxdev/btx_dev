@@ -1,0 +1,49 @@
+{% load crm_tags %}{% comment %}Notes on a task, kept apart by who wrote them. A client only ever receives this partial with the coordinator notes that were shared with them.{% endcomment %}
+<section class="card order-3" id="notes" aria-labelledby="h-notes" x-data="{ kind: '{% if note_kinds %}{{ note_kinds.0.0 }}{% endif %}', body: '', replaces: '', share: false, edit(n) { this.kind = n.kind; this.body = n.body; this.replaces = n.id; this.$nextTick(() => document.getElementById('n-body').focus()); }, clear() { this.body = ''; this.replaces = ''; } }">
+  <div class="card-header"><h2 id="h-notes" class="card-title">{% if is_client %}Messages from us{% else %}Notes{% endif %}</h2></div>
+  <div class="card-body space-y-3 text-sm">
+    {% for n in notes %}
+    <div class="rounded-lg border border-gray-100 p-3 dark:border-gray-800 {% if n.pk in replaced_ids %}opacity-60{% endif %}">
+      <p class="flex flex-wrap items-center gap-2 text-theme-xs text-gray-500">
+        {% if not is_client %}<span class="badge {% if n.kind == 'supervisor' %}badge-amber{% elif n.kind == 'production' %}badge-blue{% else %}badge-grey{% endif %}">{{ n.get_kind_display }}</span>{% endif %}
+        <span>{{ n.author_name }}{% if n.author_role and not is_client %} ({{ n.author_role }}){% endif %} · {{ n.created_at|dt }}</span>
+        {% if n.shared and not is_client %}<span class="badge badge-green">Client can read this</span>{% endif %}
+        {% if n.pk in replaced_ids %}<span class="badge badge-grey">Replaced</span>{% endif %}
+        {% if n.replaces_id %}<span class="badge badge-grey">Update</span>{% endif %}
+      </p>
+      <p class="mt-1 whitespace-pre-line text-gray-800 dark:text-gray-200">{{ n.body }}</p>
+      {% if not is_client %}
+        {% for a in n.acks.all %}<p class="mt-1 text-theme-xs text-success-700">{{ a.user|uname }} read this{% if a.response %}: &ldquo;{{ a.response }}&rdquo;{% endif %}</p>{% endfor %}
+        {% if n.kind == 'supervisor' and n.pk not in replaced_ids and n.pk not in my_acks and n.author_id != request.user.pk and kinds %}
+        <form method="post" action="{% url 'crm:studio_note_ack' n.pk %}" class="mt-2 flex flex-wrap gap-2">{% csrf_token %}{% idem %}
+          <label class="sr-only" for="ack-{{ n.pk }}">Your reply</label><input id="ack-{{ n.pk }}" name="response" class="form-input max-w-xs" maxlength="300" placeholder="Reply (optional)">
+          <button class="btn btn-secondary btn-sm">I have read this</button></form>
+        {% endif %}
+        {% if n.pk not in replaced_ids and n.author_id == request.user.pk and note_kinds %}
+        <button type="button" class="btn-link mt-1 text-theme-xs" data-n="{{ n.edit_json }}" @click="edit(JSON.parse($el.dataset.n))">Update this note</button>
+        {% endif %}
+      {% endif %}
+    </div>
+    {% empty %}<p class="text-gray-500">{% if is_client %}No messages yet.{% else %}No notes yet.{% endif %}</p>{% endfor %}
+  </div>
+  {% if note_kinds and not task.archived_at %}
+  <form method="post" action="{% url 'crm:studio_note' task.pk %}" class="border-t border-gray-100 p-4 dark:border-gray-800">{% csrf_token %}{% idem %}
+    <input type="hidden" name="replaces" :value="replaces">
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div><label class="form-label" for="n-kind">Kind of note</label>
+        <select id="n-kind" name="kind" x-model="kind" class="form-select" :disabled="replaces !== ''">{% for k, l in note_kinds %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select>
+        <template x-if="replaces !== ''"><input type="hidden" name="kind" :value="kind"></template></div>
+      <div class="sm:col-span-2"><label class="form-label" for="n-body">Note</label><textarea id="n-body" name="body" rows="3" x-model="body" class="form-textarea" required></textarea></div>
+    </div>
+    <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="text-theme-xs text-gray-500">
+        <label class="flex items-center gap-2" x-show="kind === 'coordinator'"><input type="checkbox" name="share" value="1" x-model="share" class="form-checkbox-box"> Share this note with the client</label>
+        <span x-show="kind === 'supervisor'">The specialist and the coordinator are told, and the specialist confirms they have read it.</span>
+        <span x-show="kind === 'production'">The coordinator is told.</span>
+        <span x-show="kind === 'coordinator' && !share">Team only unless you share it.</span>
+      </div>
+      <div class="flex gap-2"><button type="button" class="btn btn-secondary btn-sm" x-show="replaces !== ''" @click="clear()">Cancel update</button><button class="btn btn-primary btn-sm" data-loading-text="Saving…" x-text="replaces !== '' ? 'Save the update' : 'Add note'">Add note</button></div>
+    </div>
+  </form>
+  {% endif %}
+</section>

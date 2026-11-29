@@ -130,15 +130,15 @@ class BlogPageSettingsAdmin(admin.ModelAdmin):
 
 @admin.register(SiteSettings)
 class SiteSettingsAdmin(admin.ModelAdmin):
-    list_display = ('__str__', 'diwali_enabled', 'diwali_glitter_enabled', 'diwali_crackers_enabled', 'diwali_ends_on')
+    list_display = ('__str__', 'xmas_enabled', 'xmas_starts_on', 'xmas_ends_on', 'xmas_snow_enabled')
     fieldsets = (
-        ('Diwali Special', {
-            'description': 'The master switch hides every Diwali element on the website when it is off.',
-            'fields': ('diwali_enabled', 'diwali_ends_on', 'diwali_date'),
+        ('Christmas theme', {
+            'description': 'The theme shows when it is switched on and today is between the two dates. Leave a date empty to have no limit on that side.',
+            'fields': ('xmas_enabled', 'xmas_starts_on', 'xmas_ends_on'),
         }),
-        ('Festive effects', {
-            'description': 'Each effect can be switched off on its own. Visitors are asked by the Bee whether to turn Diwali mode on, and can switch it off again with the button on the page.',
-            'fields': ('diwali_glitter_enabled', 'diwali_crackers_enabled'),
+        ('Snow', {
+            'description': 'Visitors are asked by the Bee whether to turn Christmas mode on, and can switch it off again with the button on the page.',
+            'fields': ('xmas_snow_enabled',),
         }),
     )
 

@@ -43,6 +43,9 @@ class Contract(TimeStamped, Versioned):
     terminated_on = models.DateField(null=True, blank=True)
     terminated_reason = models.CharField(max_length=300, blank=True)
     renewal_alert_level = models.PositiveSmallIntegerField(default=0, editable=False)
+    overdue_notice_level = models.PositiveSmallIntegerField(default=0, editable=False, help_text='0 none, 1 warned, 2 client told a hold is coming, 3 held.')
+    suspended_by_policy = models.BooleanField(default=False, editable=False, help_text='Put on hold because of unpaid invoices.')
+    hold_exempt = models.BooleanField(default=False, help_text='Never propose a hold for unpaid invoices on this contract. Warnings still go out.')
     activated_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:

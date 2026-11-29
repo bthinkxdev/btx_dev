@@ -11,7 +11,7 @@ from crm.models.deliverables import FREQUENCIES, WEEKDAYS
 
 
 def staff_users():
-    return get_user_model().objects.filter(is_active=True, image_access__isnull=True).exclude(username__startswith='business_manager').order_by('first_name', 'username')
+    return get_user_model().objects.filter(is_active=True, portal_access__isnull=True).exclude(username__startswith='business_manager').order_by('first_name', 'username')
 
 
 class UserChoice(forms.ModelChoiceField):
@@ -66,12 +66,12 @@ class PlanItemForm(ScheduleMixin, CrmModelForm):
     assignee = UserChoice(queryset=staff_users(), required=False, empty_label='Plan default')
     reviewer = UserChoice(queryset=staff_users(), required=False, empty_label="Assignee's manager")
     field_order = ['title', 'category', 'frequency', 'weekdays', 'month_days', 'due_time', 'quantity', 'handled_by',
-                   'start_date', 'end_date', 'assignee', 'reviewer', 'requires_review', 'needs_client_approval', 'preferences']
+                   'start_date', 'end_date', 'assignee', 'reviewer', 'requires_review', 'needs_client_approval', 'auto_studio', 'preferences']
 
     class Meta:
         model = PlanItem
         fields = ['title', 'category', 'frequency', 'due_time', 'quantity', 'handled_by', 'start_date',
-                  'end_date', 'assignee', 'reviewer', 'requires_review', 'needs_client_approval', 'preferences']
+                  'end_date', 'assignee', 'reviewer', 'requires_review', 'needs_client_approval', 'auto_studio', 'preferences']
         widgets = {'due_time': TimeInput(), 'start_date': DateInput(), 'end_date': DateInput(),
                    'preferences': forms.Textarea(attrs={'rows': 3})}
         labels = {'title': 'What is promised', 'due_time': 'Due by', 'quantity': 'How many each time',
@@ -110,12 +110,12 @@ class PlanItemForm(ScheduleMixin, CrmModelForm):
 
 class TemplateItemForm(ScheduleMixin, CrmModelForm):
     field_order = ['title', 'category', 'frequency', 'weekdays', 'month_days', 'due_time', 'quantity', 'handled_by',
-                   'requires_review', 'needs_client_approval', 'preferences']
+                   'requires_review', 'needs_client_approval', 'auto_studio', 'preferences']
 
     class Meta:
         model = ServiceDeliverable
         fields = ['title', 'category', 'frequency', 'due_time', 'quantity', 'handled_by',
-                  'requires_review', 'needs_client_approval', 'preferences']
+                  'requires_review', 'needs_client_approval', 'auto_studio', 'preferences']
         widgets = {'due_time': TimeInput(), 'preferences': forms.Textarea(attrs={'rows': 2})}
         labels = {'title': 'What is promised', 'due_time': 'Due by', 'quantity': 'How many each time',
                   'handled_by': 'Handled by (team)', 'requires_review': 'Needs an internal review',

@@ -10,6 +10,7 @@ from unittest import mock
 
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -45,8 +46,22 @@ class DeskBase(CrmTestCase):
         Invoice.objects.filter(pk=inv.pk).update(invoice_date=india.today() - timedelta(days=days + 10),
                                                  due_date=india.today() - timedelta(days=days))
 
-    def ask_http(self, question, **extra):
-        return self.client.post(reverse('crm:desk_ask'), json.dumps({'question': question, **extra}), content_type='application/json')
+    overview_url = property(lambda self: reverse('crm:dashboard_owner'))
+
+    def send(self, text, **extra):
+        return self.client.post(reverse('crm:bee_send'), json.dumps({'text': text, **extra}), content_type='application/json')
+
+    def ask_http(self, text, **extra):
+        """Say something to BEE and work the reply out to the end; the last message of BEE is returned."""
+        r = self.send(text, **extra)
+        self.assertEqual(r.status_code, 200, r.content)
+        data = r.json()
+        reply = data['reply']
+        for _ in range(20):
+            if reply['state'] != 'working':
+                break
+            reply = self.client.post(reverse('crm:bee_step', args=[reply['id']])).json()['message']
+        return {**reply, 'ok': True, 'answer': reply['text'], 'chat': data['chat']['id']}
 
 
 class AccessTests(DeskBase):
@@ -56,7 +71,8 @@ class AccessTests(DeskBase):
         for who in ('manager', 'sales', 'finance', 'accountant', 'auditor', 'pm'):
             self.login(who)
             self.assertEqual(self.client.get(self.ai_url).status_code, 403, who)
-            self.assertEqual(self.ask_http('hello').status_code, 403, who)
+            self.assertEqual(self.send('hello').status_code, 403, who)
+            self.assertEqual(self.client.get(reverse('crm:bee_chats')).status_code, 403, who)
             self.assertEqual(self.client.get(reverse('crm:desk_goals')).status_code, 403, who)
             self.assertEqual(self.client.get(reverse('crm:desk_plan')).status_code, 403, who)
 
@@ -82,9 +98,12 @@ class AccessTests(DeskBase):
         for url in (self.ai_url, reverse('crm:desk_goals'), reverse('crm:desk_plan')):
             self.assertEqual(self.client.get(url).status_code, 200, url)
         r = self.client.get(self.ai_url)
-        self.assertContains(r, 'Ask your business staff')
-        self.assertContains(r, 'Sales team today')
-        self.assertContains(r, 'aria-current="page">Business analytics AI')
+        self.assertContains(r, 'Talk to BEE')
+        self.assertContains(r, 'aria-current="page"><svg')
+        self.assertNotContains(r, 'Business analytics AI')
+        for moved in ('Sales team today', 'Suggested actions', 'Goals this month'):   # the chat page is only the chat
+            self.assertNotContains(r, moved)
+            self.assertContains(self.client.get(self.overview_url), moved)
 
     def test_owner_dashboard_has_exactly_two_tabs(self):
         self.login('owner')
@@ -92,6 +111,38 @@ class AccessTests(DeskBase):
         self.assertContains(r, 'aria-current="page">Overview')
         self.assertContains(r, '?tab=ai')
         self.assertNotContains(r, 'Business staff')
+
+
+class BeeTests(DeskBase):
+    def test_bee_welcomes_the_admin_by_name_with_todays_numbers(self):
+        self.login('owner')
+        self.pay('5000')
+        r = self.client.get(self.ai_url)
+        greeting = r.context['config']['greeting']
+        self.assertIn(', Joseph', greeting)
+        self.assertIn('Welcome back', greeting)
+        self.assertIn('Rs 5,000', greeting)
+        self.assertContains(r, 'id="bee-config"')
+        self.assertContains(r, 'crm/js/bee-voice.js')
+
+    def test_the_greeting_follows_the_indian_clock(self):
+        ctx = metrics.full_context()
+        for hour, word in ((3, 'morning'), (8, 'afternoon'), (14, 'evening')):   # UTC, so +5:30 in India
+            now = timezone.now().replace(hour=hour, minute=0)
+            self.assertIn(f'Good {word}', assistant.greeting(ctx, 'Joseph', now))
+
+    def test_the_greeting_never_says_the_wake_phrase(self):
+        text = assistant.greeting(metrics.full_context(), 'Joseph').lower()
+        for phrase in ('okay bee', 'ok bee', 'hey bee', 'listen bee', 'stop bee'):
+            self.assertNotIn(phrase, text)
+
+    @override_settings(BEE_OWNER_NAME='Asha', CHATBOT_API_KEY='k')
+    def test_the_model_is_told_who_bee_is_and_who_she_serves(self):
+        with mock.patch.object(llm, 'complete', return_value=('Hi', 'm')) as call:
+            assistant.ask('who are you')
+        system = call.call_args[0][0][0]['content']
+        self.assertIn('You are BEE', system)
+        self.assertIn('Asha', system)
 
 
 class MetricsTests(DeskBase):
@@ -320,8 +371,8 @@ class ActionTests(DeskBase):
     def test_dashboard_fills_suggestions_on_first_visit(self):
         self.stale_leads(3)
         self.login('owner')
-        r = self.client.get(self.ai_url)
-        self.assertEqual(len(r.context['actions']), 3)
+        r = self.client.get(self.overview_url)
+        self.assertEqual(len(r.context['desk']['actions']), 3)
         self.assertContains(r, 'Approve')
 
 
@@ -351,16 +402,36 @@ class RouteTests(DeskBase):
         self.assertEqual(al.restore('C1 owes money, C2 is fine, ABC1 stays'), 'Acme Kerala owes money, Zen is fine, ABC1 stays')
 
 
+def tool(name, **args):
+    return {'content': '', 'tool_calls': [{'id': name, 'type': 'function', 'function': {'name': name, 'arguments': json.dumps(args)}}]}
+
+
+@override_settings(CHATBOT_API_KEY='k')
 class AnalystTests(DeskBase):
     def setUp(self):
         super().setUp()
         self.login('owner')
+        # the numbers analyst never calls out in these tests
+        quiet = mock.patch('crm.core.llm.complete', side_effect=llm.LLMUnavailable('test'))
+        quiet.start()
+        self.addCleanup(quiet.stop)
+
+    def offline(self):
+        return mock.patch('crm.core.llm.converse', side_effect=llm.LLMUnavailable('off'))
+
+    def script(self, *turns):
+        turns, seen = list(turns), []
+
+        def play(messages, tools, **kw):
+            seen.append(json.loads(json.dumps(messages)))
+            turn = turns.pop(0)
+            return turn if isinstance(turn, dict) else {'content': turn}
+        return mock.patch('crm.core.llm.converse', side_effect=play), seen
 
     def test_answers_without_ai(self):
         self.pay('4000')
-        with mock.patch('crm.core.llm.complete', side_effect=llm.LLMUnavailable('off')):
-            d = self.ask_http('How are we doing today?').json()
-        self.assertTrue(d['ok'])
+        with self.offline():
+            d = self.ask_http('How are we doing today?')
         self.assertEqual(d['engine'], 'rules')
         self.assertIn('Rs 4,000', d['answer'])
         self.assertTrue(d['evidence'])
@@ -368,76 +439,72 @@ class AnalystTests(DeskBase):
     def test_team_answer_names_the_delayed_person(self):
         for _ in range(5):
             FollowUp.objects.create(lead=self.lead(self.u['sales']), assignee=self.u['sales'], due_at=timezone.now() - timedelta(hours=3))
-        with mock.patch('crm.core.llm.complete', side_effect=llm.LLMUnavailable('off')):
-            d = self.ask_http('who is delayed?').json()
+        with self.offline():
+            d = self.ask_http('who is delayed?')
         self.assertIn('Sales', d['answer'])
         self.assertIn('Delayed', d['answer'])
 
-    def test_model_gets_aliases_and_never_client_names(self):
-        sent = {}
-
-        def fake(messages, **kw):
-            sent['text'] = json.dumps(messages)
-            return 'C1 is at risk because its invoice is unpaid.', 'test-model'
+    def test_the_figures_reach_the_model_with_aliases_instead_of_client_names(self):
         inv = self.make_invoice()
         self.overdue(inv, 45)
-        with mock.patch('crm.core.llm.complete', side_effect=fake):
-            d = self.ask_http('which customers might we lose?').json()
-        self.assertNotIn('Acme', sent['text'])
-        self.assertNotIn('acme@example.test', sent['text'])
-        self.assertIn('C1', sent['text'])
+        play, seen = self.script(tool('business_report', topics=['customers', 'delivery']),
+                                 'C1 is at risk because its invoice is unpaid.')
+        with play:
+            d = self.ask_http('which customers might we lose?')
+        sent = json.dumps(seen)
+        self.assertNotIn('Acme', sent)
+        self.assertNotIn('acme@example.test', sent)
+        self.assertIn('C1', sent)
         self.assertTrue(d['answer'].startswith('Acme is at risk'), d['answer'])
-        self.assertEqual(d['engine'], 'test-model')
+        self.assertTrue(d['evidence'])
 
     def test_suggestions_come_back_with_actionable_questions(self):
         old = timezone.now() - timedelta(days=12)
         for _ in range(3):
             Lead.objects.filter(pk=self.lead(self.u['sales']).pk).update(last_activity_at=old)
-        with mock.patch('crm.core.llm.complete', return_value=('Do these.', 'test-model')):
-            d = self.ask_http('what should I do today?').json()
+        play, _ = self.script(tool('business_report', topics=['todo']), 'Do these.')
+        with play:
+            d = self.ask_http('what should I do today?')
         self.assertEqual(len(d['suggestions']), 3)
         self.assertEqual(d['suggestions'][0]['kind'], 'follow_up')
 
-    def test_blank_question_and_bad_body_are_handled(self):
-        with mock.patch('crm.core.llm.complete', side_effect=llm.LLMUnavailable('off')):
-            self.assertTrue(self.ask_http('').json()['ok'])
-        r = self.client.post(reverse('crm:desk_ask'), 'not json', content_type='application/json')
-        self.assertEqual(r.status_code, 200)
+    def test_blank_message_and_bad_body_are_refused(self):
+        self.assertEqual(self.send('   ').status_code, 400)
+        self.assertEqual(self.client.post(reverse('crm:bee_send'), 'not json', content_type='application/json').status_code, 400)
 
     def test_history_is_passed_and_capped(self):
-        captured = {}
-
-        def fake(messages, **kw):
-            captured['n'] = len(messages)
-            return 'ok', 'm'
-        history = [{'role': 'user' if i % 2 == 0 else 'bot', 'text': 'x' * 3000} for i in range(30)]
-        with mock.patch('crm.core.llm.complete', side_effect=fake):
-            self.ask_http('and yesterday?', history=history)
-        self.assertEqual(captured['n'], 1 + 6 + 1)
+        with self.offline():
+            chat = self.ask_http('x' * 3000)['chat']
+            for _ in range(14):
+                self.ask_http('y' * 800, chat=chat)
+        play, seen = self.script('ok')
+        with play:
+            self.ask_http('and yesterday?', chat=chat)
+        messages = seen[0]
+        self.assertEqual(messages[0]['role'], 'system')
+        self.assertEqual(messages[-1]['content'], 'and yesterday?')
+        self.assertGreater(len(messages), 4)
+        self.assertLess(sum(len(m['content']) for m in messages[1:-1]), 6500)
 
     def test_roadmap_answer_without_ai(self):
         self.pay('90000')
-        with mock.patch('crm.core.llm.complete', side_effect=llm.LLMUnavailable('off')):
-            d = self.ask_http('plan for next month').json()
+        with self.offline():
+            d = self.ask_http('plan for next month')
         self.assertIn('Plan for', d['answer'])
         self.assertIn('Targets', d['answer'])
 
     def test_a_failure_inside_gives_a_clean_error(self):
-        with mock.patch('crm.modules.desk.assistant.ask', side_effect=RuntimeError('boom')):
-            r = self.ask_http('anything')
-        self.assertEqual(r.status_code, 500)
-        self.assertFalse(r.json()['ok'])
+        with mock.patch('crm.modules.desk.agent.advance', side_effect=RuntimeError('boom')):
+            d = self.ask_http('anything')
+        self.assertEqual(d['state'], 'failed')
+        self.assertIn('Nothing was changed', d['answer'])
 
     def test_plan_context_reaches_the_model(self):
         BusinessPlan.objects.create(title='Plan', summary='We run a digital agency.', context_notes='Grow retainers', is_active=True)
-        seen = {}
-
-        def fake(messages, **kw):
-            seen['system'] = messages[0]['content']
-            return 'ok', 'm'
-        with mock.patch('crm.core.llm.complete', side_effect=fake):
+        play, seen = self.script(tool('business_report', topics=['plan_gap']), 'ok')
+        with play:
             self.ask_http('what are our weak areas?')
-        self.assertIn('Grow retainers', seen['system'])
+        self.assertIn('Grow retainers', json.dumps(seen[-1]))
 
 
 class PlanTests(DeskBase):
@@ -494,7 +561,7 @@ class PlanTests(DeskBase):
             if g['metric'] != 'win_rate':
                 body[f'keep_{i}'] = '1'
         r = self.client.post(reverse('crm:desk_plan_review', args=[plan.pk]), body)
-        self.assertRedirects(r, self.ai_url)
+        self.assertRedirects(r, self.overview_url + '#bee-briefing', fetch_redirect_response=False)
         goals = {g.metric: g for g in BusinessGoal.objects.all()}
         self.assertEqual(goals['new_leads'].target, Decimal('77'))
         self.assertNotIn('win_rate', goals, 'an unticked goal must not be saved')
@@ -649,7 +716,7 @@ class JobTests(DeskBase):
             self.client.post(reverse('crm:desk_briefing_generate'))
             self.client.post(reverse('crm:desk_briefing_generate'))
         self.assertEqual(DeskBriefing.objects.filter(kind='manual').count(), 1)
-        self.assertContains(self.client.get(self.ai_url), 'On request briefing')
+        self.assertContains(self.client.get(self.overview_url), 'On request briefing')
 
     def test_briefing_uses_ai_text_with_names_restored(self):
         inv = self.make_invoice()

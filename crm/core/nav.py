@@ -14,6 +14,7 @@ NAV = [
             ('Sales', 'crm:dashboard_sales', 'leads', 'view'),
             ('Finance', 'crm:dashboard_finance', 'invoices', 'view', 'company'),
             ('Delivery', 'crm:dashboard_delivery', 'projects', 'view'),
+            ('Studio', 'crm:dashboard_studio', 'studio', 'view'),
             ('HR', 'crm:hr_dashboard', 'employees', 'view', 'company'),
         ]),
         ('mytime', 'Working time', 'clock', [
@@ -50,12 +51,18 @@ NAV = [
             ('Client directory', 'crm:client_list', 'clients', 'view'),
             ('Service catalogue', 'crm:service_list', 'services', 'view'),
         ]),
-        ('images', 'Client photos', 'image', [
-            ('Overview', 'crm:image_home', 'images', 'view'),
-            ('All photos', 'crm:image_list', 'images', 'view'),
-            ('Submissions', 'crm:image_submissions', 'images', 'view'),
-            ('Upload for a client', 'crm:image_upload', 'images', 'create'),
-            ('Team load', 'crm:image_team', 'images', 'assign'),
+        ('studio', 'Client work', 'image', [
+            ('Overview', 'crm:studio_home', 'studio', 'view'),
+            ('All work', 'crm:studio_list', 'studio', 'view'),
+            ('Submissions', 'crm:studio_requirements', 'studio', 'view'),
+            ('New request', 'crm:studio_new', 'studio', 'create'),
+            ('Upload for a client', 'crm:studio_upload', 'studio', 'create'),
+            ('Team load', 'crm:studio_team', 'studio', 'assign'),
+            ('Request questions', 'crm:studio_brief_settings', 'studio', 'configure'),
+            ('Escalations', 'crm:studio_escalations', 'studio', 'approve'),
+            ('Ads', 'crm:studio_ads', 'studio', 'assign'),
+            ('Client packages', 'crm:studio_packages', 'studio', 'configure'),
+            ('Quality checks', 'crm:studio_qa_settings', 'studio', 'configure'),
         ]),
         ('deliverables', 'Deliverables', 'tasks', [
             ('My deliverables', 'crm:deliverable_mine', 'deliverables', 'view'),
@@ -109,6 +116,7 @@ NAV = [
             ('Contracts', 'crm:contract_list', 'contracts', 'view'),
             ('Renewals', 'crm:renewals', 'contracts', 'view'),
             ('Recurring billing', 'crm:billing_schedule', 'contracts', 'view'),
+            ('Exceptions to fix', 'crm:exception_list', 'contracts', 'view'),
         ]),
         ('projects', 'Projects', 'tasks', [
             ('Project portfolio', 'crm:project_list', 'projects', 'view'),
@@ -166,7 +174,7 @@ MOBILE_TABS = [
     ('Leads', 'crm:lead_list', 'leads', 'view', 'users'),
     ('Follow-ups', 'crm:followup_calendar', 'leads', 'view', 'calendar'),
     ('Deliveries', 'crm:deliverable_mine', 'deliverables', 'view', 'tasks'),
-    ('Photos', 'crm:image_home', 'images', 'view', 'image'),
+    ('Studio', 'crm:studio_home', 'studio', 'view', 'image'),
     ('Pipeline', 'crm:pipeline', 'deals', 'view', 'board'),
     ('Dashboard', 'crm:dashboard_finance', 'invoices', 'view', 'grid'),
     ('Projects', 'crm:project_list', 'projects', 'view', 'tasks'),
@@ -175,7 +183,7 @@ MOBILE_TABS = [
 ]
 
 
-CLIENT_TABS = [('Home', 'crm:image_home', 'image'), ('My photos', 'crm:image_list', 'grid'), ('Upload', 'crm:image_upload', 'plus'),
+CLIENT_TABS = [('Home', 'crm:studio_home', 'image'), ('My work', 'crm:studio_list', 'grid'), ('Upload', 'crm:studio_upload', 'plus'),
                ('Alerts', 'crm:notification_list', 'bell')]
 
 
@@ -184,7 +192,7 @@ def _client_tabs(current_url_name: str) -> list:
     for label, url_name, icon in CLIENT_TABS:
         name = url_name.split(':', 1)[1]
         tabs.append({'label': label, 'href': reverse(url_name), 'icon': icon,
-                     'active': current_url_name == name or (name == 'image_list' and current_url_name in ('image_detail', 'image_submission', 'image_submissions'))})
+                     'active': current_url_name == name or (name == 'studio_list' and current_url_name in ('studio_detail', 'studio_requirement', 'studio_requirements'))})
     return tabs
 
 
@@ -274,11 +282,11 @@ def build_nav(user, current_url_name: str) -> list:
 def _client_nav(current_url_name: str) -> list:
     """A customer's menu: their photos and nothing else."""
     kids = []
-    for label, url_name in (('Home', 'crm:image_home'), ('My photos', 'crm:image_list'), ('My submissions', 'crm:image_submissions'),
-                            ('Upload photos', 'crm:image_upload'), ('Notifications', 'crm:notification_list'), ('My profile', 'crm:profile')):
+    for label, url_name in (('Home', 'crm:studio_home'), ('My work', 'crm:studio_list'), ('My submissions', 'crm:studio_requirements'),
+                            ('New request', 'crm:studio_new'), ('Upload photos', 'crm:studio_upload'), ('Notifications', 'crm:notification_list'), ('My profile', 'crm:profile')):
         name = url_name.split(':', 1)[1]
         kids.append({'label': label, 'href': reverse(url_name), 'active': current_url_name == name, 'badge': 0})
-    return [{'label': 'MENU', 'items': [{'key': 'photos', 'label': 'My photos', 'icon': 'image', 'children': kids, 'single': False,
+    return [{'label': 'MENU', 'items': [{'key': 'photos', 'label': 'My work', 'icon': 'image', 'children': kids, 'single': False,
                                           'active': True}]}]
 
 

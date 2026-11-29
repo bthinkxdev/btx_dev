@@ -253,7 +253,7 @@ def create_plan(contract, actor, *, force: bool = False) -> DeliveryPlan | None:
         PlanItem.objects.create(
             plan=plan, source=r, title=r.title, category=r.category, frequency=r.frequency, weekdays=r.weekdays,
             month_days=r.month_days, due_time=r.due_time, quantity=r.quantity, handled_by=r.handled_by,
-            start_date=max(ln.start_date, contract.start_date), end_date=ln.end_date, requires_review=r.requires_review,
+            start_date=max(ln.start_date, contract.start_date), end_date=ln.end_date, requires_review=r.requires_review, auto_studio=r.auto_studio,
             needs_client_approval=r.needs_client_approval, preferences=r.preferences, sort=r.sort, created_by=actor)
     for n, (ln, text) in enumerate(placeholders):
         # Free-text promises have no schedule, so they start paused and ask someone to choose the days.
@@ -282,11 +282,13 @@ def carry_forward(old: DeliveryPlan, new_contract, actor) -> DeliveryPlan:
             month_days=it.month_days, due_time=it.due_time, quantity=it.quantity, handled_by=it.handled_by,
             start_date=max(it.start_date, new_contract.start_date), end_date=it.end_date, assignee=it.assignee,
             reviewer=it.reviewer, requires_review=it.requires_review, needs_client_approval=it.needs_client_approval,
-            preferences=it.preferences, is_paused=it.is_paused, carried_from=it, sort=it.sort, created_by=actor)
+            preferences=it.preferences, is_paused=it.is_paused, carried_from=it, sort=it.sort, auto_studio=it.auto_studio, created_by=actor)
     record_revision(plan, actor, f'Carried forward from {old.contract}.')
     if old.status != 'closed':
         DeliveryPlan.objects.filter(pk=old.pk).update(status='closed')
     _cancel_untouched(old.deliverables.all(), after=start - timedelta(days=1), reason='Replaced by the new contract version.')
+    _tell_studio('contract_renewed', old.contract, new_contract)
+    _tell_studio('sync_links', plan=old)
     audit.log('deliverables.plan_carried_forward', plan, actor=actor, changes={'from': str(old.contract), 'to': str(new_contract)})
     generate(plan)
     return plan
@@ -294,13 +296,23 @@ def carry_forward(old: DeliveryPlan, new_contract, actor) -> DeliveryPlan:
 
 def contract_activated(contract, actor) -> None:
     """Called after a contract is activated. Never blocks activation: a failure is logged and the owner told."""
+    from crm.core import ops
+    from crm.models.catalog import RECURRING_MODELS
+    key = f'missing-plan:{contract.pk}'
+    url = reverse('crm:contract_detail', args=[contract.pk])
     try:
-        create_plan(contract, actor)
-    except Exception:
+        plan = create_plan(contract, actor)
+        if plan is None and any(ln.billing_model in RECURRING_MODELS for ln in contract.lines.all()):
+            raise DeliverableError('The contract bills monthly but no delivery plan could be built from its services.')
+        ops.resolve_key(key, 'A delivery plan was created.', actor)
+    except Exception as exc:
         logger.exception('Delivery plan for contract %s failed', contract.pk)
+        ops.raise_open('missing_plan', key, title=f'No delivery plan for {contract.client.display_name}', client=contract.client, contract=contract,
+                       owner=contract.owner, severity='warning', url=url,
+                       detail=f'Contract {contract.number} is active and billing, but its monthly deliverables were not created ({exc}). Create the plan.')
         notify.notify([contract.owner], f'Set up the monthly deliverables for {contract.client}',
                       body='The plan could not be created automatically. Open the contract and create it.',
-                      url=reverse('crm:contract_detail', args=[contract.pk]), event_type='deliverable_failed', level='warning')
+                      url=url, event_type='deliverable_failed', level='warning')
 
 
 def contract_status_changed(contract) -> None:
@@ -320,8 +332,20 @@ def contract_status_changed(contract) -> None:
             DeliveryPlan.objects.filter(pk=plan.pk).update(status='closed')
             edge = contract.terminated_on or contract.end_date or india.today()
             _cancel_untouched(plan.deliverables.all(), after=edge, reason=f'Contract {contract.get_status_display().lower()}.')
+            _tell_studio('contract_closed', contract)
+            _tell_studio('sync_links', plan=plan)
     except Exception:
         logger.exception('Syncing plan %s with contract %s failed', plan.pk, contract.pk)
+
+
+def _tell_studio(what: str, *args, **kwargs):
+    """Keep the studio in step with a change to a monthly promise. A problem there never undoes or blocks the contract change."""
+    try:
+        with transaction.atomic():
+            from crm.modules.studio import monthly
+            getattr(monthly, what)(*args, **kwargs)
+    except Exception:
+        logger.exception('Telling the studio (%s) failed', what)
 
 
 def _cancel_untouched(qs, *, after: date, reason: str, actor=None) -> int:
@@ -370,6 +394,7 @@ def save_item(plan: DeliveryPlan, item: PlanItem, actor, *, creating: bool, summ
     item.updated_by = actor
     item.save()
     sync_item(item, actor, old_assignee=old_assignee)
+    _tell_studio('sync_links', plan=plan)
     record_revision(plan, actor, summary or (f'Added "{item.title}".' if creating else f'Changed "{item.title}".'))
     audit.log('deliverables.item_added' if creating else 'deliverables.item_changed', plan, actor=actor,
               changes={'item': item.title, 'schedule': item.schedule_text})
@@ -418,6 +443,7 @@ def remove_item(item: PlanItem, actor, reason: str):
     item.is_removed, item.removed_reason, item.updated_by = True, reason[:300], actor
     item.save(update_fields=['is_removed', 'removed_reason', 'updated_by', 'updated_at'])
     sync_item(item, actor)
+    _tell_studio('sync_links', plan=item.plan)
     record_revision(item.plan, actor, f'Removed "{item.title}": {reason}')
     audit.log('deliverables.item_removed', item.plan, actor=actor, reason=reason, changes={'item': item.title})
 
@@ -430,6 +456,7 @@ def set_paused(item: PlanItem, actor, paused: bool):
     item.is_paused, item.updated_by = paused, actor
     item.save(update_fields=['is_paused', 'updated_by', 'updated_at'])
     sync_item(item, actor)
+    _tell_studio('sync_links', plan=item.plan)
     record_revision(item.plan, actor, f'{"Paused" if paused else "Resumed"} "{item.title}".')
 
 
@@ -697,6 +724,7 @@ def reschedule(pk: int, actor, *, new_date: date, reason: str, new_time: time | 
     d.locked = True
     _save(d, actor, 'due_date', 'due_time', 'reschedule_count', 'reschedule_reason', 'reminder_level', 'missed_at', 'locked')
     _event(d, 'rescheduled', f'{old:%d %b} to {new_date:%d %b}: {reason}', actor)
+    _tell_studio('sync_links', deliverable=d)
     audit.log('deliverables.rescheduled', d, actor=actor, reason=reason,
               changes={'from': old, 'to': new_date, 'contract_date': d.original_due_date, 'count': d.reschedule_count})
     if new_date > d.original_due_date + timedelta(days=7) and d.plan.account_owner_id != actor.pk:
@@ -716,6 +744,7 @@ def close_out(pk: int, actor, *, skip: bool, reason: str) -> Deliverable:
     d.locked = True
     _save(d, actor, 'status', 'locked')
     _event(d, 'skipped' if skip else 'cancelled', reason, actor)
+    _tell_studio('sync_links', deliverable=d)
     audit.log('deliverables.skipped' if skip else 'deliverables.cancelled', d, actor=actor, reason=reason, changes={'client': str(d.client)})
     if d.plan.account_owner_id != actor.pk:
         notify.notify([d.plan.account_owner], f'{"Skipped" if skip else "Cancelled"}: {d.title} for {d.client}', body=reason,

@@ -1,0 +1,51 @@
+{% load crm_tags %}
+{# Open exceptions, what each line is owed, and (for a draft amendment) exactly what activating it will do. #}
+{% if open_exceptions %}
+<div class="mb-5 space-y-2" aria-label="Things to fix on this contract">
+  {% for e in open_exceptions %}<div class="alert {% if e.severity == 'critical' %}alert-error{% else %}alert-warning{% endif %}" role="alert"><span class="{% if e.severity == 'critical' %}text-error-500{% else %}text-warning-500{% endif %}">{% icon 'alert' 20 %}</span><div class="text-sm text-gray-700 dark:text-gray-300"><strong>{{ e.title }}.</strong> {{ e.detail }} <a class="link" href="{% url 'crm:exception_list' %}">All exceptions</a></div></div>{% endfor %}
+</div>
+{% endif %}
+
+{% if overdue and overdue.invoices %}
+<div class="alert alert-error mb-5" role="alert"><span class="text-error-500">{% icon 'alert' 20 %}</span><p class="text-sm text-gray-700 dark:text-gray-300"><strong>{{ overdue.invoices|length }} invoice{{ overdue.invoices|length|pluralize }} overdue, {{ overdue.total|inr }} unpaid.</strong> The oldest is {{ overdue.max_days }} day{{ overdue.max_days|pluralize }} late.{% if c.suspended_by_policy %} Service is on hold until it is paid.{% endif %}</p></div>
+{% endif %}
+
+{% if c.status == 'suspended' and c.suspended_by_policy %}
+<div class="alert alert-warning mb-5"><p class="text-sm text-gray-700 dark:text-gray-300"><strong>On hold for unpaid invoices.</strong> {{ c.suspended_reason }} When everything is paid you will be asked to resume it.</p></div>
+{% endif %}
+
+{% if amend_preview %}
+<section class="card mb-5 {% if amend_preview.blocked %}border-error-200 dark:border-error-500/40{% else %}border-brand-200 dark:border-brand-500/40{% endif %}" aria-labelledby="h-amend">
+  <div class="card-header"><h2 id="h-amend" class="card-title">What activating this version will do</h2><span class="badge badge-brand">Starts {{ amend_preview.effective|d }}</span></div>
+  <div class="card-body space-y-3 text-sm text-gray-700 dark:text-gray-300">
+    {% if amend_preview.blocked %}<p class="rounded-lg bg-error-50 p-3 text-error-700 dark:bg-error-500/10">{{ amend_preview.blocked.0 }}</p>{% endif %}
+    <ul class="list-disc space-y-1 pl-5">
+      <li><strong>{{ amend_preview.kept }}</strong> period{{ amend_preview.kept|pluralize }} already invoiced before {{ amend_preview.effective|d }} stay exactly as billed on version {{ amend_preview.old.version }}.</li>
+      {% for r in amend_preview.trim %}<li>The not-yet-invoiced period {{ r.period_start|d }} to {{ r.period_end|d }} for {{ r.contract_line.description|truncatechars:40 }} ends the day before and is pro-rated by days.</li>{% endfor %}
+      <li><strong>{{ amend_preview.skip|length }}</strong> future period{{ amend_preview.skip|length|pluralize }} on version {{ amend_preview.old.version }} ({{ amend_preview.skip_total|inr }}) are cancelled and replaced by this version's schedule.</li>
+      <li><strong>{{ amend_preview.deliverables_cancelled }}</strong> untouched monthly deliverable{{ amend_preview.deliverables_cancelled|pluralize }} from the old plan are cancelled and recreated on the new plan.</li>
+      {% if amend_preview.deliverables_stay %}<li><strong>{{ amend_preview.deliverables_stay }}</strong> deliverable{{ amend_preview.deliverables_stay|pluralize }} already being worked stay with the old plan, so the new plan may list the same date again. Check them after activating.</li>{% endif %}
+    </ul>
+    {% if amend_preview.changes %}<div><p class="font-medium text-gray-800 dark:text-white/90">What changed in the lines</p><ul class="mt-1 list-disc space-y-0.5 pl-5">{% for ch in amend_preview.changes %}<li>{{ ch }}</li>{% endfor %}</ul></div>{% endif %}
+  </div>
+</section>
+{% endif %}
+
+{% if line_status %}
+<section class="card mb-5" aria-labelledby="h-linepay">
+  <div class="card-header"><h2 id="h-linepay" class="card-title">Billing and payment by line</h2></div>
+  <div class="table-wrap"><table class="data-table responsive-cards"><thead><tr><th class="th">Line</th><th class="th">This period</th><th class="th">Paid up to</th><th class="th text-right">Owed</th><th class="th">Next invoice</th></tr></thead>
+    <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+    {% for ls in line_status %}{% if ls.recurring or ls.current %}
+      <tr>
+        <td class="td" data-label="Line">{{ ls.line.description|truncatechars:44 }}{% if ls.line.is_paused %} <span class="badge badge-amber">paused</span>{% endif %}</td>
+        <td class="td" data-label="This period">{% if ls.current %}{{ ls.current.0.period_start|d }} to {{ ls.current.0.period_end|d }}<span class="block">{% badge ls.current.1.key ls.current.1.label ls.current.1.tone %}</span>{% else %}<span class="muted">No period running</span>{% endif %}</td>
+        <td class="td" data-label="Paid up to">{% if ls.paid_through %}{{ ls.paid_through|d }}{% else %}<span class="muted">Nothing paid yet</span>{% endif %}</td>
+        <td class="td text-right" data-label="Owed">{% if ls.overdue_amount %}<span class="font-semibold text-error-600">{{ ls.overdue_amount|inr }}</span><span class="block text-theme-xs text-error-600">{{ ls.overdue_days }} days late</span>{% elif ls.owed %}{{ ls.owed|inr }}{% else %}<span class="muted">Nothing</span>{% endif %}</td>
+        <td class="td" data-label="Next invoice">{% if ls.next_invoice %}{{ ls.next_invoice.invoice_date|d }}{% else %}<span class="muted">None scheduled</span>{% endif %}</td>
+      </tr>
+    {% endif %}{% endfor %}
+    </tbody></table></div>
+  <p class="border-t border-gray-100 px-5 py-3 text-theme-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">Billing periods follow the contract start date. The monthly deliverables follow calendar months.</p>
+</section>
+{% endif %}

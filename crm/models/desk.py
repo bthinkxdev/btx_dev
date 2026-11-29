@@ -123,3 +123,82 @@ class DeskAction(models.Model):
 
     def __str__(self):
         return self.title
+
+
+# ------------------------------------------------------------------ conversations with BEE
+class BeeChat(models.Model):
+    """One conversation with BEE, kept so it can be reopened and carried on."""
+    user = models.ForeignKey(USER, on_delete=models.CASCADE, related_name='bee_chats')
+    title = models.CharField(max_length=120)
+    pinned = models.BooleanField(default=False)
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(default=timezone.now, help_text='When something was last said in it.')
+
+    class Meta:
+        ordering = ['-pinned', '-updated_at', '-id']
+        indexes = [models.Index(fields=['user', '-updated_at'], name='crm_beechat_recent')]
+
+    def __str__(self):
+        return self.title
+
+
+class BeeMessage(models.Model):
+    ROLES = [('user', 'You'), ('bee', 'BEE')]
+    STATES = [('done', 'Done'), ('working', 'Working'), ('stopped', 'Stopped'), ('failed', 'Failed')]
+    chat = models.ForeignKey(BeeChat, on_delete=models.CASCADE, related_name='messages')
+    role = models.CharField(max_length=4, choices=ROLES)
+    text = models.TextField(blank=True)
+    state = models.CharField(max_length=8, choices=STATES, default='done')
+    meta = models.JSONField(default=dict, blank=True, help_text='What is shown with a reply: engine, numbers used, links.')
+    work = models.JSONField(default=dict, blank=True, help_text='An unfinished reply\'s working notes; emptied when done.')
+    claimed_until = models.DateTimeField(null=True, blank=True, help_text='Only one request works on a reply at a time.')
+    nonce = models.CharField(max_length=40, blank=True, help_text='Sending the same message twice stores it once.')
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['id']
+        constraints = [models.UniqueConstraint(fields=['nonce'], condition=~Q(nonce=''), name='crm_beemessage_sent_once')]
+
+    def __str__(self):
+        return f'{self.role}: {self.text[:60]}'
+
+
+class BeeChange(models.Model):
+    """A change to a record that BEE prepared. Nothing happens until the person confirms it, and then only once."""
+    STATES = [('pending', 'Waiting for confirmation'), ('running', 'Being saved'), ('done', 'Saved'), ('failed', 'Not saved'),
+              ('cancelled', 'Cancelled'), ('replaced', 'Replaced by a newer change')]
+    message = models.ForeignKey(BeeMessage, on_delete=models.CASCADE, related_name='changes')
+    state = models.CharField(max_length=10, choices=STATES, default='pending')
+    title = models.CharField(max_length=200)
+    record = models.CharField(max_length=200, blank=True)
+    lines = models.JSONField(default=list, blank=True)
+    danger = models.BooleanField(default=False)
+    form = models.JSONField(default=dict, help_text='Which page and form, and the values to put in it.')
+    result = models.CharField(max_length=1000, blank=True)
+    result_url = models.CharField(max_length=500, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField()
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['id']
+
+    def __str__(self):
+        return self.title
+
+
+class BeeFile(models.Model):
+    """A file attached in a chat, so BEE can put it on a record. Kept in the database: never publicly reachable."""
+    user = models.ForeignKey(USER, on_delete=models.CASCADE, related_name='bee_files')
+    message = models.ForeignKey(BeeMessage, null=True, blank=True, on_delete=models.CASCADE, related_name='files')
+    name = models.CharField(max_length=200)
+    content_type = models.CharField(max_length=100, blank=True)
+    size = models.PositiveIntegerField()
+    data = models.BinaryField()
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['id']
+
+    def __str__(self):
+        return self.name

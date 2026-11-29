@@ -15,10 +15,13 @@ from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils import timezone
 
-from crm.core import approvals, audit, india, notify, numbering, permissions
+from crm.core import approvals, audit, india, notify, numbering, ops, permissions
 from crm.core.money import ZERO, q2
 from crm.models import BillingSchedule, Contract, ContractLine, Invoice, InvoiceLine
 from crm.models.catalog import RECURRING_MODELS
+
+
+from . import retainer  # noqa: E402  (billing safety: overlaps, payment state, overdue policy)
 
 
 class ContractError(ValidationError):
@@ -81,6 +84,7 @@ def validate_ready(c: Contract) -> list[str]:
             errs.append(f'"{ln.description}" needs a SAC code')
     if c.client.is_restricted:
         errs.append('The client is restricted')
+    errs += retainer.amendment_blockers(c)
     return errs
 
 
@@ -109,7 +113,7 @@ def activate(c: Contract, actor) -> Contract:
         c.activated_at = timezone.now()
         c.save(update_fields=['number', 'status', 'activated_at'])
         if c.previous_id:
-            _supersede(c.previous, c)
+            _supersede(c.previous, c, actor)
         generate_schedule(c)
         audit.log('contract.activated', c, actor=actor, changes={'number': c.number, 'version': c.version, 'value': str(c.value)})
     if c.quotation_id:
@@ -125,12 +129,16 @@ def _sync_deliverables(c: Contract) -> None:
     deliverables.contract_status_changed(c)
 
 
-def _supersede(old: Contract, new: Contract):
+def _supersede(old: Contract, new: Contract, actor=None):
     eff = new.effective_from or new.start_date
     old = Contract.objects.select_for_update().get(pk=old.pk)
+    conflicts = retainer.amendment_conflicts(old, eff)
+    if conflicts:
+        raise ContractError(retainer.conflict_message(conflicts, old, eff))
     if old.status in LIVE:
         old.status = 'superseded'
         old.save(update_fields=['status'])
+        retainer.trim_straddling_rows(old, eff, actor)
         BillingSchedule.objects.filter(contract_line__contract=old, status='scheduled', period_start__gte=eff).update(status='skipped')
 
 
@@ -199,6 +207,15 @@ def edit_row(row: BillingSchedule, actor, *, invoice_date: date, amount: Decimal
 
 def invoice_for_row(row: BillingSchedule, actor=None, *, issue: bool | None = None) -> Invoice:
     from crm.modules.billing import services as bs
+    # An invoice can never cover days another invoice already covers. This is checked before the transaction opens, so the refusal is
+    # recorded on the row and is not rolled back with the attempt.
+    current = BillingSchedule.objects.select_related('contract_line__contract').get(pk=row.pk)
+    if current.status in ('scheduled', 'failed'):
+        clash = retainer.overlap_with_invoiced(current)
+        if clash is not None:
+            message = f'Overlaps an invoiced period ({clash.period_start:%d %b %Y} to {clash.period_end:%d %b %Y}).'
+            BillingSchedule.objects.filter(pk=row.pk).update(status='failed', error=message)
+            raise ContractError(message + ' It was not invoiced, so nothing is billed twice.')
     with transaction.atomic():
         row = BillingSchedule.objects.select_for_update(of=('self',)).select_related('contract_line__contract__client', 'contract_line__service').get(pk=row.pk)
         if row.status != 'scheduled' and row.status != 'failed':
@@ -253,6 +270,8 @@ def generate_recurring_invoices(upto: date | None = None) -> int:
         except Exception as exc:  # recorded on the row; Retry button re-runs
             BillingSchedule.objects.filter(pk=row.pk, status='scheduled').update(status='failed', error=str(exc)[:500])
             c = row.contract_line.contract
+            ops.raise_open('billing_failed', f'billing-failed:{row.pk}', title=f'Recurring invoice failed for {c.client.display_name}', client=c.client,
+                           contract=c, owner=c.owner, severity='critical', url=contract_url(c), detail=str(exc)[:300])
             notify.notify([c.owner], f'Recurring invoice failed for {c}', body=str(exc)[:300], url=contract_url(c),
                           event_type='recurring_failed', level='error', dedupe_key=f'recur-fail:{row.pk}')
     return n
@@ -263,7 +282,9 @@ def retry_row(row: BillingSchedule, actor):
         raise ContractError('Only a failed row can be retried.')
     BillingSchedule.objects.filter(pk=row.pk).update(status='scheduled', error='')
     row.refresh_from_db()
-    return invoice_for_row(row, actor)
+    inv = invoice_for_row(row, actor)
+    ops.resolve_key(f'billing-failed:{row.pk}', 'The invoice was created.', actor)
+    return inv
 
 
 # ---------------------------------------------------------------- lifecycle changes
@@ -277,6 +298,9 @@ def amend(c: Contract, actor, *, effective_from: date, reason: str) -> Contract:
         raise ContractError('The effective date cannot be before the contract start.')
     if hasattr(c, 'amendment'):
         raise ContractError('An amendment already exists for this version.')
+    conflicts = retainer.amendment_conflicts(c, effective_from)
+    if conflicts:
+        raise ContractError(retainer.conflict_message(conflicts, c, effective_from))
     with transaction.atomic():
         new = Contract.objects.create(
             number=c.number, version=c.version + 1, previous=c, client=c.client, quotation=c.quotation, title=c.title, owner=c.owner,
@@ -292,12 +316,12 @@ def amend(c: Contract, actor, *, effective_from: date, reason: str) -> Contract:
     return new
 
 
-def suspend(c: Contract, actor, reason: str):
+def suspend(c: Contract, actor, reason: str, *, by_policy: bool = False):
     if c.status != 'active':
         raise ContractError('Only an active contract can be suspended.')
     if len(reason.strip()) < 10:
         raise ContractError('Give a reason of at least 10 characters.')
-    Contract.objects.filter(pk=c.pk).update(status='suspended', suspended_reason=reason[:300])
+    Contract.objects.filter(pk=c.pk).update(status='suspended', suspended_reason=reason[:300], suspended_by_policy=by_policy)
     audit.log('contract.suspended', c, actor=actor, reason=reason)
     _sync_deliverables(c)
 
@@ -305,7 +329,8 @@ def suspend(c: Contract, actor, reason: str):
 def resume(c: Contract, actor):
     if c.status != 'suspended':
         raise ContractError('Only a suspended contract can be resumed.')
-    Contract.objects.filter(pk=c.pk).update(status='active', suspended_reason='')
+    Contract.objects.filter(pk=c.pk).update(status='active', suspended_reason='', suspended_by_policy=False, overdue_notice_level=0)
+    ops.resolve_key(f'retainer-resume:{c.pk}', 'The retainer was resumed.', actor)
     BillingSchedule.objects.filter(contract_line__contract=c, status='skipped', invoice_date__gte=india.today()).update(status='scheduled')
     audit.log('contract.resumed', c, actor=actor)
     _sync_deliverables(c)
@@ -449,3 +474,17 @@ def mrr_movements(start: date, end: date) -> dict:
     start_mrr, end_mrr = sum(a.values(), ZERO), sum(b.values(), ZERO)
     return {'start': start_mrr, 'end': end_mrr, 'new': new, 'expansion': expansion, 'contraction': contraction, 'churn': churn,
             'net_new': end_mrr - start_mrr, 'arr': end_mrr * 12}
+
+
+def _approve_hold(req, user):
+    c = Contract.objects.get(pk=req.object_id)
+    if c.status == 'active':
+        suspend(c, user, (req.message or 'Unpaid retainer invoices.').ljust(10, '.'), by_policy=True)
+        ops.resolve_key(f'retainer-hold:{c.pk}', 'A manager approved the hold.', user)
+
+
+def _reject_hold(req, user):
+    ops.resolve_key(f'retainer-hold:{req.object_id}', 'A manager decided not to hold the service.', user)
+
+
+approvals.register('contract_hold', _approve_hold, _reject_hold)

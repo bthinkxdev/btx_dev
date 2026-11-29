@@ -133,3 +133,33 @@ The suite includes the acceptance tests from the plan (webhook idempotency, make
 AR tie-out, payroll locks, permission scope, dashboard card totals equal list totals, audit rows cannot be
 changed in the database) and a crawl that opens every page in the app as every role and fails on any server
 error.
+
+## 8. BEE, the AI chat
+
+BEE is the second tab of the owner dashboard. She reads the CRM's own screens and fills in their forms, so
+permissions, validation and the audit log apply as on screen (changes show the channel `bee` in the audit log).
+
+**Deploy:** `migrate` (adds the chat tables), `collectstatic`, restart. Voice needs HTTPS (or `localhost`).
+Allow uploads of at least 11 MB in the web server (`client_max_body_size 11m;` in nginx). Each request makes at
+most one AI call (20 s limit), so the usual 30 s worker timeout is enough.
+
+| Setting | Meaning |
+|---|---|
+| `CHATBOT_API_KEY` | The AI provider key. Without it BEE answers with built-in summaries and cannot make changes. |
+| `CHATBOT_MODEL`, `CHATBOT_FALLBACK_MODEL` | Models that support tool calling. |
+| `CHATBOT_DAILY_AI_LIMIT` | AI calls a day, shared with the website chat. One task in BEE takes several. |
+| `BEE_OWNER_NAME` | The name BEE greets (default `Joseph`). |
+
+On Groq's free tier a model allows about 8,000 tokens a minute, so BEE has to pause between tasks. A paid tier
+is recommended for daily use.
+
+**What she can never change** (`crm/modules/desk/locks.py`, enforced on every database statement): existing
+invoices (a new payment may still move an invoice's paid amount, balance and paid status), payment records,
+expenses, and history (audit, security, sign-in, working-time, activity and message logs). Sign-in, passwords,
+two-step sign-in, breaks and public pages stay on screen (`browse.CLOSED`). Nothing is saved until the person
+confirms it.
+
+**Keeping her complete:** `crm.tests.test_desk_actions.CoverageTests` fails when a new screen action is neither
+reachable from the chat nor listed there with a reason.
+
+Chats and attached files are stored in the database (and so in its backups). Deleting a chat deletes its files.

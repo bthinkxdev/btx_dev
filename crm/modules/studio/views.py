@@ -1,0 +1,1232 @@
+"""Client work: the client's own pages and the team's pages, on the one set of URLs. What a person sees and may do comes from
+their permissions and their link to a client, never from a separate app."""
+from __future__ import annotations
+
+from datetime import date
+
+from django.contrib import messages
+from django.db.models import Q
+from django.core.exceptions import PermissionDenied
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseRedirect, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_POST
+
+from crm.core import audit, india, permissions
+from crm.core.views import Filter, ListPage, get_scoped, staff_required
+from crm.models import OperationalException, QaItem, WorkApproval, WorkPublication, BriefField, Client, ClientAccess, WorkExtra, WorkNote, WorkPackage, WorkTask, Requirement, WorkVersion, WorkVoice
+from crm.models.operations import WORK_EXCEPTIONS
+from crm.models.work import (ACTIVE, CATEGORIES, CLIENT_LABELS, FIELD_KINDS, NOTE_LABELS, PRIORITIES, SOURCES, STATUSES, VERSION_KINDS)
+
+from . import ads, briefs, monthly, packages, release
+from . import services as svc
+from . import storage
+
+MODULE = 'studio'
+
+# Old addresses (/crm/images/...) still work. Only the words for a requirement changed in the path.
+LEGACY_SEGMENTS = {'submissions': 'requirements'}
+
+
+def legacy_redirect(request, rest=''):
+    """The module used to live at /crm/images/. Shared links, saved notifications and installed apps still point there, so
+    every old address is sent to its new one. 307 keeps the method, so a form that was open during the move still posts."""
+    parts = rest.split('/') if rest else ['']
+    parts[0] = LEGACY_SEGMENTS.get(parts[0], parts[0])
+    target = '/crm/studio/' + '/'.join(parts)
+    query = request.META.get('QUERY_STRING', '')
+    resp = HttpResponseRedirect(target + (('?' + query) if query else ''))
+    resp.status_code = 307
+    return resp
+
+
+def _gone(request, what='This item'):
+    """Something that does not exist, was removed, or belongs to someone else. Never a blank page or a hint which it was."""
+    return render(request, 'crm/studio/gone.html', {'what': what}, status=404)
+
+
+def _asset(request, pk):
+    return (svc.tasks_for(request.user).select_related('client', 'client__owner', 'requirement', 'assignee', 'coordinator')
+            .filter(pk=pk).first())
+
+
+def _brief_voices(user, requirement):
+    qs = requirement.voices.filter(task__isnull=True)
+    return qs.filter(visibility='client') if permissions.is_client(user) else qs
+
+
+def _is_client(request) -> bool:
+    return permissions.is_client(request.user)
+
+
+def _my_client(user):
+    access = ClientAccess.objects.select_related('client').filter(user=user).first()
+    return access.client if access else None
+
+
+def _clients_for(user):
+    return permissions.scoped(Client.objects.filter(archived_at__isnull=True, merged_into__isnull=True), user, 'clients', 'view') \
+        if permissions.has_perm(user, 'clients', 'view') else Client.objects.none()
+
+
+def _staff_pick_clients(user):
+    if permissions.is_super_admin(user):
+        return Client.objects.filter(archived_at__isnull=True, merged_into__isnull=True).order_by('display_name')
+    return _clients_for(user).order_by('display_name')
+
+
+# ---------------------------------------------------------------- home
+
+@staff_required
+def home(request):
+    permissions.require(request.user, MODULE, 'view', request)
+    u = request.user
+    counts = svc.counts_for(u)
+    base = svc.with_thumbs(svc.tasks_for(u).select_related('client', 'assignee', 'coordinator', 'requirement').filter(archived_at__isnull=True), u)
+    ctx = {'counts': counts, 'is_client': _is_client(request), 'today': india.today()}
+    if ctx['is_client']:
+        ctx['waiting'] = list(base.filter(status='client_review').order_by('-status_changed_at')[:12])
+        ctx['recent'] = list(base.order_by('-last_activity_at')[:12])
+        ctx['client'] = _my_client(u)
+        return render(request, 'crm/studio/client_home.html', ctx)
+    mine = permissions.has_perm(u, MODULE, 'assign') or permissions.has_perm(u, MODULE, 'approve')
+    if mine:
+        ctx['attention'] = list(base.filter(Q(status='internal_review') | Q(status='revision_requested') |
+                                            Q(status__in=('new', 'ready'), assignee__isnull=True) | Q(status='clarification') | Q(status='coordinator_review') |
+                                            Q(status__in=ACTIVE, deadline__lt=india.today())).order_by('deadline', '-priority', 'id')[:15])
+    if permissions.has_perm(u, MODULE, 'edit'):
+        queue = list(base.filter(assignee=u, status__in=('assigned', 'editing', 'changes_internal', 'revision_requested', 'revision_in_progress'))
+                     .order_by('deadline', '-priority', 'id')[:30])
+        if queue or not mine:               # a coordinator or administrator sees the queue only when something is assigned to them
+            ctx['queue'] = queue
+    if mine:
+        ctx['extras'] = list(packages.pending_for(u)[:10])
+        ctx['extras_total'] = packages.pending_for(u).count()
+    ctx['recent'] = list(base.order_by('-last_activity_at')[:10])
+    ctx['can_upload'] = permissions.has_perm(u, MODULE, 'create')
+    ctx['can_team'] = _can_see_team(u)
+    return render(request, 'crm/studio/home.html', ctx)
+
+
+def _can_see_team(user) -> bool:
+    return permissions.has_perm(user, MODULE, 'assign') or permissions.has_scope(user, MODULE, 'view', 'team')
+
+
+# ---------------------------------------------------------------- the photo list
+
+def _editor_choices(request):
+    return [(u.pk, u.get_full_name() or u.get_username()) for u in svc.assignees_for()]
+
+
+def _coordinator_choices(request):
+    from django.contrib.auth import get_user_model
+    ids = set(WorkTask.objects.exclude(coordinator__isnull=True).values_list('coordinator_id', flat=True))
+    return [(u.pk, u.get_full_name() or u.get_username()) for u in get_user_model().objects.filter(pk__in=ids).order_by('first_name')]
+
+
+def _client_choices(request):
+    return [(c.pk, c.display_name) for c in _staff_pick_clients(request.user)[:400]]
+
+
+class WorkList(ListPage):
+    model = WorkTask
+    module = MODULE
+    template_name = 'crm/studio/list.html'
+    title = 'Studio work'
+    search_fields = ('number__icontains', 'title__icontains', 'client__display_name__icontains', 'requirement__number__icontains')
+    select_related = ('client', 'assignee', 'coordinator', 'requirement')
+    default_sort = '-last_activity_at'
+    sort_fields = {'updated': 'last_activity_at', 'deadline': 'deadline', 'client': 'client__display_name', 'created': 'created_at'}
+    staff_filters = [
+        Filter('status', 'Status', STATUSES),
+        Filter('category', 'Kind of work', CATEGORIES),
+        Filter('priority', 'Priority', PRIORITIES),
+        Filter('client', 'Client', _client_choices, lookup='client_id'),
+        Filter('assignee', 'Assigned to', _editor_choices, lookup='assignee_id'),
+        Filter('coordinator', 'Coordinator', _coordinator_choices, lookup='coordinator_id'),
+    ]
+    client_filters = [Filter('status', 'Status', [(k, v) for k, v in CLIENT_LABELS.items()], apply=lambda qs, v, r: qs.filter(status=v))]
+    all_quick = {
+        'attention': ('Needs my action', lambda qs, r: qs.filter(Q(status='internal_review') | Q(status='revision_requested') | Q(status='clarification') | Q(status='coordinator_review') |
+                                                                 Q(status__in=('new', 'ready'), assignee__isnull=True))),
+        'mine': ('Mine', lambda qs, r: qs.filter(Q(assignee=r.user) | Q(coordinator=r.user) | Q(client__owner=r.user))),
+        'active': ('In progress', lambda qs, r: qs.filter(status__in=ACTIVE)),
+        'overdue': ('Overdue', lambda qs, r: qs.filter(status__in=ACTIVE, deadline__lt=india.today())),
+        'unassigned': ('Not assigned', lambda qs, r: qs.filter(status__in=('new', 'ready', 'clarification'), assignee__isnull=True)),
+        'review': ('Internal review', lambda qs, r: qs.filter(status='internal_review')),
+        'client': ('With the client', lambda qs, r: qs.filter(status='client_review')),
+        'revisions': ('Revisions', lambda qs, r: qs.filter(status__in=('revision_requested', 'revision_in_progress'))),
+        'done': ('Approved or delivered', lambda qs, r: qs.filter(status__in=('approved', 'delivered'))),
+        'removed': ('Removed', lambda qs, r: qs),
+    }
+    client_quick = ('client', 'revisions', 'done')
+    export_name = 'studio-work'
+    export_columns = [('Number', 'number'), ('Submission', lambda a: a.requirement.number), ('Client', lambda a: a.client.display_name),
+                      ('File', 'title'), ('Status', lambda a: a.get_status_display()), ('Priority', lambda a: a.get_priority_display()),
+                      ('Kind of work', lambda a: a.get_category_display()), ('Assigned to', lambda a: svc.name_of(a.assignee) if a.assignee else ''), ('Coordinator', lambda a: svc.name_of(a.coordinator) if a.coordinator else ''),
+                      ('Deadline', 'deadline'), ('Revisions', 'revision_count'), ('Sent', 'created_at')]
+
+    @property
+    def filters(self):
+        return self.client_filters if _is_client(self.request) else self.staff_filters
+
+    @property
+    def quick_filters(self):
+        if _is_client(self.request):
+            return {k: v for k, v in self.all_quick.items() if k in self.client_quick}
+        return self.all_quick
+
+    def base_queryset(self):
+        qs = svc.with_thumbs(svc.tasks_for(self.request.user), self.request.user)
+        qs = qs.select_related(*self.select_related)
+        if self.request.GET.get('quick') == 'removed' and not _is_client(self.request):
+            return qs.filter(archived_at__isnull=False)
+        return qs.filter(archived_at__isnull=True)
+
+    def extra_context(self, qs):
+        u = self.request.user
+        return {'is_client': _is_client(self.request), 'can_upload': permissions.has_perm(u, MODULE, 'create'),
+                'search_placeholder': 'Search number, title or client', 'statuses': STATUSES}
+
+
+# ---------------------------------------------------------------- uploading
+
+@staff_required
+def upload(request):
+    permissions.require(request.user, MODULE, 'create', request)
+    u = request.user
+    if _is_client(request):
+        client = _my_client(u)
+        clients = [client] if client else []
+    else:
+        clients = list(_staff_pick_clients(u)[:500])
+        wanted = request.GET.get('client', '')
+        client = next((c for c in clients if str(c.pk) == wanted), None) or (clients[0] if len(clients) == 1 else None)
+    return render(request, 'crm/studio/upload.html', {
+        'is_client': _is_client(request), 'clients': clients, 'client': client,
+        'max_mb': int(storage.settings.CRM_IMAGE_MAX_MB), 'voice_max': storage.max_voice_seconds(), 'min_note': storage.MIN_NOTE})
+
+
+@staff_required
+@require_POST
+def upload_file(request):
+    """One photo of a batch. JSON in and out so the page can show progress and retry a single file."""
+    u = request.user
+    try:
+        permissions.require(u, MODULE, 'create', request)
+        if _is_client(request):
+            client = _my_client(u)
+        else:
+            client = get_object_or_404(_staff_pick_clients(u), pk=request.POST.get('client') or 0)
+        if client is None:
+            raise svc.WorkError('Your login is not linked to a client yet. Ask us to fix it.')
+        file = request.FILES.get('file')
+        if file is None:
+            raise svc.WorkError('No photo came through. Try again.')
+        task = svc.add_draft_file(client=client, actor=u, batch=request.POST.get('batch', ''), upload=file)
+        return JsonResponse({'ok': True, 'id': task.pk, 'name': task.title})
+    except (svc.WorkError, storage.WorkFileError) as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+    except Http404:
+        return JsonResponse({'ok': False, 'error': 'Choose the client first.'}, status=400)
+
+
+@staff_required
+@require_POST
+def upload_send(request):
+    u = request.user
+    requirement = Requirement.objects.filter(batch_token=request.POST.get('batch', ''), submitted_by=u).first()
+    if requirement is None:
+        return JsonResponse({'ok': False, 'error': 'Nothing was uploaded yet. Add photos first.'}, status=400)
+    try:
+        requirement = svc.submit(requirement, u, request.POST.get('note', ''))
+    except svc.WorkError as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+    return JsonResponse({'ok': True, 'url': reverse('crm:studio_requirement', args=[requirement.pk]), 'number': requirement.number})
+
+
+@staff_required
+@require_POST
+def upload_voice(request):
+    """The client's spoken brief for the batch. One small file, stored as recorded."""
+    u = request.user
+    try:
+        permissions.require(u, MODULE, 'create', request)
+        if _is_client(request):
+            client = _my_client(u)
+        else:
+            client = get_object_or_404(_staff_pick_clients(u), pk=request.POST.get('client') or 0)
+        if client is None:
+            raise svc.WorkError('Your login is not linked to a client yet. Ask us to fix it.')
+        file = request.FILES.get('file')
+        if file is None:
+            raise svc.WorkError('No recording came through. Try again.')
+        v = svc.add_draft_voice(client=client, actor=u, batch=request.POST.get('batch', ''), upload=file, seconds=request.POST.get('seconds'))
+        return JsonResponse({'ok': True, 'id': v.pk, 'seconds': v.seconds})
+    except (svc.WorkError, storage.WorkFileError) as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+    except Http404:
+        return JsonResponse({'ok': False, 'error': 'Choose the client first.'}, status=400)
+
+
+@staff_required
+@require_POST
+def voice_post(request, pk):
+    """A spoken comment on one photo."""
+    task = _asset(request, pk)
+    if task is None:
+        return JsonResponse({'ok': False, 'error': 'This is not available.'}, status=404)
+    try:
+        file = request.FILES.get('file')
+        if file is None:
+            raise svc.WorkError('No recording came through. Try again.')
+        voice = storage.check_voice(file, request.POST.get('seconds'))
+        svc.comment(task, request.user, request.POST.get('body', ''), visibility=request.POST.get('visibility', 'internal'), voice=voice)
+        return JsonResponse({'ok': True})
+    except (svc.WorkError, storage.WorkFileError) as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+
+
+def _ranged(request, data: bytes, mime: str):
+    """Serve bytes with Range support. Safari will not play audio from a server that ignores Range."""
+    import re
+    size = len(data)
+    m = re.match(r'bytes=(\d*)-(\d*)$', request.headers.get('Range', '').strip())
+    if m and (m.group(1) or m.group(2)):
+        if m.group(1):
+            start = int(m.group(1))
+            end = int(m.group(2)) if m.group(2) else size - 1
+        else:
+            start, end = max(0, size - int(m.group(2))), size - 1
+        end = min(end, size - 1)
+        if start > end or start >= size:
+            resp = HttpResponse(status=416)
+            resp['Content-Range'] = f'bytes */{size}'
+            return resp
+        resp = HttpResponse(data[start:end + 1], status=206, content_type=mime)
+        resp['Content-Range'] = f'bytes {start}-{end}/{size}'
+    else:
+        resp = HttpResponse(data, content_type=mime)
+    resp['Accept-Ranges'] = 'bytes'
+    resp['Cache-Control'] = 'private, no-store'
+    return resp
+
+
+@staff_required
+@require_GET
+def voice_file(request, pk):
+    permissions.require(request.user, MODULE, 'view', request)
+    v = WorkVoice.objects.select_related('requirement', 'task').filter(pk=pk).first()
+    if v is None or not svc.voice_visible_to(request.user, v):
+        raise Http404
+    store = storage.get_storage()
+    url = store.signed_url(v.storage_key, filename=f'voice-{v.pk}', content_type=v.mime_type)
+    if url:
+        resp = redirect(url)                 # the storage service streams it, with Range, and the CRM does no work
+        resp['Cache-Control'] = 'private, no-store'
+        return resp
+    if not store.exists(v.storage_key):
+        raise Http404
+    return _ranged(request, store.read(v.storage_key), v.mime_type)
+
+
+# ---------------------------------------------------------------- submissions
+
+@staff_required
+def requirement_list(request):
+    permissions.require(request.user, MODULE, 'view', request)
+    subs = (svc.requirements_for(request.user).select_related('client', 'submitted_by').order_by('-submitted_at'))
+    term = request.GET.get('q', '').strip()
+    if term:
+        subs = subs.filter(Q(number__icontains=term) | Q(client__display_name__icontains=term))
+    rows = []
+    for s in subs[:60]:
+        rows.append({'requirement': s, 'progress': svc.progress(s)})
+    return render(request, 'crm/studio/requirements.html', {'rows': rows, 'q': term, 'is_client': _is_client(request)})
+
+
+@staff_required
+def requirement_detail(request, pk):
+    permissions.require(request.user, MODULE, 'view', request)
+    requirement = svc.requirements_for(request.user).select_related('client', 'submitted_by').filter(pk=pk).first()
+    if requirement is None:
+        return _gone(request, 'This submission')
+    tasks = list(svc.with_thumbs(svc.tasks_for(request.user).filter(requirement=requirement).select_related('assignee', 'coordinator'), request.user).order_by('id'))
+    u = request.user
+    can_coord = not _is_client(request) and permissions.has_perm(u, MODULE, 'approve')
+    return render(request, 'crm/studio/requirement.html', {
+        'requirement': requirement, 'tasks': tasks, 'progress': svc.progress(requirement), 'is_client': _is_client(request),
+        'voice_max': storage.max_voice_seconds(), 'can_coord': can_coord, 'can_assign': can_coord and permissions.has_perm(u, MODULE, 'assign'),
+        'editors': svc.assignees_for(requirement.category) if can_coord else [], 'assignee_label': svc.assignee_label(requirement.category), 'priorities': PRIORITIES,
+        'events': svc.events_for(u, requirement=requirement).filter(task__isnull=True),
+        'brief_voices': _brief_voices(u, requirement), 'today': india.today()})
+
+
+@staff_required
+@require_POST
+def requirement_add(request, pk):
+    requirement = svc.requirements_for(request.user).filter(pk=pk).first()
+    if requirement is None:
+        return _gone(request, 'This submission')
+    added = 0
+    try:
+        for f in request.FILES.getlist('files'):
+            svc.add_task(requirement, request.user, f)
+            added += 1
+        messages.success(request, f'{added} photo{"s" if added != 1 else ""} added.') if added else messages.error(request, 'Choose a photo to add.')
+    except (svc.WorkError, storage.WorkFileError) as exc:
+        messages.error(request, (f'{added} added. ' if added else '') + str(exc))
+    return redirect('crm:studio_requirement', pk=requirement.pk)
+
+
+@staff_required
+@require_POST
+def requirement_bulk(request, pk):
+    requirement = svc.requirements_for(request.user).filter(pk=pk).first()
+    if requirement is None:
+        return _gone(request, 'This submission')
+    ids = [int(i) for i in request.POST.getlist('task') if i.isdigit()]
+    tasks = list(svc.tasks_for(request.user).filter(requirement=requirement, pk__in=ids))
+    if not tasks:
+        messages.error(request, f'Tick the {requirement.noun}s first.')
+        return redirect('crm:studio_requirement', pk=requirement.pk)
+    editor = svc.assignees_for(requirement.category).filter(pk=request.POST.get('assignee') or 0).first()
+    deadline = _date(request.POST.get('deadline'))
+    priority = request.POST.get('priority') or None
+    if editor is None:
+        messages.error(request, f'Choose {svc.assignee_label(requirement.category).lower()}.')
+    else:
+        n = svc.assign_many(tasks, editor, request.user, deadline=deadline, priority=priority, reason=request.POST.get('reason', ''))
+        messages.success(request, f'{n} {requirement.noun}{"s" if n != 1 else ""} assigned to {svc.name_of(editor)}.') if n else messages.error(
+            request, f'Nothing was assigned. The {requirement.noun}s may already be with someone or finished.')
+    return redirect('crm:studio_requirement', pk=requirement.pk)
+
+
+def _date(value):
+    try:
+        return date.fromisoformat(value) if value else None
+    except ValueError:
+        return None
+
+
+# ---------------------------------------------------------------- one photo
+
+@staff_required
+def detail(request, pk):
+    permissions.require(request.user, MODULE, 'view', request)
+    task = _asset(request, pk)
+    if task is None:
+        return _gone(request)
+    u = request.user
+    client_view = _is_client(request)
+    kinds = svc.actor_kinds(u, task)
+    versions = list(svc.versions_for(u, task).select_related('uploaded_by'))
+    original = next((v for v in reversed(versions) if v.kind == 'original' and v.superseded_at is None), None) or (versions[0] if versions else None)
+    # 'reference' pictures a client attached to a design or video request are not 'the photo'; the picture panel still lists them
+    edits = [v for v in versions if v.kind == 'edit']
+    latest_edit = edits[-1] if edits else None
+    steps = _steps(task, kinds, latest_edit)
+    import json
+    notes = list(svc.notes_for(u, task))
+    replaced_ids = {n.replaces_id for n in notes if n.replaces_id}
+    for n in notes:
+        n.edit_json = json.dumps({'id': n.pk, 'kind': n.kind, 'body': n.body})
+    ctx = {
+        'sel_start': latest_edit.pk if latest_edit else (original.pk if original else 0),
+        'task': task, 'is_client': client_view, 'kinds': kinds, 'versions': versions, 'original': original, 'latest_edit': latest_edit,
+        'events': list(svc.events_for(u, task=task)), 'steps': steps,
+        'can_coord': 'C' in kinds, 'is_editor': 'E' in kinds, 'is_owner_client': 'K' in kinds,
+        'can_assign': 'C' in kinds and permissions.has_perm(u, MODULE, 'assign'),
+        'editors': svc.assignees_for(task.category) if 'C' in kinds else [], 'assignee_label': svc.assignee_label(task.category),
+        'priorities': PRIORITIES, 'version_kinds': VERSION_KINDS,
+        'is_supervisor': 'S' in kinds, 'notes': notes, 'replaced_ids': replaced_ids, 'note_kinds': svc.writable_note_kinds(u, task),
+        'brief': task.requirement.brief if task.requirement.brief else [], 'source_label': dict(SOURCES).get(task.requirement.source, ''),
+        'stage_choices': [(k, l) for k, l in STATUSES if k != task.status], 'noun': svc.noun(task),
+        'my_acks': set(task.notes.filter(acks__user=u).values_list('pk', flat=True)) if not client_view else set(),
+        'label': task.client_label if client_view else task.get_status_display(),
+        'tone': task.client_tone if client_view else task.tone,
+        'siblings': list(svc.tasks_for(u).filter(requirement=task.requirement).exclude(pk=task.pk).values('pk', 'number', 'status')[:30]) if not client_view else [],
+        'today': india.today(), 'progress': svc.progress(task.requirement),
+        'can_comment': True, 'quick': request.GET.get('quick', ''), 'brief_voices': _brief_voices(u, task.requirement),
+        'voice_max': storage.max_voice_seconds(),
+        'deliverable': task.deliverable if (task.deliverable_id and not client_view and permissions.has_perm(u, 'deliverables', 'view')) else None,
+        'ads': ads.for_task(u, task) if ads.applies(task) else [], 'can_ads': ads.can_manage(u, task) and not task.archived_at, 'ad_choices': {
+            'platforms': ads.AD_PLATFORMS, 'objectives': ads.AD_OBJECTIVES, 'budgets': ads.AD_BUDGETS, 'results': ads.AD_RESULTS, 'costs': ads.AD_COSTS,
+            'reach': ads.AD_REACH, 'verdicts': ads.AD_VERDICTS},
+        'qa': release.qa_state(task) if not client_view else None, 'can_qa': (not client_view) and release.can_check(u, task) and task.status in ('internal_review', 'changes_internal'),
+        'publications': list(task.publications.exclude(status='cancelled') if client_view else task.publications.all()),
+        'can_plan': (not client_view) and release.can_plan(u, task) and task.status in ('approved', 'scheduled'),
+        'can_publish': (not client_view) and release.can_publish(u, task), 'pub_channels': release.PUB_CHANNELS,
+        'approvals': list(task.approvals.select_related('recorded_by')) if not client_view else [], 'approval_channels': [c for c in release.APPROVAL_LABELS.items() if c[0] != 'portal'],
+        'extras': list(task.extras.all()) if not client_view else [], 'can_decide': packages.can_decide(u, task) if not client_view else False,
+        'revisions_left': packages.revisions_left(task) if not client_view else None,
+        'can_compare': bool(original and latest_edit and original.is_image and latest_edit.is_image),
+        'can_add_file': bool(kinds & {'E', 'C'}) or ('K' in kinds and task.status not in ('delivered', 'cancelled')),
+        'accept': ('image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif' if task.category == 'photo_edit'
+                   else 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,' + storage.big_accept()),
+        'big_mb': int(storage.settings.CRM_VIDEO_MAX_MB), 'doc_mb': int(storage.settings.CRM_DOC_MAX_MB),
+    }
+    return render(request, 'crm/studio/detail.html', ctx)
+
+
+def _a_an(word: str) -> str:
+    return ('an ' if word[:1].lower() in 'aeiou' else 'a ') + word.lower()
+
+
+def _steps(task, kinds, latest_edit) -> list:
+    """The one or two things this person should do next, as buttons. The rest of the controls sit under 'More'."""
+    s = task.status
+    steps = []
+    photo, n = task.category == 'photo_edit', task.noun
+    if task.archived_at:
+        return steps
+    if 'K' in kinds and s == 'client_review':
+        steps += [{'verb': 'approve', 'label': 'Approve', 'style': 'btn-primary', 'confirm': f'Approve this {n} as final?'},
+                  {'verb': 'revision', 'label': 'Ask for a change', 'style': 'btn-secondary', 'modal': 'revision'}]
+    if 'E' in kinds or 'C' in kinds:
+        if s == 'assigned' and task.assignee_id:
+            steps.append({'verb': 'start', 'label': 'Start work' if task.category != 'photo_edit' else 'Start editing', 'style': 'btn-primary'})
+        if s == 'revision_requested' and task.assignee_id:
+            steps.append({'verb': 'start', 'label': 'Start the revision', 'style': 'btn-primary'})
+        if s in ('editing', 'revision_in_progress', 'changes_internal'):
+            steps.append({'verb': 'upload', 'label': 'Upload your work' if task.category != 'photo_edit' else 'Upload edited photo', 'style': 'btn-primary', 'modal': 'upload'})
+            if s == 'changes_internal':
+                steps.append({'verb': 'start', 'label': 'Back to editing' if photo else 'Back to work', 'style': 'btn-secondary'})
+    if 'C' in kinds:
+        if s == 'new':
+            steps.append({'verb': 'review_start', 'label': 'Check the request', 'style': 'btn-primary'})
+        if s == 'coordinator_review':
+            steps.append({'verb': 'ready', 'label': 'Ready for assignment', 'style': 'btn-primary'})
+        if s in ('new', 'ready', 'coordinator_review') and not task.assignee_id:
+            steps.append({'verb': 'assign', 'label': f'Assign to {_a_an(svc.assignee_label(task.category))}', 'style': 'btn-secondary' if s == 'new' else 'btn-primary', 'modal': 'assign'})
+        if s == 'clarification':
+            steps.append({'verb': 'ready', 'label': 'Question answered: ready', 'style': 'btn-primary'})
+        if s == 'internal_review':
+            steps += [{'verb': 'send_client', 'label': 'Send to client', 'style': 'btn-primary', 'confirm': 'Send this edited photo to the client now?' if photo else f'Send this {n} to the client now?'},
+                      {'verb': 'changes', 'label': f'Ask {svc.assignee_label(task.category).lower()} for changes', 'style': 'btn-secondary', 'modal': 'changes'}]
+        if s == 'approved':
+            steps.append({'verb': 'deliver', 'label': 'Mark delivered', 'style': 'btn-primary'})
+        if s == 'on_hold':
+            steps.append({'verb': 'resume', 'label': 'Resume', 'style': 'btn-primary'})
+        if s == 'client_review':
+            steps.append({'verb': 'client_for', 'label': 'Record client decision', 'style': 'btn-secondary', 'modal': 'client_for'})
+    return steps
+
+
+def _upload_of(request, name='file'):
+    f = request.FILES.get(name)
+    if f is None:
+        raise svc.WorkError('Choose a file to upload.')
+    return f
+
+
+def _act_start(request, a):
+    to = 'revision_in_progress' if a.status == 'revision_requested' else 'editing'
+    svc.transition(a, to, request.user)
+    return 'Editing started.' if a.category == 'photo_edit' else 'Work started.'
+
+
+def _act_simple(to, message, reason_field=None):
+    def run(request, a):
+        svc.transition(a, to, request.user, reason=request.POST.get(reason_field or 'reason', ''))
+        return message
+    return run
+
+
+def _act_upload(request, a):
+    kind = request.POST.get('kind', 'edit')
+    note = request.POST.get('note', '')
+    svc.upload_version(a, request.user, _upload_of(request), kind=kind, note=note,
+                       send_for_review=bool(request.POST.get('send_for_review')) and kind == 'edit')
+    return 'Uploaded and sent for review.' if request.POST.get('send_for_review') and kind == 'edit' else 'Uploaded.'
+
+
+def _act_assign(request, a):
+    editor = svc.assignees_for(a.category).filter(pk=request.POST.get('assignee') or 0).first()
+    svc.assign(a, editor, request.user, deadline=_date(request.POST.get('deadline')), priority=request.POST.get('priority') or None,
+               reason=request.POST.get('reason', ''))
+    return f'Assigned to {svc.name_of(editor)}.'
+
+
+def _act_priority(request, a):
+    svc.set_priority(a, request.user, request.POST.get('priority', ''), reason=request.POST.get('reason', ''))
+    return 'Priority updated.'
+
+
+def _act_deadline(request, a):
+    svc.set_deadline(a, request.user, _date(request.POST.get('deadline')), reason=request.POST.get('reason', ''))
+    return 'Deadline updated.'
+
+
+def _act_instructions(request, a):
+    svc.set_instructions(a, request.user, request.POST.get('text', ''), internal=False, reason=request.POST.get('reason', ''))
+    return 'Instructions updated. The assignee and the client were told.'
+
+
+def _act_internal(request, a):
+    svc.set_instructions(a, request.user, request.POST.get('text', ''), internal=True, reason=request.POST.get('reason', ''))
+    return 'Team instructions updated.'
+
+
+def _act_coordinator(request, a):
+    from django.contrib.auth import get_user_model
+    user = get_user_model().objects.filter(pk=request.POST.get('user') or 0, is_active=True).first()
+    svc.set_coordinator(a, user, request.user, reason=request.POST.get('reason', ''))
+    return 'Coordinator updated.'
+
+
+def _act_comment(request, a):
+    svc.comment(a, request.user, request.POST.get('body', ''), visibility=request.POST.get('visibility', 'internal'))
+    return 'Comment added.'
+
+
+def _act_replace(request, a):
+    svc.replace_original(a, request.user, _upload_of(request), reason=request.POST.get('reason', ''))
+    return 'The photo was replaced. The old file stays in the history.'
+
+
+def _act_archive(request, a):
+    svc.archive(a, request.user, request.POST.get('reason', ''))
+    return f'The {a.noun} was removed from the lists. Nothing was deleted.'
+
+
+def _act_restore(request, a):
+    svc.restore(a, request.user, request.POST.get('reason', ''))
+    return f'The {a.noun} was restored.'
+
+
+def _act_client_for(request, a):
+    decision = request.POST.get('decision')
+    reason = request.POST.get('reason', '')
+    evidence = {'channel': request.POST.get('channel', ''), 'given_by': request.POST.get('given_by', ''), 'file': request.FILES.get('evidence')}
+    if decision == 'approved':
+        svc.transition(a, 'approved', request.user, reason=reason, evidence=evidence)
+        return 'Recorded as approved by the client.'
+    svc.transition(a, 'revision_requested', request.user, reason=reason, evidence=evidence)
+    return 'Recorded as a revision request from the client.'
+
+
+def _act_intervene(request, a):
+    svc.intervene(a, request.POST.get('to', ''), request.user, reason=request.POST.get('reason', ''))
+    return 'You stepped in. Everyone on the task was told, and it is on the record.'
+
+
+def _act_supervisor(request, a):
+    from django.contrib.auth import get_user_model
+    user = get_user_model().objects.filter(pk=request.POST.get('user') or 0, is_active=True).first()
+    svc.set_supervisor(a, user, request.user, reason=request.POST.get('reason', ''))
+    return 'Supervisor updated.'
+
+
+def _act_extra(request, a):
+    extra = a.extras.filter(pk=request.POST.get('extra') or 0).first()
+    if extra is None:
+        raise svc.WorkError('That item is no longer there.')
+    packages.decide(extra, request.user, request.POST.get('decision', ''), request.POST.get('note', ''))
+    return 'Recorded.'
+
+
+def _when(value):
+    """A date and time typed into a browser box (2026-12-01T18:30), read as local time."""
+    from datetime import datetime
+    from django.utils import timezone
+    try:
+        return timezone.make_aware(datetime.fromisoformat((value or '').strip())) if (value or '').strip() else None
+    except ValueError:
+        raise svc.WorkError('Choose a valid date and time.')
+
+
+def _act_qa(request, a):
+    results = {}
+    for item in release.items_for(a.category):
+        results[item.pk] = (bool(request.POST.get(f'qa_{item.pk}')), request.POST.get(f'qa_note_{item.pk}', ''))
+    state = release.record_qa(a, request.user, results)
+    return f'Checked: {state["passed"]} of {state["total"]} passed.' + ('' if state['complete'] else ' It cannot go to the client until every check passes.')
+
+
+def _act_publish_plan(request, a):
+    release.schedule(a, request.user, channel=request.POST.get('channel', ''), planned_at=_when(request.POST.get('planned_at')), note=request.POST.get('note', ''))
+    return 'Publishing planned.'
+
+
+def _publication(a, request):
+    pub = a.publications.filter(pk=request.POST.get('publication') or 0).first()
+    if pub is None:
+        raise svc.WorkError('That publishing plan is no longer there.')
+    return pub
+
+
+def _act_publish_done(request, a):
+    release.mark_published(_publication(a, request), request.user, url=request.POST.get('url', ''), note=request.POST.get('note', ''))
+    return 'Marked as published.'
+
+
+def _act_publish_cancel(request, a):
+    release.cancel_publication(_publication(a, request), request.user, request.POST.get('reason', ''))
+    return 'Publishing cancelled.'
+
+
+def _act_ad_add(request, a):
+    ad = ads.create(a, request.user, name=request.POST.get('name', ''), platform=request.POST.get('platform', ''), objective=request.POST.get('objective', ''),
+                    budget=request.POST.get('budget', ''), budget_type=request.POST.get('budget_type', 'total'), starts_on=_date(request.POST.get('starts_on')),
+                    ends_on=_date(request.POST.get('ends_on')), audience=request.POST.get('audience', ''), manager_url=request.POST.get('manager_url', ''),
+                    note=request.POST.get('note', ''))
+    return f'"{ad.name}" was added.'
+
+
+def _ad_of(a, request):
+    ad = a.ad_records.filter(pk=request.POST.get('ad') or 0).first()
+    if ad is None:
+        raise svc.WorkError('That ad is no longer there.')
+    return ad
+
+
+def _act_ad_status(request, a):
+    ad = ads.set_status(_ad_of(a, request), request.user, request.POST.get('to', ''), request.POST.get('reason', ''))
+    return f'"{ad.name}" is now {ad.get_status_display().lower()}.'
+
+
+def _act_ad_checkin(request, a):
+    ad = _ad_of(a, request)
+    ads.check_in(ad, request.user, results=request.POST.get('results', ''), cost=request.POST.get('cost', ''), reach=request.POST.get('reach', ''),
+                 verdict=request.POST.get('verdict', ''), note=request.POST.get('note', ''))
+    return f'Check-in saved for "{ad.name}".'
+
+
+def _act_resume(request, a):
+    svc.resume(a, request.user, request.POST.get('reason', ''))
+    return 'Resumed.'
+
+
+ACTIONS = {
+    'start': _act_start,
+    'upload': _act_upload,
+    'assign': _act_assign,
+    'priority': _act_priority,
+    'deadline': _act_deadline,
+    'instructions': _act_instructions,
+    'internal': _act_internal,
+    'coordinator': _act_coordinator,
+    'comment': _act_comment,
+    'replace': _act_replace,
+    'archive': _act_archive,
+    'restore': _act_restore,
+    'client_for': _act_client_for,
+    'resume': _act_resume,
+    'extra': _act_extra,
+    'qa': _act_qa,
+    'ad_add': _act_ad_add,
+    'ad_status': _act_ad_status,
+    'ad_checkin': _act_ad_checkin,
+    'publish_plan': _act_publish_plan,
+    'publish_done': _act_publish_done,
+    'publish_cancel': _act_publish_cancel,
+    'intervene': _act_intervene,
+    'supervisor': _act_supervisor,
+    'review_start': _act_simple('coordinator_review', 'You are checking this request.'),
+    'send_review': _act_simple('internal_review', 'Sent for internal review.'),
+    'send_client': _act_simple('client_review', 'Sent to the client for review.'),
+    'changes': _act_simple('changes_internal', 'Sent back for changes.'),
+    'approve': _act_simple('approved', 'Approved. Thank you.'),
+    'revision': _act_simple('revision_requested', 'We have your request.', 'what'),
+    'clarify': _act_simple('clarification', 'The client was asked.'),
+    'ready': _act_simple('ready', 'Ready for assignment.'),
+    'hold': _act_simple('on_hold', 'Put on hold.'),
+    'cancel': _act_simple('cancelled', 'Cancelled.'),
+    'reopen': _act_simple('new', 'Reopened.'),
+    'deliver': _act_simple('delivered', 'Marked delivered. The client was told.'),
+}
+
+
+@staff_required
+@require_POST
+def action(request, pk, verb):
+    permissions.require(request.user, MODULE, 'view', request)
+    task = _asset(request, pk)          # a client never gets a removed photo here; staff do, so they can restore it
+    if task is None:
+        return _gone(request)
+    fn = ACTIONS.get(verb)
+    if fn is None:
+        raise Http404
+    try:
+        messages.success(request, fn(request, task))
+    except (svc.WorkError, storage.WorkFileError) as exc:
+        messages.error(request, str(exc))
+    return redirect(reverse('crm:studio_detail', args=[task.pk]) + '#timeline')
+
+
+# ---------------------------------------------------------------- files
+
+def _serve(request, version, key, *, download=False, cache=0, mime=None):
+    store = storage.get_storage()
+    name = version.original_name
+    mime = mime or (version.mime_type if key == version.storage_key else 'image/jpeg')
+    url = store.signed_url(key, filename=name, content_type=mime, download=download)
+    if url:
+        resp = redirect(url)
+    else:
+        if not store.exists(key):
+            return _gone(request, 'This file')
+        resp = FileResponse(store.open(key), content_type=mime, as_attachment=download, filename=name)
+    resp['Cache-Control'] = f'private, max-age={cache}' if cache else 'private, no-store'
+    return resp
+
+
+def _version(request, pk):
+    v = WorkVersion.objects.select_related('task', 'task__client').filter(pk=pk).first()
+    if v is None or not svc.version_visible_to(request.user, v):
+        return None
+    return v
+
+
+@staff_required
+@require_GET
+def file(request, pk):
+    permissions.require(request.user, MODULE, 'view', request)
+    v = _version(request, pk)
+    if v is None:
+        return _gone(request, 'This file')
+    download = request.GET.get('dl') == '1'
+    if download:
+        audit.log('work.downloaded', v.task, actor=request.user, changes={'version': v.number, 'kind': v.kind})
+        return _serve(request, v, v.storage_key, download=True)
+    if v.media in ('video', 'audio') and not storage.get_storage().signed_url(v.storage_key):     # no bucket: serve with Range so it plays and seeks
+        store = storage.get_storage()
+        if not store.exists(v.storage_key):
+            return _gone(request, 'This file')
+        return _ranged(request, store.read(v.storage_key), v.mime_type)
+    if v.preview_key:                 # a HEIC photo is shown as its JPEG copy; Download gives the untouched original
+        return _serve(request, v, v.preview_key, mime='image/jpeg')
+    return _serve(request, v, v.storage_key)
+
+
+@staff_required
+@require_GET
+def thumb(request, pk):
+    permissions.require(request.user, MODULE, 'view', request)
+    v = _version(request, pk)
+    if v is None or not v.is_image:
+        raise Http404
+    return _serve(request, v, v.thumb_key or v.storage_key, cache=300)
+
+
+# ---------------------------------------------------------------- the team's view
+
+@staff_required
+def team(request):
+    if not _can_see_team(request.user) or _is_client(request):
+        permissions.denied(request.user, MODULE, 'assign', request)
+    rows = svc.workload(request.user)
+    return render(request, 'crm/studio/team.html', {'rows': rows, 'counts': svc.counts_for(request.user)})
+
+
+# ---------------------------------------------------------------- client logins (on the client's page)
+
+@staff_required
+def client_logins(request, pk):
+    permissions.require(request.user, MODULE, 'configure', request)
+    client = get_scoped(request, Client, pk, 'clients', 'view')
+    ctx = {'client': client}
+    if request.method == 'POST':
+        verb = request.POST.get('do', '')
+        try:
+            if verb == 'create':
+                user, password = svc.create_client_login(client, request.user, username=request.POST.get('username', ''),
+                                                         full_name=request.POST.get('full_name', ''), email=request.POST.get('email', ''))
+                ctx['credentials'] = {'username': user.get_username(), 'password': password, 'name': svc.name_of(user)}
+            else:
+                access = get_object_or_404(ClientAccess, pk=request.POST.get('access') or 0, client=client)
+                if verb == 'reset':
+                    ctx['credentials'] = {'username': access.user.get_username(), 'password': svc.reset_client_password(access, request.user),
+                                          'name': svc.name_of(access.user)}
+                elif verb in ('stop', 'start'):
+                    svc.set_client_login_active(access, request.user, verb == 'start')
+                    messages.success(request, f'Login {"re-enabled" if verb == "start" else "stopped"}.')
+                else:
+                    raise Http404
+        except svc.WorkError as exc:
+            messages.error(request, str(exc))
+    ctx['accesses'] = list(ClientAccess.objects.filter(client=client).select_related('user').order_by('user__username'))
+    ctx['suggest'] = ''.join(ch for ch in client.display_name.lower() if ch.isalnum())[:18]
+    return render(request, 'crm/studio/client_logins.html', ctx)
+
+
+# ================================================================ Phase 2: raising a request, notes, the questions
+
+CATEGORY_HELP = {
+    'photo_edit': 'Retouch, cut out, colour-correct and clean up photos.',
+    'creative': 'Posters, social posts, banners, brochures, logos.',
+    'video': 'Reels, promotional videos, product and event videos.',
+    'advertisement': 'Paid ads on Facebook, Instagram, Google and more.',
+    'website': 'A new page, a change, a fix or fresh content for the website.',
+    'campaign': 'A planned push across several channels.',
+    'other': 'Anything else you need from the studio.',
+}
+
+
+@staff_required
+def new_request(request):
+    """Choose what kind of work. Each kind then asks only its own questions."""
+    permissions.require(request.user, MODULE, 'create', request)
+    wanted = request.GET.get('client', '')
+    cards = [{'key': k, 'label': label, 'help': CATEGORY_HELP.get(k, ''),
+              'url': (reverse('crm:studio_upload') if k == 'photo_edit' else reverse('crm:studio_new_form', args=[k])) + (f'?client={wanted}' if wanted.isdigit() else '')}
+             for k, label in CATEGORIES]
+    return render(request, 'crm/studio/new.html', {'cards': cards, 'is_client': _is_client(request)})
+
+
+def _form_values(request, category):
+    p = request.POST
+    answers = {}
+    for f in briefs.fields_for(category):
+        answers[f.key] = p.getlist(f'b_{f.key}') if f.kind == 'multichoice' else p.get(f'b_{f.key}', '')
+    return {
+        'title': p.get('title', ''), 'description': p.get('description', ''), 'platforms': p.getlist('platforms'), 'priority': p.get('priority', 'normal'),
+        'preferred_deadline': p.get('preferred_deadline', ''), 'links': p.get('links', ''), 'source': p.get('source', 'portal'),
+        'requested_by': p.get('requested_by', ''), 'coordinator_note': p.get('coordinator_note', ''), 'supervisor_note': p.get('supervisor_note', ''),
+        'client': p.get('client', ''), 'coordinator': p.get('coordinator', ''), 'answers': answers}
+
+
+def _coordinator_choices_for_form():
+    from django.contrib.auth import get_user_model
+    from crm.models import Role
+    codes = [r.code for r in Role.objects.all() if isinstance(r.grants, dict) and (r.grants.get('studio') or {}).get('approve')]
+    return (get_user_model().objects.filter(is_active=True).exclude(portal_access__isnull=False)
+            .filter(Q(is_superuser=True) | Q(crm_profile__roles__code__in=codes)).distinct().order_by('first_name', 'username'))
+
+
+@staff_required
+def new_request_form(request, category):
+    permissions.require(request.user, MODULE, 'create', request)
+    if category == 'photo_edit':
+        wanted = request.GET.get('client', '')
+        return redirect(reverse('crm:studio_upload') + (f'?client={wanted}' if wanted.isdigit() else ''))
+    labels = dict(CATEGORIES)
+    if category not in labels:
+        raise Http404
+    u = request.user
+    client_user = _is_client(request)
+    can_direct = not client_user and (permissions.is_super_admin(u) or permissions.has_perm(u, MODULE, 'override'))
+    clients = [] if client_user else list(_staff_pick_clients(u)[:500])
+    values = {'priority': 'normal', 'source': 'whatsapp' if not client_user else 'portal', 'answers': {}, 'platforms': [], 'client': request.GET.get('client', '')}
+    error, field_errors = '', {}
+    if request.method == 'POST':
+        values = _form_values(request, category)
+        try:
+            client = None
+            if not client_user:
+                client = next((c for c in clients if str(c.pk) == values['client']), None)
+                if client is None:
+                    raise svc.WorkError('Choose the client this request is for.')
+            voice = None
+            if request.FILES.get('voice'):
+                voice = storage.check_voice(request.FILES['voice'], request.POST.get('voice_seconds'))
+            coordinator = None
+            if can_direct and values['coordinator'].isdigit():
+                coordinator = _coordinator_choices_for_form().filter(pk=int(values['coordinator'])).first()
+            req = svc.create_requirement(
+                client=client, actor=u, category=category, title=values['title'], description=values['description'],
+                platforms=values['platforms'], preferred_deadline=_date(values['preferred_deadline']), priority=values['priority'],
+                links=[l for l in values['links'].splitlines()], brief=values['answers'], photos=request.FILES.getlist('reference_photos'), voice=voice,
+                source='portal' if client_user else values['source'], requested_by=values['requested_by'], coordinator=coordinator,
+                coordinator_note=values['coordinator_note'], supervisor_note=values['supervisor_note'] if can_direct else '')
+            task = req.tasks.get()
+            messages.success(request, f'Request {req.number} was sent.' if client_user else f'Request {req.number} was recorded for {req.client.display_name}.')
+            return redirect('crm:studio_detail', pk=task.pk)
+        except (svc.WorkError, storage.WorkFileError) as exc:
+            error = str(exc)
+            _, field_errors = briefs.validate(category, briefs.answers_from_dict(category, values['answers']))
+    from .brief_defaults import PLATFORMS
+    questions = list(briefs.fields_for(category))
+    for q in questions:
+        q.value = values['answers'].get(q.key, [] if q.kind == 'multichoice' else '')
+        q.error = field_errors.get(q.key, '')
+    return render(request, 'crm/studio/new_form.html', {
+        'category': category, 'category_label': labels[category], 'questions': questions, 'values': values, 'error': error,
+        'is_client': client_user, 'clients': clients, 'platforms': PLATFORMS, 'priorities': PRIORITIES, 'sources': SOURCES,
+        'can_direct': can_direct, 'coordinators': _coordinator_choices_for_form() if can_direct else [], 'today': india.today(),
+        'voice_max': storage.max_voice_seconds(), 'min_note': storage.MIN_NOTE, 'help': CATEGORY_HELP.get(category, '')})
+
+
+@staff_required
+@require_POST
+def note_post(request, pk):
+    task = _asset(request, pk)
+    if task is None:
+        return _gone(request)
+    replaces = WorkNote.objects.filter(pk=request.POST.get('replaces') or 0, task=task).first()
+    try:
+        svc.add_note(task, request.user, request.POST.get('kind', ''), request.POST.get('body', ''), share=bool(request.POST.get('share')), replaces=replaces)
+        messages.success(request, 'Note added.')
+    except svc.WorkError as exc:
+        messages.error(request, str(exc))
+    except PermissionDenied:
+        messages.error(request, 'You cannot write that kind of note on this task.')
+    return redirect(reverse('crm:studio_detail', args=[task.pk]) + '#notes')
+
+
+@staff_required
+@require_POST
+def note_ack(request, pk):
+    note = WorkNote.objects.select_related('task').filter(pk=pk).first()
+    task = _asset(request, note.task_id) if note else None
+    if note is None or task is None:
+        return _gone(request)
+    try:
+        svc.acknowledge(note, request.user, request.POST.get('response', ''))
+        messages.success(request, 'Thanks. They can see you have read it.')
+    except PermissionDenied:
+        messages.error(request, 'You are not on this task.')
+    return redirect(reverse('crm:studio_detail', args=[task.pk]) + '#notes')
+
+
+@staff_required
+def brief_settings(request):
+    """The questions each kind of request asks. An administrator rewords, adds, reorders and switches them off here."""
+    import re
+    permissions.require(request.user, MODULE, 'configure', request)
+    if _is_client(request):
+        raise PermissionDenied
+    category = request.GET.get('category') or request.POST.get('category') or 'creative'
+    if category not in dict(CATEGORIES):
+        category = 'creative'
+    if request.method == 'POST':
+        verb = request.POST.get('do', '')
+        key = (request.POST.get('key') or '').strip().lower()
+        try:
+            if verb == 'toggle':
+                f = get_object_or_404(BriefField, category=category, key=key)
+                f.is_active = not f.is_active
+                f.save(update_fields=['is_active'])
+                audit.log('work.brief_field', f, actor=request.user, changes={'active': f.is_active})
+                messages.success(request, f'"{f.label}" is now {"asked" if f.is_active else "switched off"}.')
+            elif verb == 'save':
+                label = (request.POST.get('label') or '').strip()
+                kind = request.POST.get('kind', 'text')
+                choices = '\n'.join(c.strip() for c in (request.POST.get('choices') or '').splitlines() if c.strip())
+                if not label:
+                    raise svc.WorkError('Write the question.')
+                if not re.fullmatch(r'[a-z][a-z0-9_]{1,39}', key):
+                    key = re.sub(r'[^a-z0-9]+', '_', label.lower()).strip('_')[:40] or 'question'
+                    if not key[0].isalpha():
+                        key = 'q_' + key
+                if kind not in dict(FIELD_KINDS):
+                    raise svc.WorkError('Choose what kind of answer this is.')
+                if kind in ('choice', 'multichoice') and not choices:
+                    raise svc.WorkError('Add the choices, one on each line.')
+                try:
+                    sort = int(request.POST.get('sort') or 0)
+                except ValueError:
+                    sort = 0
+                f, created = BriefField.objects.update_or_create(category=category, key=key, defaults={
+                    'label': label[:200], 'kind': kind, 'choices': choices, 'required': bool(request.POST.get('required')),
+                    'help_text': (request.POST.get('help_text') or '')[:300], 'sort': sort, 'is_active': True})
+                audit.log('work.brief_field', f, actor=request.user, changes={'created': created, 'label': label})
+                messages.success(request, 'Question saved.')
+            else:
+                raise Http404
+        except svc.WorkError as exc:
+            messages.error(request, str(exc))
+        return redirect(reverse('crm:studio_brief_settings') + f'?category={category}')
+    import json
+    fields = list(BriefField.objects.filter(category=category))
+    for f in fields:
+        f.json = json.dumps({'key': f.key, 'label': f.label, 'kind': f.kind, 'choices': f.choices, 'help_text': f.help_text, 'sort': f.sort, 'required': f.required})
+    return render(request, 'crm/studio/brief_settings.html', {
+        'category': category, 'categories': [(k, l) for k, l in CATEGORIES if k != 'photo_edit'], 'fields': fields,
+        'kinds': FIELD_KINDS, 'category_label': dict(CATEGORIES)[category]})
+
+
+# ---------------------------------------------------------------- big files, sent straight to the bucket
+
+@staff_required
+@require_POST
+def upload_begin(request, pk):
+    """Step one: may this person add this file, and is it acceptable? Answers with a one-time form to post it to the bucket, or says to
+    send it the usual way when there is no bucket."""
+    task = _asset(request, pk)
+    if task is None:
+        return JsonResponse({'error': 'This task is not available.'}, status=404)
+    try:
+        out = svc.begin_upload(task, request.user, name=request.POST.get('name', ''), size=request.POST.get('size', 0), kind=request.POST.get('kind', 'edit'))
+    except (svc.WorkError, storage.WorkFileError) as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
+    except PermissionDenied:
+        return JsonResponse({'error': 'You cannot add files to this task.'}, status=403)
+    return JsonResponse(out)
+
+
+@staff_required
+@require_POST
+def upload_finish(request, pk):
+    """Step two: the file is in the bucket. Check it, add it to the task."""
+    task = _asset(request, pk)
+    if task is None:
+        return JsonResponse({'error': 'This task is not available.'}, status=404)
+    try:
+        v = svc.finish_upload(task, request.user, request.POST.get('token', ''), note=request.POST.get('note', ''),
+                              send_for_review=bool(request.POST.get('send_for_review')))
+    except (svc.WorkError, storage.WorkFileError) as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
+    except PermissionDenied:
+        return JsonResponse({'error': 'You cannot add files to this task.'}, status=403)
+    messages.success(request, 'Uploaded and sent for review.' if request.POST.get('send_for_review') and v.kind == 'edit' else 'Uploaded.')
+    return JsonResponse({'ok': True, 'next': reverse('crm:studio_detail', args=[task.pk]) + '#timeline'})
+
+
+# ---------------------------------------------------------------- packages
+
+@staff_required
+def package_list(request):
+    """What each client's agreement covers: how many a month and how many revisions. Anyone who may configure the studio edits these;
+    coordinators and supervisors see how much of the month is used."""
+    from crm.models import Client
+    u = request.user
+    if _is_client(request):
+        raise PermissionDenied
+    can_edit = permissions.has_perm(u, MODULE, 'configure')
+    if not can_edit:
+        permissions.require(u, MODULE, 'approve', request)
+    if request.method == 'POST':
+        if not can_edit:
+            raise PermissionDenied
+        client = _staff_pick_clients(u).filter(pk=request.POST.get('client') or 0).first()
+        package = WorkPackage.objects.filter(pk=request.POST.get('package') or 0).first()
+        try:
+            if client is None:
+                raise svc.WorkError('Choose the client.')
+            if request.POST.get('do') == 'off' and package is not None:
+                packages.save_package(actor=u, client=package.client, category=package.category, title=package.title, monthly_quantity=package.monthly_quantity,
+                                      revisions_included=package.revisions_included, unlimited_revisions=package.revisions_included is None,
+                                      starts_on=package.starts_on, ends_on=package.ends_on, note=package.note, package=package, is_active=False, contract=package.contract)
+                messages.success(request, 'Package switched off. Work for this client is no longer checked against it.')
+            else:
+                packages.save_package(
+                    actor=u, client=client, category=request.POST.get('category', ''), title=request.POST.get('title', ''),
+                    monthly_quantity=request.POST.get('monthly_quantity') or 0, revisions_included=request.POST.get('revisions_included'),
+                    unlimited_revisions=bool(request.POST.get('unlimited_revisions')), starts_on=_date(request.POST.get('starts_on')),
+                    ends_on=_date(request.POST.get('ends_on')), note=request.POST.get('note', ''), package=package,
+                    contract=client.contracts.filter(status__in=('active', 'suspended')).order_by('-start_date', '-id').first() if request.POST.get('follow_contract') else None)
+                messages.success(request, 'Package saved.')
+        except svc.WorkError as exc:
+            messages.error(request, str(exc))
+        return redirect(reverse('crm:studio_packages') + (f'?client={client.pk}' if client else ''))
+    import json
+    qs = WorkPackage.objects.select_related('client', 'contract').filter(client__in=_staff_pick_clients(u))
+    only = request.GET.get('client')
+    if only and only.isdigit():
+        qs = qs.filter(client_id=int(only))
+    rows = []
+    for p in qs.order_by('-is_active', 'client__display_name', 'category')[:300]:
+        rows.append({'p': p, 'use': packages.usage(p) if p.is_active else None, 'category': p.get_category_display(),
+                     'json': json.dumps({'package': p.pk, 'client': p.client_id, 'category': p.category, 'title': p.title, 'monthly_quantity': p.monthly_quantity,
+                                         'revisions_included': 2 if p.revisions_included is None else p.revisions_included,
+                                         'unlimited_revisions': p.revisions_included is None, 'starts_on': p.starts_on.isoformat() if p.starts_on else '',
+                                         'ends_on': p.ends_on.isoformat() if p.ends_on else '', 'note': p.note, 'follow_contract': p.contract_id is not None})})
+    return render(request, 'crm/studio/packages.html', {
+        'rows': rows, 'clients': list(_staff_pick_clients(u)[:400]), 'categories': CATEGORIES, 'can_edit': can_edit, 'only': only or '',
+        'month': india.today()})
+
+
+@staff_required
+@require_GET
+def evidence_file(request, pk):
+    """The proof attached to a decision a team member recorded for the client. Team only; the client never gets this address."""
+    permissions.require(request.user, MODULE, 'view', request)
+    if _is_client(request):
+        raise Http404
+    ap = WorkApproval.objects.select_related('task').filter(pk=pk).first()
+    if ap is None or not ap.evidence_key or not svc.can_view(request.user, ap.task):
+        return _gone(request, 'This file')
+    store = storage.get_storage()
+    url = store.signed_url(ap.evidence_key, filename=ap.evidence_name, content_type=ap.evidence_mime, download=True)
+    if url:
+        return redirect(url)
+    if not store.exists(ap.evidence_key):
+        return _gone(request, 'This file')
+    return FileResponse(store.open(ap.evidence_key), content_type=ap.evidence_mime, as_attachment=True, filename=ap.evidence_name)
+
+
+@staff_required
+def qa_settings(request):
+    """The checks made before work goes to the client, for each kind of work. An administrator words, orders and switches them off here."""
+    permissions.require(request.user, MODULE, 'configure', request)
+    if _is_client(request):
+        raise PermissionDenied
+    category = request.GET.get('category') or request.POST.get('category') or 'creative'
+    if category not in dict(CATEGORIES) or category == 'photo_edit':
+        category = 'creative'
+    if request.method == 'POST':
+        try:
+            if request.POST.get('do') == 'toggle':
+                item = get_object_or_404(QaItem, pk=request.POST.get('item') or 0, category=category)
+                item.is_active = not item.is_active
+                item.save(update_fields=['is_active'])
+                audit.log('work.qa_item', item, actor=request.user, changes={'active': item.is_active})
+                messages.success(request, f'"{item.label}" is now {"checked" if item.is_active else "switched off"}.')
+            else:
+                label = (request.POST.get('label') or '').strip()
+                if not label:
+                    raise svc.WorkError('Write the check.')
+                try:
+                    sort = int(request.POST.get('sort') or 0)
+                except ValueError:
+                    sort = 0
+                item = QaItem.objects.filter(pk=request.POST.get('item') or 0, category=category).first()
+                if item is None:
+                    item = QaItem(category=category)
+                item.label, item.sort, item.is_active = label[:200], sort, True
+                item.save()
+                audit.log('work.qa_item', item, actor=request.user, changes={'label': label})
+                messages.success(request, 'Check saved.')
+        except svc.WorkError as exc:
+            messages.error(request, str(exc))
+        return redirect(reverse('crm:studio_qa_settings') + f'?category={category}')
+    import json
+    items = list(QaItem.objects.filter(category=category))
+    for i in items:
+        i.json = json.dumps({'item': i.pk, 'label': i.label, 'sort': i.sort})
+    return render(request, 'crm/studio/qa_settings.html', {
+        'category': category, 'categories': [(k, l) for k, l in CATEGORIES if k != 'photo_edit'], 'items': items, 'category_label': dict(CATEGORIES)[category]})
+
+
+@staff_required
+def escalation_list(request):
+    """What is stuck: late, unclaimed, unanswered or unchecked. Each stays here until the problem is gone."""
+    u = request.user
+    if _is_client(request):
+        raise PermissionDenied
+    permissions.require(u, MODULE, 'approve', request)
+    if request.method == 'POST':
+        exc = OperationalException.objects.filter(pk=request.POST.get('escalation') or 0, kind__in=WORK_EXCEPTIONS).first()
+        try:
+            if exc is None:
+                raise svc.WorkError('This is already closed.')
+            monthly.record_action(exc, u, request.POST.get('text', ''))
+            messages.success(request, 'Recorded on the task.')
+        except svc.WorkError as err:
+            messages.error(request, str(err))
+        return redirect('crm:studio_escalations')
+    rows = monthly.escalations_for(u)
+    return render(request, 'crm/studio/escalations.html', {'rows': rows, 'critical': sum(1 for r in rows if r['exc'].severity == 'critical')})
+
+
+AD_VIEWS = {'live': 'Live', 'check': 'Need a check-in', 'below': 'Below target'}
+
+
+@staff_required
+def ad_list(request):
+    """Live ads, the ones nobody has checked lately, and the ones doing worse than hoped."""
+    u = request.user
+    if _is_client(request):
+        raise PermissionDenied
+    permissions.require(u, MODULE, 'view', request)
+    show = request.GET.get('show') if request.GET.get('show') in AD_VIEWS else 'live'
+    if show == 'below':
+        chosen = ads.below_target(u)
+    else:
+        qs = ads.needing_check(u) if show == 'check' else ads.live_ads_for(u)
+        chosen = list(qs.select_related('task', 'task__client', 'task__assignee')[:300])
+    rows = [{'ad': a, 'latest': a.latest_checkin()} for a in chosen]
+    return render(request, 'crm/studio/ad_list.html', {'rows': rows, 'show': show, 'views': AD_VIEWS.items()})

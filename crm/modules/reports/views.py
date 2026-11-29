@@ -23,7 +23,7 @@ def _export_log(user, module, filters, columns, rows):
     audit.log('export.created', actor=user, object_type=module, object_id='', changes={'rows': rows, 'filters': filters})
 
 
-def _dashboard(request, key):
+def _dashboard(request, key, extra=None):
     title, func, (module, action) = dashboards.DASHBOARDS[key]
     permissions.require(request.user, module, action, request)
     if not dashboards.can_open(request.user, key):
@@ -50,19 +50,20 @@ def _dashboard(request, key):
     ctx = {**data, 'key': key, 'title': title, 'cards': shown, 'all_cards': all_cards, 'hidden': set(prefs.get('hidden', [])),
            'rng': rng, 'presets': dashboards.PRESETS, 'as_of': timezone.localtime(), 'others': others,
            'can_export': permissions.has_perm(request.user, 'reports', 'export')}
-    return render(request, f'crm/reports/dashboard_{key}.html', ctx)
+    return render(request, f'crm/reports/dashboard_{key}.html', {**ctx, **(extra or {})})
 
 
 _URL = {'owner': 'crm:dashboard_owner', 'sales': 'crm:dashboard_sales', 'finance': 'crm:dashboard_finance',
-        'delivery': 'crm:dashboard_delivery', 'hr': 'crm:hr_dashboard'}
+        'delivery': 'crm:dashboard_delivery', 'studio': 'crm:dashboard_studio', 'hr': 'crm:hr_dashboard'}
 
 
 @staff_required
 def dashboard_owner(request):
+    from crm.modules.desk import views as desk_views
     if request.GET.get('tab') == 'ai':
-        from crm.modules.desk import views as desk_views
         return desk_views.render_home(request)
-    return _dashboard(request, 'owner')
+    extra = desk_views.overview_context(request.user) if request.GET.get('export') != 'csv' else None
+    return _dashboard(request, 'owner', extra=extra)
 
 
 @staff_required
@@ -78,6 +79,11 @@ def dashboard_finance(request):
 @staff_required
 def dashboard_delivery(request):
     return _dashboard(request, 'delivery')
+
+
+@staff_required
+def dashboard_studio(request):
+    return _dashboard(request, 'studio')
 
 
 @staff_required

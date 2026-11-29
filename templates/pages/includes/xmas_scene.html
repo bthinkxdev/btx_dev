@@ -1,0 +1,69 @@
+{% load static %}{% comment %}The Christmas tree and mini Santa standing in the bottom-left corner while the visitor has Christmas mode on. Styles and motion: bthinkx.css.{% endcomment %}
+<div class="xmas-scene" aria-hidden="true">
+<svg viewBox="0 0 220 180" xmlns="http://www.w3.org/2000/svg" focusable="false">
+  <!-- snow on the ground -->
+  <path d="M4 180C8 166 30 161 58 164C84 157 120 160 138 166C166 159 208 164 216 180Z" fill="#eef6ff"/>
+
+  <!-- tree -->
+  <rect x="62" y="142" width="16" height="24" rx="2" fill="#7a4a25"/>
+  <path d="M70 78L126 146Q112 142 104 150Q92 142 84 151Q76 143 70 151Q62 143 54 151Q46 142 36 150Q28 142 14 146Z" fill="#146c3c"/>
+  <path d="M70 50L114 112Q102 108 95 116Q85 108 77 117Q70 109 63 117Q55 108 45 116Q38 108 26 112Z" fill="#188048"/>
+  <path d="M70 22L102 76Q92 72 86 80Q78 73 70 81Q62 73 54 80Q48 72 38 76Z" fill="#1f9d58"/>
+  <!-- snow resting on the branches -->
+  <g fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".85">
+    <path d="M48 68Q55 70 59 65"/><path d="M81 65Q86 70 93 68"/><path d="M38 105Q46 108 52 102"/><path d="M89 102Q95 108 102 105"/>
+    <path d="M27 139Q36 142 43 136"/><path d="M98 136Q104 142 113 139"/>
+  </g>
+  <!-- garland -->
+  <g fill="none" stroke="#ffd166" stroke-width="2" stroke-linecap="round" opacity=".9">
+    <path d="M52 66Q70 76 86 60"/><path d="M42 102Q70 116 96 92"/><path d="M30 136Q70 150 108 126"/>
+  </g>
+  <!-- ornaments -->
+  <g class="xmas-orn"><circle cx="62" cy="58" r="4.5" fill="#e5323f"/><circle cx="83" cy="97" r="5" fill="#ffd166"/><circle cx="45" cy="130" r="5" fill="#4cb8ff"/><circle cx="98" cy="137" r="4.5" fill="#e5323f"/></g>
+  <g class="xmas-orn xmas-orn--b"><circle cx="79" cy="47" r="4" fill="#4cb8ff"/><circle cx="55" cy="93" r="5" fill="#e5323f"/><circle cx="72" cy="128" r="5.5" fill="#ffd166"/></g>
+  <!-- star -->
+  <g transform="translate(70 19)"><g class="xmas-topstar">
+    <circle r="17" fill="#ffd84a" opacity=".2"/>
+    <path d="M0 -13L3.4 -4.6L12.4 -4L5.5 1.8L7.6 10.5L0 5.8L-7.6 10.5L-5.5 1.8L-12.4 -4L-3.4 -4.6Z" fill="#ffd84a" stroke="#e09b00" stroke-width="1.2" stroke-linejoin="round"/>
+  </g></g>
+  <!-- gifts -->
+  <g>
+    <rect x="22" y="152" width="24" height="18" rx="2" fill="#d92632"/><path d="M34 152V170M22 159H46" stroke="#ffd166" stroke-width="3"/>
+    <path d="M34 152C28 142 22 150 34 152C46 150 40 142 34 152Z" fill="#ffd166"/>
+    <rect x="92" y="156" width="20" height="15" rx="2" fill="#2f7fd0"/><path d="M102 156V171" stroke="#fff" stroke-width="2.6"/>
+    <path d="M102 156C97 149 93 155 102 156C111 155 107 149 102 156Z" fill="#fff"/>
+  </g>
+
+  <!-- mini Santa -->
+  <g class="xmas-santa">
+    <!-- boots and legs -->
+    <path d="M152 156V167M172 156V167" stroke="#a91724" stroke-width="11" stroke-linecap="round"/>
+    <path d="M141 171Q141 163 150 164L158 166V172H141ZM183 171Q183 163 174 164L166 166V172H183Z" fill="#1d1d24"/>
+    <!-- resting arm -->
+    <path d="M146 121Q132 130 134 143" fill="none" stroke="#c8202f" stroke-width="11" stroke-linecap="round"/>
+    <circle cx="134.5" cy="147" r="6" fill="#146c3c"/>
+    <!-- body -->
+    <path d="M143 120Q162 108 181 120Q191 142 182 159Q162 166 142 159Q133 142 143 120Z" fill="#d92632"/>
+    <rect x="158.5" y="118" width="7" height="43" fill="#fff"/>
+    <path d="M139 147Q162 154 185 147V155Q162 162 139 155Z" fill="#1d1d24"/>
+    <rect x="156" y="148.5" width="12" height="10" rx="2" fill="#ffd166"/><rect x="159.5" y="151.5" width="5" height="4" rx="1" fill="#1d1d24"/>
+    <path d="M142 159Q162 167 182 159" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/>
+    <!-- waving arm -->
+    <g class="xmas-wave">
+      <path d="M178 121Q193 117 196 101" fill="none" stroke="#c8202f" stroke-width="11" stroke-linecap="round"/>
+      <path d="M192 103L201 105" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="197.5" cy="96" r="6.5" fill="#146c3c"/>
+    </g>
+    <!-- head -->
+    <circle cx="162" cy="100" r="17" fill="#f6c7a5"/>
+    <path d="M145 103Q144 122 154 126Q158 134 162 130Q166 134 170 126Q180 122 179 103Q172 112 162 108Q152 112 145 103Z" fill="#fff"/>
+    <circle cx="155.5" cy="98" r="2.2" fill="#1d1d24"/><circle cx="168.5" cy="98" r="2.2" fill="#1d1d24"/>
+    <circle cx="151" cy="104" r="3" fill="#ee8f8f" opacity=".6"/><circle cx="173" cy="104" r="3" fill="#ee8f8f" opacity=".6"/>
+    <path d="M162 107Q155 103 152 109Q158 113 162 110Q166 113 172 109Q169 103 162 107Z" fill="#fff" stroke="#d6dee8" stroke-width=".8"/>
+    <circle cx="162" cy="104" r="3.6" fill="#e9a183"/>
+    <path d="M158 115Q162 119 166 115Z" fill="#a8323c"/>
+    <!-- cap -->
+    <image href="{% static 'assets/images/santa-cap.png' %}" x="138.4" y="51.8" width="55" height="43.4" transform="rotate(4 162 86)"/>
+  </g>
+</svg>
+</div>
