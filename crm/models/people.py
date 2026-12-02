@@ -65,6 +65,10 @@ class Employee(TimeStamped, Versioned):
     status = models.CharField(max_length=12, choices=EMPLOYEE_STATUSES, default='onboarding', db_index=True)
     location = models.CharField(max_length=80, blank=True)
     shift = models.ForeignKey(Shift, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    login_time = models.TimeField('Must log in by', null=True, blank=True,
+                                  help_text='Their own start time. Leave empty to use the shift, or to switch the late-login and hours rules off.')
+    logout_time = models.TimeField('Day ends at', null=True, blank=True, help_text='Their own end time. With the start time it sets the hours they must work.')
+    fine_amount = MoneyField('Fine per incident', help_text='Taken from salary for each late login, short day or day not logged in without a leave. 0 means no fine.')
     # Sensitive (field groups: tax_ids, bank_details, salary)
     pan = models.CharField('PAN', max_length=10, blank=True)
     uan = models.CharField('UAN', max_length=12, blank=True)
@@ -347,3 +351,43 @@ class CommissionEntry(TimeStamped):
     class Meta:
         ordering = ['-id']
         verbose_name_plural = 'commission entries'
+
+
+class AttendanceNotice(models.Model):
+    """A person telling the company in advance that they will be late or work fewer hours on a day."""
+    KINDS = [('late', 'Late login'), ('short', 'Fewer hours')]
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name='attendance_notices')
+    day = models.DateField(db_index=True)
+    kind = models.CharField(max_length=6, choices=KINDS)
+    note = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['-day']
+        constraints = [models.UniqueConstraint(fields=['employee', 'day', 'kind'], name='crm_attnotice_unique')]
+
+
+class DayFine(models.Model):
+    """One broken attendance rule on one day. Excused rows are kept so HR can see who was late with a notice. Fines are taken
+    from the salary of the month by the payroll run that picks them up (applied_run)."""
+    KINDS = [('late', 'Late login'), ('short', 'Worked fewer hours'), ('absent', 'Not logged in')]
+    employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name='day_fines')
+    day = models.DateField(db_index=True)
+    kind = models.CharField(max_length=6, choices=KINDS)
+    minutes = models.PositiveIntegerField(default=0, help_text='Minutes late, or minutes short of the required hours.')
+    amount = MoneyField(help_text='0 when excused.')
+    excused = models.BooleanField(default=False)
+    reason = models.CharField(max_length=200, blank=True)
+    waived_by = models.ForeignKey(USER, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    waived_at = models.DateTimeField(null=True, blank=True)
+    waived_reason = models.CharField(max_length=300, blank=True)
+    applied_run = models.ForeignKey(PayrollRun, null=True, blank=True, on_delete=models.PROTECT, related_name='applied_fines')
+    notified = models.BooleanField(default=False, editable=False)
+
+    class Meta:
+        ordering = ['-day', 'kind']
+        constraints = [models.UniqueConstraint(fields=['employee', 'day', 'kind'], name='crm_dayfine_unique')]
+
+    @property
+    def charged(self) -> bool:
+        return not self.excused and not self.waived_at and self.amount > 0

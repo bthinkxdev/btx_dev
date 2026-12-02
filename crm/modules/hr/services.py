@@ -457,9 +457,14 @@ def adjust_balance(b: LeaveBalance, actor, *, days: Decimal, reason: str):
 
 
 def lop_days(e: Employee, start: date, end: date) -> Decimal:
-    """Loss-of-pay days in a period: approved unpaid leave plus unexcused absences."""
+    """Days of pay not given in a period: approved unpaid leave, half days and absences HR marked. When the company setting
+    'approved leave cuts a day's pay' is on (the default), approved paid leave takes a day's pay too: monthly salary / working days."""
+    from crm.models import CompanySettings
     lop = Decimal('0')
-    for r in LeaveRequest.objects.filter(employee=e, status='approved', leave_type__is_paid=False, start_date__lte=end, end_date__gte=start):
+    leaves = LeaveRequest.objects.filter(employee=e, status='approved', start_date__lte=end, end_date__gte=start)
+    if not CompanySettings.get().leave_cuts_pay:
+        leaves = leaves.filter(leave_type__is_paid=False)
+    for r in leaves:
         lop += leave_days(max(r.start_date, start), min(r.end_date, end), r.half_day_start and r.start_date >= start,
                           r.half_day_end and r.end_date <= end)
     absent = Attendance.objects.filter(employee=e, att_date__range=(start, end), status='absent').count()

@@ -138,6 +138,11 @@ def logout_view(request):
     from crm.models import UserSession
     report = None
     if request.user.is_authenticated:
+        from crm.modules.closeday import services as closeday
+        allowed, why = closeday.logout_allowed(request.user)
+        if not allowed:
+            messages.error(request, why)
+            return redirect('crm:close_day')
         audit.security_event('logout', user=request.user, request=request)
         from crm.modules.worktime import services as worktime
         worktime.on_logout(request.user, request.session.session_key or '')

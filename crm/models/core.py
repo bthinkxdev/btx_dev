@@ -90,7 +90,35 @@ class CompanySettings(Versioned):
     postpone_review_count = models.PositiveIntegerField(default=3)
     work_start_hour = models.PositiveSmallIntegerField(default=9)
     work_end_hour = models.PositiveSmallIntegerField(default=19)
-    default_open_lead_cap = models.PositiveIntegerField(default=200)
+    default_open_lead_cap = models.PositiveIntegerField(
+        default=200, help_text='Counts leads in the active pool only. When everyone is at the limit new leads still go to the '
+                               'least loaded person (and the managers are told) instead of waiting unassigned.')
+    legacy_daily_quota = models.PositiveIntegerField(
+        'Legacy leads released per person per working day', default=10,
+        help_text='The old backlog is moved into a separate pool and released to its owner in small daily batches.')
+
+    # Attendance rules (late login, hours, leave). Nothing is judged before the start date.
+    attendance_rules_from = models.DateField('Attendance rules start on', null=True, blank=True,
+                                             help_text='Empty means the rules are off. Days before this date are never judged.')
+    late_grace_minutes = models.PositiveSmallIntegerField('On time up to (minutes after the start)', default=15)
+    late_notice_minutes = models.PositiveSmallIntegerField('Extra minutes allowed with a notice', default=15,
+                                                           help_text='After the on-time window, this much more is excused if the person told us in advance.')
+    late_notices_per_month = models.PositiveSmallIntegerField('Excused late days a month', default=2)
+    break_allowed_minutes = models.PositiveSmallIntegerField('Break allowed a day (minutes)', default=60,
+                                                             help_text='Hours to work = day length minus this break. 9 hours with a 60 minute break is 8 hours.')
+    leave_cuts_pay = models.BooleanField('An approved leave day cuts one day of pay', default=True,
+                                         help_text='One day of pay is the monthly salary divided by the working days (Monday to Friday, less holidays) of that month.')
+
+    # Close Day: the end-of-day gate for sales people (soft for the first week, then hard).
+    closeday_mode = models.CharField('Close Day', max_length=6, default='off', choices=[
+        ('off', 'Off'), ('soft', 'Soft launch (warn, never block)'), ('hard', 'On (must close the day to sign out)')])
+    closeday_soft_started_on = models.DateField(null=True, blank=True, editable=False)
+    closeday_soft_days = models.PositiveSmallIntegerField('Soft launch length (days)', default=7)
+    closeday_evidence_min = models.PositiveSmallIntegerField(
+        'Screenshots needed when every follow-up was moved', default=2,
+        help_text='If someone moved all the follow-ups due today to other days, they must upload this many call or chat screenshots.')
+    closeday_new_lead_days = models.PositiveSmallIntegerField(
+        'Untouched new leads that block closing (assigned in the last N days)', default=2)
     lost_approval_threshold = MoneyField(default=Decimal('100000.00'))
     win_back_days = models.PositiveIntegerField(default=90)
 

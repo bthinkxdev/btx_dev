@@ -72,6 +72,10 @@ def settings_company(request):
 POLICY_GROUPS = [
     ('Lead response and SLA (Part 4.9)', ['first_response_minutes', 'unassigned_manager_alert_minutes', 'unassigned_owner_alert_minutes',
                                           'overdue_manager_hours', 'overdue_owner_hours', 'work_start_hour', 'work_end_hour', 'default_open_lead_cap']),
+    ('Close Day and the legacy backlog', ['closeday_mode', 'closeday_soft_days', 'closeday_evidence_min', 'closeday_new_lead_days',
+                                          'legacy_daily_quota']),
+    ('Attendance, fines and leave pay', ['attendance_rules_from', 'late_grace_minutes', 'late_notice_minutes', 'late_notices_per_month',
+                                         'break_allowed_minutes', 'leave_cuts_pay']),
     ('Stale and ageing leads', ['stale_days', 'stale_escalate_days', 'aging_qualified_days', 'aging_quotation_sent_days',
                                 'aging_negotiation_days', 'postpone_review_count', 'lost_approval_threshold', 'win_back_days']),
     ('Approval limits (Part 3.4)', ['exec_discount_limit', 'manager_discount_limit', 'margin_floor_percent', 'special_terms_days',

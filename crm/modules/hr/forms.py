@@ -18,8 +18,20 @@ class EmployeeForm(VersionedModelFormMixin, CrmModelForm):
     class Meta:
         model = Employee
         fields = ['code', 'name', 'work_email', 'phone', 'department', 'designation', 'manager', 'employment_type', 'joining_date',
-                  'location', 'shift', 'pan', 'uan', 'bank_account_number', 'bank_ifsc', 'date_of_birth', 'address', 'emergency_contact']
-        widgets = {'joining_date': DateInput, 'date_of_birth': DateInput, 'address': forms.Textarea(attrs={'rows': 2})}
+                  'location', 'shift', 'login_time', 'logout_time', 'fine_amount', 'pan', 'uan', 'bank_account_number', 'bank_ifsc',
+                  'date_of_birth', 'address', 'emergency_contact']
+        widgets = {'joining_date': DateInput, 'date_of_birth': DateInput, 'address': forms.Textarea(attrs={'rows': 2}),
+                   'login_time': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M'),
+                   'logout_time': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M')}
+
+    def clean(self):
+        data = super().clean()
+        a, b = data.get('login_time'), data.get('logout_time')
+        if bool(a) != bool(b):
+            raise forms.ValidationError('Set both the login time and the logout time, or neither.')
+        if a and b and b <= a:
+            self.add_error('logout_time', 'The day must end after it starts.')
+        return data
 
     SENSITIVE = {'tax_ids': ('pan', 'uan'), 'bank_details': ('bank_account_number', 'bank_ifsc'),
                  'salary': ('date_of_birth', 'address', 'emergency_contact')}

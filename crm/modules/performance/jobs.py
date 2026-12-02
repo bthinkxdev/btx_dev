@@ -37,11 +37,12 @@ def snapshot(day=None, now=None) -> int:
     n = 0
     for u in sales_staff():
         openq = Lead.objects.filter(owner=u, stage__in=OPEN_STAGES, archived_at__isnull=True)
-        stale = openq.filter(Q(last_activity_at__lt=now - timedelta(days=STALE_DAYS)) |
+        stale = openq.filter(work_pool='active').filter(Q(last_activity_at__lt=now - timedelta(days=STALE_DAYS)) |
                              Q(last_activity_at__isnull=True, created_at__lt=now - timedelta(days=STALE_DAYS))).count()
         StaffDayStat.objects.update_or_create(user=u, day=day, defaults={
             'open_leads': openq.count(), 'open_pipeline': openq.aggregate(s=Sum('value'))['s'] or 0, 'stale_leads': stale,
-            'overdue_followups': FollowUp.objects.filter(assignee=u, status='pending', due_at__lt=now).count()})
+            'overdue_followups': FollowUp.objects.filter(assignee=u, status='pending', due_at__lt=now,
+                                                            lead__work_pool='active').count()})
         n += 1
     return n
 

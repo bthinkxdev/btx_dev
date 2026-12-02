@@ -72,7 +72,10 @@ POLICY_FIELDS = ['first_response_minutes', 'unassigned_manager_alert_minutes', '
                  'exec_payment_link_limit', 'payment_link_default_expiry_days', 'payment_link_max_expiry_days', 'min_partial_payment',
                  'lead_export_approval_rows', 'manual_payment_proof_above', 'expense_proof_above', 'expense_manager_limit',
                  'credit_note_approval_above', 'journal_approval_above', 'margin_floor_percent', 'idle_timeout_minutes',
-                 'retainer_warn_after_days', 'retainer_hold_after_days', 'retainer_hold_mode', 'retainer_hold_notice_days']
+                 'retainer_warn_after_days', 'retainer_hold_after_days', 'retainer_hold_mode', 'retainer_hold_notice_days',
+                 'legacy_daily_quota', 'closeday_mode', 'closeday_soft_days', 'closeday_evidence_min', 'closeday_new_lead_days',
+                 'attendance_rules_from', 'late_grace_minutes', 'late_notice_minutes', 'late_notices_per_month', 'break_allowed_minutes',
+                 'leave_cuts_pay']
 
 
 class PolicyForm(VersionedModelFormMixin, CrmModelForm):
@@ -95,6 +98,10 @@ class PolicyForm(VersionedModelFormMixin, CrmModelForm):
         if d.get('payment_link_default_expiry_days') and d.get('payment_link_max_expiry_days') \
                 and d['payment_link_default_expiry_days'] > d['payment_link_max_expiry_days']:
             self.add_error('payment_link_default_expiry_days', 'The default expiry cannot exceed the maximum.')
+        if d.get('late_grace_minutes') is not None and d['late_grace_minutes'] + (d.get('late_notice_minutes') or 0) > 120:
+            self.add_error('late_notice_minutes', 'On time plus the extra time cannot be more than 2 hours.')
+        if d.get('break_allowed_minutes') is not None and d['break_allowed_minutes'] > 240:
+            self.add_error('break_allowed_minutes', 'A break of more than 4 hours is not a break.')
         if d.get('idle_timeout_minutes') is not None and not 60 <= d['idle_timeout_minutes'] <= 1440:
             self.add_error('idle_timeout_minutes', 'Use 60 to 1440 minutes (1 to 24 hours). 720 is 12 hours.')
         warn, hold, notice = d.get('retainer_warn_after_days'), d.get('retainer_hold_after_days'), d.get('retainer_hold_notice_days')

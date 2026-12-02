@@ -35,7 +35,7 @@ def my_day(request):
     end_today = timezone.make_aware(datetime.combine(today, time.max))
     ctx = {'now': now, 'today': today}
     if permissions.has_perm(u, 'leads', 'view'):
-        fus = FollowUp.objects.filter(assignee=u, status='pending', lead__archived_at__isnull=True) \
+        fus = FollowUp.objects.filter(assignee=u, status='pending', lead__archived_at__isnull=True, lead__work_pool='active') \
             .select_related('lead', 'lead__owner').order_by('due_at')
         ctx['overdue'] = list(fus.filter(due_at__lt=now)[:50])
         ctx['today_list'] = list(fus.filter(due_at__gte=now, due_at__lte=end_today)[:50])
@@ -44,8 +44,13 @@ def my_day(request):
         for l in ctx['waiting']:
             due = svc.sla_due(l.assigned_at or l.created_at)
             l.sla_seconds = int((due - now).total_seconds())
+        ctx['legacy_waiting'] = Lead.objects.filter(owner=u, work_pool='legacy', stage__in=OPEN_STAGES, archived_at__isnull=True).count()
         ctx['postpone_form'] = PostponeForm(prefix='postpone')
         ctx['complete_form'] = CompleteFollowUpForm(prefix='complete')
+    from crm.modules.closeday import services as closeday
+    if closeday.applies_to(u) and closeday.mode() != 'off':
+        ctx['closeday'] = closeday.gate(u)
+        ctx['closeday_mode'] = closeday.mode()
     if permissions.has_perm(u, 'quotations', 'view'):
         ctx['quotes_to_chase'] = list(Quotation.objects.filter(owner=u, status__in=['sent', 'viewed'])
                                       .select_related('client', 'lead').order_by('valid_until')[:20])

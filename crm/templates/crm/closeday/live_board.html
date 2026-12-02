@@ -1,0 +1,30 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}Live board{% endblock %}
+{% block page_header %}
+<div class="mb-5 flex flex-wrap items-start justify-between gap-3">
+  <div>
+    <h1 class="page-title">Live board</h1>
+    <p class="muted mt-1">Who is working, who is on a break, and who is on track to close the day. Updates by itself every 30 seconds. Close Day is <strong>{{ mode }}</strong>.</p>
+  </div>
+  <a class="btn btn-secondary btn-sm" href="{% url 'crm:team_time' %}">{% icon 'clock' 16 %} Team time</a>
+</div>
+{% endblock %}
+{% block content %}
+<div id="live-board" aria-live="polite">{% include "crm/closeday/_board_rows.html" %}</div>
+<script>
+(function () {
+  var box = document.getElementById('live-board'), busy = false;
+  function refresh() {
+    if (busy || document.hidden) return;
+    busy = true;
+    fetch('{% url "crm:live_board" %}?partial=1', { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+      .then(function (r) { return r.ok ? r.text() : null; })
+      .then(function (html) { if (html) box.innerHTML = html; })
+      .catch(function () {})
+      .then(function () { busy = false; });
+  }
+  setInterval(refresh, 30000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
+})();
+</script>
+{% endblock %}

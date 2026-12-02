@@ -59,7 +59,7 @@
               </div>
               <div class="mt-3 flex items-center justify-between gap-2">
                 <div class="flex gap-1">
-                  {% if l.phone %}<a href="tel:{{ l.phone }}" class="btn-icon-sm" aria-label="Call">{% icon 'phone' 16 %}</a>{% endif %}
+                  {% if l.phone %}<a href="tel:{{ l.phone }}" data-contact="call" data-lead="{{ l.pk }}" data-page="pipeline" class="btn-icon-sm" aria-label="Call">{% icon 'phone' 16 %}</a>{% endif %}
                   <a href="{% url 'crm:lead_detail' l.pk %}?modal=log_call" class="btn-icon-sm" aria-label="Log activity">{% icon 'note' 16 %}</a>
                   {% if can_quote and l.is_open %}<a href="{% url 'crm:quotation_create' %}?lead={{ l.pk }}" class="btn-icon-sm" aria-label="Create quotation">{% icon 'document' 16 %}</a>{% endif %}
                 </div>

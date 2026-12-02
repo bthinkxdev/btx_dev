@@ -71,7 +71,7 @@ def follow_up_reminders_and_escalation() -> int:
     # Reminders 30 and 5 minutes before the due time, to the assignee and their manager. The dedupe key
     # carries the due time, so a postponed follow-up is reminded again for its new time.
     upcoming = FollowUp.objects.filter(status='pending', due_at__gt=now, due_at__lte=now + timedelta(minutes=REMINDER_STAGES[0]),
-                                       lead__archived_at__isnull=True).select_related('lead', 'assignee')
+                                       lead__archived_at__isnull=True, lead__work_pool='active').select_related('lead', 'assignee')
     for fu in upcoming:
         left = (fu.due_at - now).total_seconds() / 60
         for stage in REMINDER_STAGES:
@@ -93,7 +93,7 @@ def follow_up_reminders_and_escalation() -> int:
         FollowUp.objects.filter(pk=fu.pk, reminded_at__isnull=True).update(reminded_at=now)
     # Overdue: owner at due time, manager at +4h, company owner at +24h.
     for fu in FollowUp.objects.filter(status='pending', due_at__lte=now, lead__archived_at__isnull=True,
-                                      escalation_level__lt=3).select_related('lead', 'assignee'):
+                                      lead__work_pool='active', escalation_level__lt=3).select_related('lead', 'assignee'):
         late = now - fu.due_at
         level = fu.escalation_level
         if level < 1:
@@ -122,7 +122,7 @@ def stale_and_aging() -> int:
     c = CompanySettings.get()
     now = timezone.now()
     n = 0
-    open_leads = Lead.objects.filter(stage__in=OPEN_STAGES, archived_at__isnull=True, owner__isnull=False).select_related('owner')
+    open_leads = Lead.objects.filter(stage__in=OPEN_STAGES, archived_at__isnull=True, owner__isnull=False, work_pool='active').select_related('owner')
     for lead in open_leads.filter(Q(last_activity_at__lt=now - timedelta(days=c.stale_days)) | Q(last_activity_at__isnull=True)):
         idle = (now - (lead.last_activity_at or lead.created_at)).days
         if lead.stale_alert_level < 1:
@@ -146,6 +146,15 @@ def stale_and_aging() -> int:
             Lead.objects.filter(pk=lead.pk).update(aging_alerted_stage=stage)
             n += 1
     return n
+
+
+def legacy_release() -> int:
+    """Each working morning, release a small batch of the old backlog to each owner."""
+    from . import pool
+    from crm.core import india
+    if not india.is_working_day(india.today()):
+        return 0
+    return sum(pool.release_all().values())
 
 
 def win_back() -> int:

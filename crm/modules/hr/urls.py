@@ -11,6 +11,7 @@ urlpatterns = [
     path('hr/employees/<int:pk>/edit/', views.employee_form, name='employee_edit'),
     path('hr/employees/<int:pk>/do/<slug:action>/', views.employee_action, name='employee_action'),
     path('hr/attendance/', views.attendance, name='attendance'),
+    path('hr/fines/', views.fines, name='fines'),
     path('hr/leave/', views.leave_list, name='leave_list'),
     path('hr/approvals/', views.hr_approvals, name='hr_approvals'),
     path('hr/holidays/', views.holiday_list, name='holiday_list'),

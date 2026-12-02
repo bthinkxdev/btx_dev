@@ -1,0 +1,30 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}Attendance fines{% endblock %}
+{% block page_header %}
+<div class="mb-6 flex flex-wrap items-start justify-between gap-3">
+  <div><h1 class="page-title">Attendance fines</h1>
+    <p class="muted mt-1">Late logins, short days and days not logged in without leave. Each fine is taken from the next payroll run. Waive one here, with a reason, before that run is approved.</p></div>
+  <div class="flex items-center gap-2"><a class="btn btn-secondary btn-sm" href="?month={{ prev|date:'Y-m' }}">←</a><span class="text-sm font-medium">{{ month|date:"F Y" }}</span>{% if next %}<a class="btn btn-secondary btn-sm" href="?month={{ next|date:'Y-m' }}">→</a>{% endif %}</div>
+</div>
+{% endblock %}
+{% block content %}
+{% if not started %}<div class="mb-4 rounded-xl bg-warning-50 px-4 py-3 text-sm text-warning-700">The rules are not switched on yet. Set the start date in Administration, Policy, “Attendance, fines and leave pay”.</div>{% endif %}
+<div class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-3">
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Fines this month</p><p class="text-title-sm mt-1 font-bold">{{ total|inr0 }}</p></div>
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">People checked</p><p class="text-title-sm mt-1 font-bold">{{ covered }}</p></div>
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">No login and logout time set</p><p class="text-title-sm mt-1 font-bold">{{ unset|length }}</p></div>
+</div>
+{% if unset %}<p class="mb-4 text-sm text-gray-600 dark:text-gray-400">Not checked, because no times are set: {% for e in unset %}<a class="link" href="{% url 'crm:employee_edit' e.pk %}">{{ e.name }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+<div class="card"><div class="table-wrap"><table class="data-table responsive-cards">
+  <thead><tr><th class="th">Employee</th><th class="th">Day</th><th class="th">What happened</th><th class="th text-right">Fine</th><th class="th">Status</th><th class="th"></th></tr></thead>
+  <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+  {% for f in rows %}<tr>
+    <td class="td" data-label="Employee"><a class="link" href="{% url 'crm:employee_detail' f.employee_id %}">{{ f.employee.name }}</a></td>
+    <td class="td" data-label="Day">{{ f.day|date:"D j M" }}</td>
+    <td class="td" data-label="What happened">{{ f.reason }}</td>
+    <td class="td text-right" data-label="Fine">{{ f.amount|inr0 }}</td>
+    <td class="td" data-label="Status">{% if f.waived_at %}<span class="badge badge-grey" title="{{ f.waived_reason }}">Waived by {{ f.waived_by|uname }}</span>{% elif f.excused %}<span class="badge badge-green">Excused</span>{% elif f.applied_run_id %}<span class="badge badge-grey">In payroll</span>{% elif f.amount %}<span class="badge badge-red">Due</span>{% else %}<span class="badge badge-grey">No fine set</span>{% endif %}</td>
+    <td class="td">{% if f.charged and not f.applied_run_id %}<form method="post" class="flex gap-2">{% csrf_token %}<input type="hidden" name="fine" value="{{ f.pk }}"><input type="text" name="reason" required minlength="5" maxlength="300" class="input input-sm" placeholder="Reason to waive"><button class="btn btn-secondary btn-sm" data-loading-text="Saving…">Waive</button></form>{% endif %}</td>
+  </tr>{% empty %}<tr><td class="td muted" colspan="6">Nothing to show for this month.</td></tr>{% endfor %}
+  </tbody></table></div></div>
+{% endblock %}

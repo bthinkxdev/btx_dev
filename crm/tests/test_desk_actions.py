@@ -446,6 +446,10 @@ class CoverageTests(BeeTestCase):
         'gateway_webhook': 'public', 'inbound_lead': 'public', 'meta_webhook': 'public', 'telephony_event': 'public',
         'ai_analyst_ask': 'BEE answers these herself',
         'bee_send': 'this chat', 'bee_step': 'this chat', 'bee_stop': 'this chat', 'bee_retry': 'this chat',
+        'close_day_submit': "the person's end of day", 'closeday_evidence_upload': "screenshots from the person's phone",
+        'attendance_notice': "the person's own advance notice", 'fines': 'HR waives a fine, with a reason, on screen',
+        'closeday_evidence_review': 'a manager looks at the screenshot', 'closeday_override': 'a manager closes a day with a reason',
+        'contact_intent': 'the Call and WhatsApp buttons',
         'bee_change': 'this chat', 'bee_chat_edit': 'this chat', 'bee_file_upload': 'this chat',
     }
 

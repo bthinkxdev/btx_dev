@@ -76,14 +76,14 @@ def build(user, day: date, now: datetime | None = None) -> dict:
         on_time = sum(1 for f in fus_done.only('due_at', 'completed_at') if f.completed_at <= f.due_at + ON_TIME_GRACE)
         skipped = FollowUp.objects.filter(assignee=user, status='cancelled', completed_at__gte=s, completed_at__lt=e).exclude(
             notes__in=['Lead won', 'Lead lost', 'Assignee offboarded'])
-        pending = FollowUp.objects.filter(assignee=user, status='pending')
+        pending = FollowUp.objects.filter(assignee=user, status='pending', lead__work_pool='active')
         won = Lead.objects.filter(attribution.won_q(uid), stage='won', won_at__gte=s, won_at__lt=e)
         quotes = Quotation.objects.filter(owner=user, sent_at__gte=s, sent_at__lt=e, version=1)
         paid = [(p.client.display_name, p.amount) for p in attribution_payments(user, day)]
         onboarded = Client.objects.filter(created_at__gte=s, created_at__lt=e).filter(
             Q(source_lead__credited_to=user) | Q(source_lead__credited_to__isnull=True, source_lead__owner=user) |
             Q(source_lead__isnull=True, owner=user))
-        openq = Lead.objects.filter(owner=user, stage__in=OPEN_STAGES, archived_at__isnull=True)
+        openq = Lead.objects.filter(owner=user, stage__in=OPEN_STAGES, archived_at__isnull=True, work_pool='active')
         d['sales_data'] = {
             'leads_new': created.count(), 'leads_new_value': str(created.aggregate(v=Sum('value'))['v'] or ZERO),
             'leads_assigned': assigned.count(), 'leads_assigned_value': str(assigned.aggregate(v=Sum('value'))['v'] or ZERO),
@@ -98,6 +98,9 @@ def build(user, day: date, now: datetime | None = None) -> dict:
             'clients': onboarded.count(), 'client_names': [c.display_name for c in onboarded[:5]],
             'open_leads': openq.count(), 'open_value': str(openq.aggregate(v=Sum('value'))['v'] or ZERO),
         }
+    if d['sales']:
+        from crm.modules.closeday import services as closeday
+        d['close_day'] = closeday.report_block(user, day)
     tasks_done = Task.objects.filter(assignee=user, status='done', completed_at__gte=s, completed_at__lt=e).select_related('project')
     d['tasks'] = {
         'done': tasks_done.count(), 'titles': [t.title for t in tasks_done[:5]], 'projects': sorted({t.project.name for t in tasks_done}),
@@ -149,6 +152,11 @@ def render(d: dict) -> str:
         if s['clients']:
             out.append(f"Clients onboarded: {s['clients']} ({_names(s['client_names'])})")
         out.append(f"Pipeline: {s['open_leads']} open leads, {_money(Decimal(s['open_value']))}")
+        c = d.get('close_day')
+        if c:
+            label = {'closed': 'Closed', 'forced': 'Closed with items left', 'override': 'Closed by a manager', 'missed': 'Not closed'}[c['status']]
+            out.append(f"Close day: {label} at {c['closed_at']} | Due today {c['due']}: {c['done']} done, {c['moved']} moved"
+                       + (f", {c['left']} left" if c['left'] else '') + (f" | Screenshots {c['screenshots']}" if c['screenshots'] else ''))
     k = d['tasks']
     if k['done'] or k['overdue']:
         line = f"Tasks done: {k['done']}" + (f" ({_names(k['titles'])})" if k['titles'] else '')

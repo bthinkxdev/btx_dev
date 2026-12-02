@@ -86,7 +86,38 @@ def _page(request, person, own: bool):
         month = sum(s['worked'] for d, s in data.items() if d.month == today.month and d.year == today.year)
         ctx.update({'now_day': data[today], 'timeline': timeline(data[today]), 'rows': rows, 'week_text': fmt_hm(week),
                     'month_text': fmt_hm(month), 'widget': svc.widget(person, now) if own else None})
+        ctx['att'] = _attendance_card(person, now, own)
     return render(request, 'crm/worktime/my_time.html', ctx)
+
+
+def _attendance_card(person, now, own: bool):
+    """The person's rules for today and this month: their times, what is still allowed, and any fines. None when no rules apply."""
+    from crm.models import Employee
+    from crm.modules.hr import rules
+    emp = Employee.objects.filter(user=person).select_related('shift', 'manager').first()
+    if emp is None or not rules.applies(emp):
+        return None
+    month = rules.month_view(emp, svc.local_day(now), now)
+    return {'emp': emp, 'today': rules.today_view(emp, now), 'month': month, 'form': own}
+
+
+@staff_required
+@require_POST
+def attendance_notice(request):
+    """'I will be late' or 'I will work fewer hours': told before the day, so the rules can excuse it."""
+    from crm.models import Employee
+    from crm.modules.hr import rules
+    emp = Employee.objects.filter(user=request.user).first()
+    kind = request.POST.get('kind', '')
+    try:
+        if emp is None:
+            raise rules.RulesError('Your login is not linked to an employee record.')
+        day = date.fromisoformat(request.POST.get('day', '')) if request.POST.get('day') else svc.local_day()
+        rules.give_notice(emp, request.user, kind=kind, day=day, note=request.POST.get('note', '').strip())
+        messages.success(request, f'Noted for {day:%d %b}. It only counts if it reaches us in time, and a late notice can excuse two days a month.')
+    except (rules.RulesError, ValueError) as exc:
+        messages.error(request, str(exc) if isinstance(exc, rules.RulesError) else 'Choose a valid date.')
+    return back(request, reverse('crm:my_time'))
 
 
 @staff_required

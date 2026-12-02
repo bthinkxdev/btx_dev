@@ -1,0 +1,80 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}Close day{% endblock %}
+{% block page_header %}
+<div class="mb-5">
+  <h1 class="page-title">Close your day</h1>
+  <p class="muted mt-1">{{ today|d }}. Close the day to sign out and get your report. Only today's follow-ups and your new leads count. Your older backlog never stops you.</p>
+</div>
+{% endblock %}
+{% block content %}
+{% if mode == 'soft' %}
+<p class="mb-4 rounded-xl bg-warning-50 px-4 py-3 text-theme-sm text-warning-700 dark:bg-warning-500/10 dark:text-orange-400" role="status"><strong>Practice week.</strong> Nothing blocks you yet, but everything is recorded and your manager sees it. From the end of the week you must clear the list below to sign out.</p>
+{% elif mode == 'off' %}
+<p class="mb-4 rounded-xl bg-gray-50 px-4 py-3 text-theme-sm text-gray-600 dark:bg-white/[0.03] dark:text-gray-400">Close Day is not switched on yet. Signing out works as usual.</p>
+{% endif %}
+
+<div class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Follow-ups due today</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ g.due_total }}</p></div>
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Done</p><p class="text-title-sm mt-1 font-bold text-success-600">{{ g.done }}</p></div>
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Moved to another day</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ g.moved }}</p></div>
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Still to do</p><p class="text-title-sm mt-1 font-bold {% if g.blockers %}text-error-600{% else %}text-success-600{% endif %}">{{ g.blockers }}</p></div>
+</div>
+
+{% if g.followups_left %}
+<div class="card mb-5"><div class="card-body">
+  <h2 class="text-base font-semibold text-gray-800 dark:text-white/90">Follow-ups due today that are still open</h2>
+  <p class="muted mb-3">Finish each one with a next step and date, or move it to another day with a reason.</p>
+  <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+  {% for fu in g.followups_left %}<li class="flex flex-wrap items-center justify-between gap-2 py-3"><span><a class="font-medium text-gray-800 hover:text-brand-500 dark:text-white/90" href="{% url 'crm:lead_detail' fu.lead_id %}">{{ fu.lead.name }}{% if fu.lead.company %} · {{ fu.lead.company }}{% endif %}</a><span class="block text-theme-xs text-gray-500">{{ fu.get_kind_display }} · {{ fu.due_at|dt }}{% if fu.purpose %} · {{ fu.purpose }}{% endif %}</span></span><a class="btn btn-secondary btn-sm" href="{% url 'crm:my_day' %}">Handle in My Day</a></li>{% endfor %}
+  </ul>
+</div></div>
+{% endif %}
+
+{% if g.new_leads_left %}
+<div class="card mb-5"><div class="card-body">
+  <h2 class="text-base font-semibold text-gray-800 dark:text-white/90">New leads nobody has contacted</h2>
+  <p class="muted mb-3">Call or message each one and log it. A lead you cannot reach still counts once you log the attempt.</p>
+  <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+  {% for l in g.new_leads_left %}<li class="flex flex-wrap items-center justify-between gap-2 py-3"><a class="font-medium text-gray-800 hover:text-brand-500 dark:text-white/90" href="{% url 'crm:lead_detail' l.pk %}">{{ l.name }}{% if l.company %} · {{ l.company }}{% endif %}</a><a class="btn btn-secondary btn-sm" href="{% url 'crm:lead_detail' l.pk %}">Open</a></li>{% endfor %}
+  </ul>
+</div></div>
+{% endif %}
+
+{% if g.evidence_needed %}
+<div class="card mb-5"><div class="card-body">
+  <h2 class="text-base font-semibold text-gray-800 dark:text-white/90">Show your work: {{ g.evidence_have }} of {{ g.evidence_needed }} screenshots</h2>
+  <p class="muted mb-3">You moved every follow-up due today to another day. Upload screenshots of the calls or chats you did make (your phone's call log or the WhatsApp chat). Your manager checks them. The same screenshot cannot be used twice.</p>
+  <form method="post" action="{% url 'crm:closeday_evidence_upload' %}" enctype="multipart/form-data" class="grid gap-3 sm:grid-cols-4">{% csrf_token %}
+    <div class="sm:col-span-2"><label class="form-label" for="cd-image">Screenshots (PNG, JPG or WebP)</label><input id="cd-image" type="file" name="image" accept="image/png,image/jpeg,image/webp" multiple required class="form-input"></div>
+    <div><label class="form-label" for="cd-kind">What is it</label><select id="cd-kind" name="kind" class="form-input"><option value="call">Call log</option><option value="chat">Chat</option></select></div>
+    <div><label class="form-label" for="cd-lead">Lead (optional)</label><select id="cd-lead" name="lead" class="form-input"><option value="">Not linked</option>{% for l in my_leads %}<option value="{{ l.pk }}">{{ l.name }}</option>{% endfor %}</select></div>
+    <div class="sm:col-span-3"><label class="form-label" for="cd-note">Note (optional)</label><input id="cd-note" name="note" maxlength="300" class="form-input"></div>
+    <div class="flex items-end"><button class="btn btn-secondary w-full" data-loading-text="Uploading…">Upload</button></div>
+  </form>
+</div></div>
+{% endif %}
+
+{% if evidence %}
+<div class="card mb-5"><div class="card-body">
+  <h2 class="mb-3 text-base font-semibold text-gray-800 dark:text-white/90">Your screenshots today</h2>
+  <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+  {% for e in evidence %}<li class="flex flex-wrap items-center justify-between gap-2 py-2 text-theme-sm"><a class="text-brand-500" href="{% url 'crm:closeday_evidence_file' e.pk %}" target="_blank" rel="noopener">{{ e.original_name }}</a><span>{{ e.get_kind_display }}{% if e.lead %} · {{ e.lead.name }}{% endif %}</span><span>{% badge e.status e.get_status_display %}</span>{% if e.review_note %}<span class="text-gray-500">{{ e.review_note }}</span>{% endif %}</li>{% endfor %}
+  </ul>
+</div></div>
+{% endif %}
+
+{% if g.unlogged_contacts %}
+<p class="mb-5 rounded-xl bg-gray-50 px-4 py-3 text-theme-sm text-gray-600 dark:bg-white/[0.03] dark:text-gray-400">You pressed Call or WhatsApp {{ g.unlogged_contacts }} time(s) today without logging what happened. It does not stop you closing, but your manager can see it.</p>
+{% endif %}
+
+<div class="card"><div class="card-body flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+  <div>
+    {% if g.ready %}<p class="font-medium text-success-600">Everything is done. You can close the day.</p>
+    {% elif mode == 'hard' %}<p class="font-medium text-error-600">Finish the items above to close the day.</p>
+    {% else %}<p class="font-medium text-warning-700 dark:text-orange-400">{{ g.blockers }} item(s) are left. You may close anyway during the practice week; it is recorded.</p>{% endif %}
+  </div>
+  <form method="post" action="{% url 'crm:close_day_submit' %}">{% csrf_token %}
+    <button class="btn btn-primary" data-loading-text="Closing…" {% if not g.ready and mode == 'hard' %}disabled aria-disabled="true"{% endif %}>{% if g.ready %}Close day and sign out{% else %}Close anyway and sign out{% endif %}</button>
+  </form>
+</div></div>
+{% endblock %}

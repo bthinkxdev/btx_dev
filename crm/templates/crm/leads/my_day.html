@@ -10,6 +10,18 @@
 </div>
 {% endblock %}
 {% block content %}
+{% if closeday %}
+<div class="card mb-6 p-5"><div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+  <div>
+    <p class="font-medium text-gray-800 dark:text-white/90">Today: {{ closeday.due_total }} follow-up(s) due, {{ closeday.done }} done, {{ closeday.moved }} moved{% if closeday.blockers %}, <span class="text-error-600">{{ closeday.blockers }} left before you can close the day</span>{% else %}. <span class="text-success-600">Nothing left. You can close the day.</span>{% endif %}</p>
+    <p class="muted">{% if closeday_mode == 'soft' %}Practice week: nothing blocks you yet, but it is recorded.{% else %}You need to close the day before you sign out.{% endif %}</p>
+  </div>
+  <a href="{% url 'crm:close_day' %}" class="btn {% if closeday.blockers %}btn-secondary{% else %}btn-primary{% endif %}">Close day</a>
+</div></div>
+{% endif %}
+{% if legacy_waiting %}
+<p class="mb-6 rounded-xl bg-gray-50 px-4 py-3 text-theme-sm text-gray-600 dark:bg-white/[0.03] dark:text-gray-400">{{ legacy_waiting }} older lead(s) wait in your backlog. A few are added to your day each morning, so you never have to clear them all at once. <a class="btn-link" href="{% url 'crm:lead_list' %}?quick=legacy">View backlog</a></p>
+{% endif %}
 {% if target %}
 <div class="card mb-6 p-5 sm:p-6">
   <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -63,7 +75,7 @@
           <div><a href="{% url 'crm:lead_detail' l.pk %}" class="text-sm font-medium text-gray-800 hover:text-brand-500 dark:text-white/90">{{ l.name }}</a>
             <p class="text-theme-xs {% if l.sla_seconds < 0 %}text-error-600{% else %}text-gray-500{% endif %}">{% if l.sla_seconds < 0 %}SLA missed{% else %}Contact within {% widthratio l.sla_seconds 60 1 %} min{% endif %} · {{ l.source.name }}</p></div>
           <div class="flex gap-2">
-            {% if l.phone %}<a href="tel:{{ l.phone }}" class="btn btn-primary btn-sm">{% icon 'phone' 16 %} Call now</a>{% endif %}
+            {% if l.phone %}<a href="tel:{{ l.phone }}" data-contact="call" data-lead="{{ l.pk }}" data-page="my_day" class="btn btn-primary btn-sm">{% icon 'phone' 16 %} Call now</a>{% endif %}
             <a href="{% url 'crm:lead_detail' l.pk %}?modal=log_call" class="btn btn-secondary btn-sm">Log</a>
           </div>
         </li>

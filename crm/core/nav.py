@@ -20,6 +20,7 @@ NAV = [
         ('mytime', 'Working time', 'clock', [
             ('My time', 'crm:my_time', None, None),
             ('Team time', 'crm:team_time', 'attendance', 'view', 'team'),
+            ('Live board', 'crm:live_board', 'attendance', 'view', 'team'),
         ]),
         ('performance', 'Team performance', 'chart', [
             ('Team performance', 'crm:performance_board', 'attendance', 'view', 'team'),
@@ -131,6 +132,7 @@ NAV = [
         ('hr', 'HR', 'id', [
             ('Employees', 'crm:employee_list', 'employees', 'view', 'company'),
             ('Attendance', 'crm:attendance', 'attendance', 'view', 'company'),
+            ('Attendance fines', 'crm:fines', 'attendance', 'edit', 'company'),
             ('Leave', 'crm:leave_list', 'leave', 'view', 'company'),
             ('Holidays and shifts', 'crm:holiday_list', 'leave', 'configure', 'company'),
             ('HR approvals', 'crm:hr_approvals', 'leave', 'approve', 'company'),

@@ -119,47 +119,92 @@ def record_duplicate_pair(a: Lead, b: Lead, reason: str, score: int = 80):
 # ---------------------------------------------------------------- assignment (guarantee 3/4)
 
 def open_lead_count(user) -> int:
-    return Lead.objects.filter(owner=user, stage__in=OPEN_STAGES, archived_at__isnull=True).count()
+    return Lead.objects.filter(owner=user, stage__in=OPEN_STAGES, archived_at__isnull=True, work_pool='active').count()
 
 
-def available_assignees(exclude_ids=()):
-    """Active, available sales users under their open-lead cap (Part 4.9)."""
-    User = get_user_model()
+def open_counts(user_ids) -> dict:
+    """Open leads per person in the active pool. The legacy backlog is not their daily responsibility, so it never counts."""
+    return dict(Lead.objects.filter(owner_id__in=list(user_ids), stage__in=OPEN_STAGES, archived_at__isnull=True,
+                                    work_pool='active').values_list('owner_id').annotate(n=Count('id')))
+
+
+def clocked_in_ids(user_ids) -> set:
+    """People with a work period that is open right now."""
+    from crm.models import WorkPeriod
+    return set(WorkPeriod.objects.filter(user_id__in=list(user_ids), ended_at__isnull=True).values_list('user_id', flat=True))
+
+
+def eligible_profiles(exclude_ids=()):
+    """Everyone who may receive leads: switched on, active, not on leave, in a sales team. The open-lead limit is not applied."""
     today = india.today()
-    company = CompanySettings.get()
     profiles = (UserProfile.objects.select_related('user', 'team')
                 .filter(receives_leads=True, user__is_active=True, is_available=True)
                 .filter(Q(unavailable_until__isnull=True) | Q(unavailable_until__lt=today))
                 .exclude(user_id__in=exclude_ids))
-    counts = dict(Lead.objects.filter(owner_id__in=[p.user_id for p in profiles], stage__in=OPEN_STAGES,
-                                      archived_at__isnull=True).values_list('owner_id').annotate(n=Count('id')))
-    out = []
-    for p in profiles:
-        cap = p.open_lead_cap or company.default_open_lead_cap
-        if p.team_id and not p.team.is_sales:
-            continue
-        if counts.get(p.user_id, 0) >= cap:
-            continue
-        out.append(p)
-    return out
+    profiles = [p for p in profiles if not (p.team_id and not p.team.is_sales)]
+    from crm.modules.hr.rules import on_leave_ids     # people on approved leave today are not given new leads
+    away = on_leave_ids([p.user_id for p in profiles], today)
+    return [p for p in profiles if p.user_id not in away]
+
+
+def available_assignees(exclude_ids=()):
+    """Eligible users who are under their open-lead limit (Part 4.9). Only the active pool counts towards the limit."""
+    company = CompanySettings.get()
+    profiles = eligible_profiles(exclude_ids)
+    counts = open_counts(p.user_id for p in profiles)
+    return [p for p in profiles if counts.get(p.user_id, 0) < (p.open_lead_cap or company.default_open_lead_cap)]
+
+
+def _prefer_clocked_in(profiles):
+    """People who are working right now come first. Outside working hours nobody is, and then everyone stays in the running."""
+    here = clocked_in_ids(p.user_id for p in profiles)
+    return [p for p in profiles if p.user_id in here] or profiles
+
+
+def pick_assignee(exclude_ids=()):
+    """Who should get the next lead, and by which rule: (user, 'round_robin' | 'overflow'), or (None, '').
+
+    1. Round-robin among people under their limit, preferring those clocked in.
+    2. If everyone is at their limit: the least loaded eligible person (overflow). A lead never waits unassigned just
+       because a limit was reached."""
+    epoch = timezone.make_aware(datetime(2000, 1, 1))
+    candidates = available_assignees(exclude_ids)
+    if candidates:
+        candidates = _prefer_clocked_in(candidates)
+        since = timezone.now() - timedelta(hours=24)
+        recent = dict(LeadAssignment.objects.filter(created_at__gte=since, to_user_id__in=[p.user_id for p in candidates])
+                      .values_list('to_user_id').annotate(n=Count('id')))
+        chosen = min(candidates, key=lambda p: (Decimal(recent.get(p.user_id, 0)) / Decimal(max(p.assignment_weight, 1)),
+                                                p.last_assigned_at or epoch, p.user_id))
+        rule = 'round_robin'
+    else:
+        everyone = eligible_profiles(exclude_ids)
+        if not everyone:
+            return None, ''
+        everyone = _prefer_clocked_in(everyone)
+        load = open_counts(p.user_id for p in everyone)
+        chosen = min(everyone, key=lambda p: (Decimal(load.get(p.user_id, 0)) / Decimal(max(p.assignment_weight, 1)),
+                                              p.last_assigned_at or epoch, p.user_id))
+        rule = 'overflow'
+    UserProfile.objects.filter(pk=chosen.pk).update(last_assigned_at=timezone.now())
+    return chosen.user, rule
 
 
 def pick_round_robin(exclude_ids=()):
-    """Round-robin weighted by capacity: fewest recent assignments per unit of weight, then oldest turn."""
-    candidates = available_assignees(exclude_ids)
-    if not candidates:
-        return None
-    since = timezone.now() - timedelta(hours=24)
-    recent = dict(LeadAssignment.objects.filter(created_at__gte=since, to_user_id__in=[p.user_id for p in candidates])
-                  .values_list('to_user_id').annotate(n=Count('id')))
-    epoch = timezone.make_aware(datetime(2000, 1, 1))
+    """For callers that only need the person (offboarding)."""
+    return pick_assignee(exclude_ids)[0]
 
-    def score(p):
-        return (Decimal(recent.get(p.user_id, 0)) / Decimal(max(p.assignment_weight, 1)),
-                p.last_assigned_at or epoch, p.user_id)
-    chosen = min(candidates, key=score)
-    UserProfile.objects.filter(pk=chosen.pk).update(last_assigned_at=timezone.now())
-    return chosen.user
+
+def _tell_overflow(lead, user):
+    """Everyone was at their limit. The lead still went to someone; managers decide whether limits or team size must change."""
+    recipients = list(notify.users_with_perm('leads', 'assign'))
+    manager = notify.manager_of(user)
+    if manager:
+        recipients.append(manager)
+    notify.notify(recipients, 'Every salesperson is at the open-lead limit',
+                  body=f'{lead} went to {user.get_full_name() or user} as the least loaded person. Consider raising the limit '
+                       'or adding people.', url=lead_url(lead), event_type='lead_overflow', level='warning',
+                  dedupe_key=f'overflow:{india.today().isoformat()}')
 
 
 def assign(lead: Lead, to_user, actor=None, *, rule: str = 'manual', reason: str = '', transfer_follow_ups: bool = True,
@@ -213,10 +258,13 @@ def assign(lead: Lead, to_user, actor=None, *, rule: str = 'manual', reason: str
 def auto_assign(lead: Lead, actor=None, exclude_ids=()) -> Lead:
     if lead.source.default_owner_id and lead.source.default_owner.is_active and lead.source.default_owner_id not in exclude_ids:
         return assign(lead, lead.source.default_owner, actor, rule='source_default', notify_users=True)
-    user = pick_round_robin(exclude_ids)
+    user, rule = pick_assignee(exclude_ids)
     if user is None:
-        return lead   # stays Unassigned; jobs alert manager at 5 min and owner at 30
-    return assign(lead, user, actor, rule='round_robin', override_availability=True)
+        return lead   # nobody is eligible at all; the jobs alert the manager at 5 minutes and the owner at 30
+    lead = assign(lead, user, actor, rule=rule, override_availability=True)
+    if rule == 'overflow':
+        _tell_overflow(lead, user)
+    return lead
 
 
 def sla_due(start: datetime) -> datetime:
@@ -519,7 +567,8 @@ def postpone_follow_up(fu: FollowUp, *, new_due: datetime, reason: str, actor=No
         sync_next_action(lead)
         _save(lead, actor, ['postpone_count', 'next_follow_up_at', 'next_action'])
         _activity(lead, 'follow_up', f'Postponed from {timezone.localtime(old):%d-%b %H:%M} to '
-                  f'{timezone.localtime(new_due):%d-%b %H:%M}. Reason: {reason}', actor=actor)
+                  f'{timezone.localtime(new_due):%d-%b %H:%M}. Reason: {reason}', actor=actor,
+                  metadata={'event': 'postponed', 'follow_up': fu.pk, 'reason': reason[:200]})
         audit.log('followup.postponed', lead, actor=actor, changes={'from': old, 'to': new_due}, reason=reason)
     if lead.postpone_count > company.postpone_review_count:
         mgr = notify.manager_of(lead.owner) if lead.owner else None
@@ -602,6 +651,9 @@ def log_activity(lead: Lead, *, kind: str, summary: str = '', actor=None, direct
         _save(lead, actor, ['last_activity_at', 'stale_alert_level', 'first_contacted_at', 'first_response_seconds',
                             'stage', 'stage_changed_at', 'probability', 'next_follow_up_at', 'next_action'])
         audit.log('activity.logged', lead, actor=actor, changes={'kind': kind, 'outcome': outcome})
+        if actor is not None and kind in ('call', 'whatsapp'):
+            from crm.models.contact import ContactIntent
+            ContactIntent.objects.filter(user=actor, lead=lead, channel=kind, logged_at__isnull=True)                 .update(logged_at=timezone.now(), activity=act)
     return act
 
 

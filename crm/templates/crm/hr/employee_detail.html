@@ -31,6 +31,7 @@
     <dl class="card-body grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
       <div><dt class="dl-label">Employment</dt><dd>{{ e.get_employment_type_display }} · {{ e.location|default:"—" }}</dd></div>
       <div><dt class="dl-label">Shift</dt><dd>{{ e.shift|default:"—" }}</dd></div>
+      <div><dt class="dl-label">Working hours</dt><dd>{% if e.login_time and e.logout_time %}{{ e.login_time|time:"H:i" }} – {{ e.logout_time|time:"H:i" }}{% elif e.shift %}{{ e.shift.start_time|time:"H:i" }} – {{ e.shift.end_time|time:"H:i" }} (shift){% else %}—{% endif %}{% if e.fine_amount %} · fine {{ e.fine_amount|inr0 }} per incident{% endif %}</dd></div>
       <div><dt class="dl-label">PAN / UAN</dt><dd class="font-mono">{% if show_tax and 'tax_ids' in revealed %}{{ e.pan|default:"—" }} / {{ e.uan|default:"—" }}{% else %}{{ e.pan|masked }} / {{ e.uan|masked }}{% endif %}</dd></div>
       <div><dt class="dl-label">Bank</dt><dd class="font-mono">{% if show_bank and 'bank_details' in revealed %}{{ e.bank_account_number|default:"—" }} · {{ e.bank_ifsc }}{% else %}{{ e.bank_account_number|masked }}{% endif %}</dd></div>
       {% if show_salary and 'salary' in revealed or is_self %}<div><dt class="dl-label">Date of birth</dt><dd>{{ e.date_of_birth|d|default:"—" }}</dd></div><div><dt class="dl-label">Emergency contact</dt><dd>{{ e.emergency_contact|default:"—" }}</dd></div><div class="sm:col-span-2"><dt class="dl-label">Address</dt><dd class="whitespace-pre-line">{{ e.address|default:"—" }}</dd></div>{% endif %}

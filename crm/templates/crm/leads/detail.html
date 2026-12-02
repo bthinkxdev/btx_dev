@@ -38,8 +38,8 @@
       </div>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      {% if lead.phone %}<a href="tel:{{ lead.phone }}" class="btn btn-secondary">{% icon 'phone' 18 %} Call</a>
-        <a href="https://wa.me/{{ lead.phone|wa }}" target="_blank" rel="noopener" class="btn btn-secondary">{% icon 'whatsapp' 18 %} WhatsApp</a>{% endif %}
+      {% if lead.phone %}<a href="tel:{{ lead.phone }}" data-contact="call" data-lead="{{ lead.pk }}" data-page="detail" class="btn btn-secondary">{% icon 'phone' 18 %} Call</a>
+        <a href="https://wa.me/{{ lead.phone|wa }}" data-contact="whatsapp" data-lead="{{ lead.pk }}" data-page="detail" target="_blank" rel="noopener" class="btn btn-secondary">{% icon 'whatsapp' 18 %} WhatsApp</a>{% endif %}
       {% if lead.is_open %}
         {% if can_edit %}
           <button type="button" class="btn btn-secondary" @click="$store.modal.show('stage')">Change stage</button>

@@ -66,7 +66,8 @@ QUICK = {
     'mine': ('My leads', lambda qs, r: qs.filter(owner=r.user)),
     'unassigned': ('Unassigned', lambda qs, r: qs.filter(owner__isnull=True, stage__in=OPEN_STAGES)),
     'due_today': ('Due today', lambda qs, r: qs.filter(stage__in=OPEN_STAGES, next_follow_up_at__date=timezone.localdate())),
-    'overdue': ('Overdue', lambda qs, r: qs.filter(stage__in=OPEN_STAGES, next_follow_up_at__lt=_now())),
+    'overdue': ('Overdue', lambda qs, r: qs.filter(stage__in=OPEN_STAGES, next_follow_up_at__lt=_now(), work_pool='active')),
+    'legacy': ('Legacy backlog', lambda qs, r: qs.filter(stage__in=OPEN_STAGES, work_pool='legacy')),
     'no_activity': ('No activity 3 days', lambda qs, r: qs.filter(stage__in=OPEN_STAGES).filter(
         Q(last_activity_at__lt=_now() - timedelta(days=3)) | Q(last_activity_at__isnull=True))),
     'new_24h': ('New in last 24 h', lambda qs, r: qs.filter(created_at__gte=_now() - timedelta(hours=24))),

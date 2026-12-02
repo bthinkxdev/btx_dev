@@ -265,6 +265,7 @@ def compute(uids, p: Period, now: datetime | None = None, team_ids=()) -> dict:
 
     # --- follow-ups
     fus = FollowUp.objects.filter(assignee_id__in=uids, due_at__gte=s_dt, due_at__lt=e_dt)
+    fus = fus.exclude(status='pending', lead__work_pool='legacy')          # the old backlog is not held against anyone
     system_closed = Q(status='cancelled', notes__in=['Lead won', 'Lead lost'])
     counted = fus.exclude(system_closed)
     done = counted.filter(status='done')
@@ -324,6 +325,9 @@ def time_and_presence(uids, p: Period, now: datetime) -> dict:
     leave_days = Decimal('0')
     leave_by_type: dict[str, Decimal] = defaultdict(Decimal)
     emps = {e.user_id: e for e in Employee.objects.filter(user_id__in=uids).select_related('shift')}
+    from crm.models import CompanySettings, DayFine
+    from crm.modules.hr import rules
+    grace = CompanySettings.get().late_grace_minutes
     for uid in uids:
         mine = {d: s for d, s in data.get(uid, {}).items() if s['periods']}
         emp = emps.get(uid)
@@ -336,8 +340,9 @@ def time_and_presence(uids, p: Period, now: datetime) -> dict:
                 logins.append(timezone.localtime(s['first_in']))
             if s['last_out']:
                 logouts.append(timezone.localtime(s['last_out']))
-            if emp and emp.shift_id and s['first_in']:
-                limit = datetime.combine(d, emp.shift.start_time) + timedelta(minutes=emp.shift.grace_minutes)
+            sched = rules.schedule(emp) if emp else None
+            if sched and s['first_in']:
+                limit = datetime.combine(d, sched[0]) + timedelta(minutes=grace)
                 if timezone.localtime(s['first_in']).replace(tzinfo=None) > limit:
                     late += 1
         days += len(mine)
@@ -357,6 +362,8 @@ def time_and_presence(uids, p: Period, now: datetime) -> dict:
                 leave_by_type[lr.leave_type.name] += n
         absent_days += [d for d in should if d not in covered and d < today]
     absent_days = sorted(set(absent_days))
+    fine_rows = list(DayFine.objects.filter(employee__user_id__in=uids, day__range=(p.start, p.end)))
+    charged = [f for f in fine_rows if f.charged]
     spells = sum(1 for i, d in enumerate(absent_days) if i == 0 or (d - absent_days[i - 1]).days > (3 if absent_days[i - 1].weekday() == 4 else 1))
 
     def avg_clock(ts):
@@ -369,7 +376,9 @@ def time_and_presence(uids, p: Period, now: datetime) -> dict:
         'days_worked': days, 'worked_seconds': worked, 'worked_text': wt.fmt_hm(worked), 'break_seconds': brk, 'break_text': wt.fmt_hm(brk),
         'avg_worked': wt.fmt_hm(worked // days) if days else None, 'avg_break_min': int(brk / 60 / days) if days else 0,
         'breaks': breaks_n, 'longest_break': wt.fmt_hm(longest), 'usual_login': avg_clock(logins), 'usual_logout': avg_clock(logouts),
-        'late_logins': late if any(e.shift_id for e in emps.values()) else None, 'absent_days': absent_days, 'absent': len(absent_days),
+        'late_logins': late if any(rules.schedule(e) for e in emps.values()) else None,
+        'fine_amount': sum((f.amount for f in charged), Decimal('0')), 'fine_count': len(charged),
+        'late_excused': sum(1 for f in fine_rows if f.kind == 'late' and f.excused), 'short_days': sum(1 for f in fine_rows if f.kind == 'short'), 'absent_days': absent_days, 'absent': len(absent_days),
         'absence_spells': spells, 'leave_days': leave_days, 'leave_by_type': dict(leave_by_type),
         'working_days': len(india.working_days_list(p.start, last)) if last >= p.start else 0,
     }

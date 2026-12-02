@@ -248,7 +248,9 @@ def payroll_approved(row):
     reimbursements = sum((p.reimbursements for p in run.payslips.all()), ZERO)
     adjustments = sum((p.adjustments for p in run.payslips.all()), ZERO)
     salary = run.gross_total - commissions - reimbursements - adjustments
-    lines = [Line(SALARY_EXPENSE, debit=salary + adjustments, description='Salaries')]
+    # Attendance fines are money the company keeps: they lower the salary expense, they are not owed to any authority.
+    fines = sum((D(ln['amount']) for p in run.payslips.all() for ln in p.lines if ln.get('code') == 'fines'), ZERO)
+    lines = [Line(SALARY_EXPENSE, debit=salary + adjustments - fines, description='Salaries')]
     if commissions:
         lines.append(Line(COMMISSION_EXPENSE, debit=commissions))
     if reimbursements:
@@ -256,7 +258,7 @@ def payroll_approved(row):
     if run.employer_total:
         lines.append(Line(EMPLOYER_CONTRIB, debit=run.employer_total))
     lines.append(Line(SALARIES_PAYABLE, credit=run.net_total))
-    statutory = run.deduction_total + run.employer_total
+    statutory = run.deduction_total - fines + run.employer_total
     if statutory:
         lines.append(Line(STATUTORY_PAYABLE, credit=statutory))
     from crm.core.india import month_end

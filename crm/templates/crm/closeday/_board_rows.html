@@ -1,0 +1,56 @@
+{% load crm_tags %}
+<div class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-6">
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Working now</p><p class="text-title-sm mt-1 font-bold text-success-600">{{ totals.working }}</p></div>
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">On a break</p><p class="text-title-sm mt-1 font-bold {% if totals.on_break %}text-warning-700 dark:text-orange-400{% else %}text-gray-800 dark:text-white/90{% endif %}">{{ totals.on_break }}</p></div>
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Not logged in</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ totals.not_in }}</p></div>
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Day closed</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ totals.closed }} of {{ rows|length }}</p></div>
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Items left today</p><p class="text-title-sm mt-1 font-bold {% if totals.left %}text-error-600{% else %}text-gray-800 dark:text-white/90{% endif %}">{{ totals.left }}</p></div>
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Overdue (active)</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ totals.overdue }}</p></div>
+</div>
+<div class="card mb-5"><div class="table-wrap"><table class="data-table responsive-cards">
+  <thead class="border-b border-gray-100 dark:border-gray-800"><tr><th class="th">Person</th><th class="th">Status</th><th class="th">Worked</th><th class="th">Calls / WhatsApp</th><th class="th">Due today</th><th class="th">Left</th><th class="th">New untouched</th><th class="th">Overdue</th><th class="th">Backlog</th><th class="th">Day</th></tr></thead>
+  <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+  {% for r in rows %}
+    <tr>
+      <td class="td" data-label="Person"><a class="td-strong hover:text-brand-500" href="{% url 'crm:person_time' r.user.pk %}">{{ r.user|uname }}</a></td>
+      <td class="td" data-label="Status">{% if r.state == 'working' %}<span class="badge badge-green">Working</span>{% elif r.state == 'break' %}<span class="badge badge-amber">On break ({{ r.break_text }})</span>{% elif r.state == 'off' %}<span class="badge badge-grey">Signed out</span>{% else %}<span class="badge badge-grey">Not in</span>{% endif %}</td>
+      <td class="td" data-label="Worked">{{ r.worked }}</td>
+      <td class="td" data-label="Calls / WhatsApp">{{ r.calls }} / {{ r.messages }}{% if r.g.unlogged_contacts %} <span class="badge badge-amber" title="Pressed the button but logged nothing">{{ r.g.unlogged_contacts }} unlogged</span>{% endif %}</td>
+      <td class="td" data-label="Due today">{{ r.g.due_total }} <span class="text-theme-xs text-gray-500">({{ r.g.done }} done, {{ r.g.moved }} moved)</span></td>
+      <td class="td" data-label="Left">{% if r.g.followups_left %}<span class="text-error-600 font-medium">{{ r.g.followups_left|length }}</span>{% else %}0{% endif %}</td>
+      <td class="td" data-label="New untouched">{% if r.g.new_leads_left %}<span class="text-error-600 font-medium">{{ r.g.new_leads_left|length }}</span>{% else %}0{% endif %}</td>
+      <td class="td" data-label="Overdue">{{ r.overdue }}</td>
+      <td class="td" data-label="Backlog">{{ r.legacy }}</td>
+      <td class="td" data-label="Day">
+        {% if r.closed %}{% if r.closed.status == 'closed' %}<span class="badge badge-green">Closed</span>{% elif r.closed.status == 'missed' %}<span class="badge badge-red">Not closed</span>{% else %}<span class="badge badge-amber">{{ r.closed.get_status_display }}</span>{% endif %}
+        {% else %}<span class="badge badge-grey">Open</span>
+          {% if r.state != 'none' %}<form method="post" action="{% url 'crm:closeday_override' r.user.pk %}" class="mt-1 flex gap-1">{% csrf_token %}<input name="reason" required maxlength="300" placeholder="Reason" aria-label="Reason for closing this day" class="form-input h-8 w-32 text-theme-xs"><button class="btn btn-secondary btn-sm" onclick="return confirm('Close this person\'s day?')">Close</button></form>{% endif %}
+        {% endif %}
+      </td>
+    </tr>
+  {% empty %}<tr><td colspan="10">{% include "crm/components/empty_state.html" with title="No salespeople to show" text="People with the sales executive or telecaller role in your team appear here." icon="users" %}</td></tr>{% endfor %}
+  </tbody></table></div></div>
+
+{% if evidence %}
+<div class="card mb-5"><div class="card-body">
+  <h2 class="mb-3 text-base font-semibold text-gray-800 dark:text-white/90">Screenshots uploaded today</h2>
+  <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+  {% for e in evidence %}<li class="flex flex-wrap items-center justify-between gap-2 py-2 text-theme-sm">
+    <span><strong>{{ e.user|uname }}</strong> · {{ e.get_kind_display }}{% if e.lead %} · {{ e.lead.name }}{% endif %}{% if e.note %} · {{ e.note }}{% endif %}</span>
+    <a class="text-brand-500" href="{% url 'crm:closeday_evidence_file' e.pk %}" target="_blank" rel="noopener">View</a>
+    <span>{% badge e.status e.get_status_display %}</span>
+    {% if e.status == 'pending' %}<form method="post" action="{% url 'crm:closeday_evidence_review' e.pk 'accept' %}">{% csrf_token %}<button class="btn btn-secondary btn-sm">Accept</button></form>
+    <form method="post" action="{% url 'crm:closeday_evidence_review' e.pk 'reject' %}" class="flex gap-1">{% csrf_token %}<input name="note" required maxlength="300" placeholder="Why" aria-label="Reason for rejecting" class="form-input h-8 w-36 text-theme-xs"><button class="btn btn-secondary btn-sm">Reject</button></form>{% endif %}
+  </li>{% endfor %}
+  </ul>
+</div></div>
+{% endif %}
+
+{% if missed %}
+<div class="card"><div class="card-body">
+  <h2 class="mb-3 text-base font-semibold text-gray-800 dark:text-white/90">Days that were never closed (last 7 days)</h2>
+  <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+  {% for m in missed %}<li class="flex flex-wrap justify-between gap-2 py-2 text-theme-sm"><span>{{ m.user|uname }} · {{ m.day|d }}</span><span class="text-gray-500">{{ m.snapshot.followups_left|length }} follow-up(s) and {{ m.snapshot.new_leads_left|length }} new lead(s) were left</span></li>{% endfor %}
+  </ul>
+</div></div>
+{% endif %}

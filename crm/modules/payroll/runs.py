@@ -18,7 +18,7 @@ from django.utils import timezone
 
 from crm.core import approvals, audit, india, notify, posting
 from crm.core.money import ZERO, q2
-from crm.models import (CommissionEntry, Employee, Expense, PayrollAdjustment, PayrollRun, Payslip, SalaryStructure)
+from crm.models import (CommissionEntry, DayFine, Employee, Expense, PayrollAdjustment, PayrollRun, Payslip, SalaryStructure)
 from crm.modules.hr.services import lop_days, working_days
 
 
@@ -57,6 +57,15 @@ def create_run(period: date, actor) -> PayrollRun:
 def _employees(run: PayrollRun):
     start, end = run.period, india.month_end(run.period)
     return Employee.objects.filter(joining_date__lte=end).exclude(status='exited', last_working_day__lt=start).select_related('manager')
+
+
+def _fine_rows(e: Employee, start: date, end: date) -> list:
+    """Attendance fines that are due and not yet taken from any salary, judged up to the end of this month."""
+    from crm.modules.hr import rules
+    if not e.user_id:
+        return []
+    rules.evaluate_month(e, start)
+    return rules.pending_fines(e, end)
 
 
 def calculate_slip(run: PayrollRun, e: Employee, wd: int) -> dict:
@@ -120,6 +129,12 @@ def calculate_slip(run: PayrollRun, e: Employee, wd: int) -> dict:
         if rows:
             lines.append({'code': code, 'name': label, 'kind': 'earning', 'amount': str(amt), 'ids': [x.pk for x in rows]})
     total_gross = gross + commissions + reimb + adj
+    fine_rows = _fine_rows(e, start, end)
+    fines = sum((f.amount for f in fine_rows), ZERO)
+    if fine_rows:
+        lines.append({'code': 'fines', 'name': f'Attendance fines ({len(fine_rows)})', 'kind': 'deduction', 'amount': str(fines),
+                      'ids': [f.pk for f in fine_rows]})
+        deductions += fines
     net = total_gross - deductions
     if net < 0:
         exceptions.append('Negative net pay')
@@ -219,6 +234,9 @@ def _approved(req, user):
             if PayrollAdjustment.objects.filter(pk__in=ids.get('adjustments', []), applied_run__isnull=True) \
                     .update(applied_run=run) != len(ids.get('adjustments', [])):
                 raise approvals.ApprovalError('Adjustments changed since the run was calculated. Recalculate the run.')
+            if DayFine.objects.filter(pk__in=ids.get('fines', []), applied_run__isnull=True, waived_at__isnull=True) \
+                    .update(applied_run=run) != len(ids.get('fines', [])):
+                raise approvals.ApprovalError('Fines changed (waived or already taken) since the run was calculated. Recalculate the run.')
         posting.enqueue('payroll_approved', run, 'approved')
         audit.log('payroll.approved', run, actor=user, changes={'net': str(run.net_total)})
 
@@ -294,6 +312,7 @@ def reverse_run(run: PayrollRun, actor, reason: str):
             posting.reverse_entry(je, actor, f'Payroll reversed: {reason}')
         CommissionEntry.objects.filter(payroll_run=run).update(status='approved', payroll_run=None)
         PayrollAdjustment.objects.filter(applied_run=run).update(applied_run=None)
+        DayFine.objects.filter(applied_run=run).update(applied_run=None)
         for slip in run.payslips.all():
             ids = next((ln.get('ids', []) for ln in slip.lines if ln.get('code') == 'reimbursements'), [])
             Expense.objects.filter(pk__in=ids, status='paid', payments__isnull=True).update(status='approved', paid_amount=ZERO)

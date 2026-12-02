@@ -562,5 +562,16 @@
       window.addEventListener('online', function () { off.classList.add('hidden'); window.crmToast('Connection restored.', 'success'); });
     }
   }
+  /* ------------------------------------------------- call and WhatsApp buttons: tell the CRM it was pressed (intent only) */
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('[data-contact]');
+    if (!a || !a.dataset.lead || !window.fetch) return;
+    var body = new URLSearchParams({ lead: a.dataset.lead, channel: a.dataset.contact, page: a.dataset.page || '' });
+    try {
+      fetch('/crm/contacts/intent/', { method: 'POST', body: body, credentials: 'same-origin', keepalive: true,
+        headers: { 'X-CSRFToken': csrf(), 'X-Requested-With': 'XMLHttpRequest' } }).catch(function () {});
+    } catch (err) { /* the call itself must never be blocked */ }
+  }, true);
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

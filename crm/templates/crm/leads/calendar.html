@@ -87,8 +87,8 @@
                   {% if e.kind == 'followup' %}
                     {% with fu=e.obj %}
                     {% if fu.lead.phone %}
-                      <a href="tel:{{ fu.lead.phone }}" class="btn btn-secondary btn-sm" aria-label="Call {{ fu.lead.name }}">{% icon 'phone' 16 %}<span class="md:hidden"> Call</span></a>
-                      <a href="https://wa.me/{{ fu.lead.phone|wa }}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm text-success-600" aria-label="WhatsApp {{ fu.lead.name }}">{% icon 'whatsapp' 16 %}<span class="md:hidden"> Chat</span></a>
+                      <a href="tel:{{ fu.lead.phone }}" data-contact="call" data-lead="{{ fu.lead_id }}" data-page="calendar" class="btn btn-secondary btn-sm" aria-label="Call {{ fu.lead.name }}">{% icon 'phone' 16 %}<span class="md:hidden"> Call</span></a>
+                      <a href="https://wa.me/{{ fu.lead.phone|wa }}" data-contact="whatsapp" data-lead="{{ fu.lead_id }}" data-page="calendar" target="_blank" rel="noopener" class="btn btn-secondary btn-sm text-success-600" aria-label="WhatsApp {{ fu.lead.name }}">{% icon 'whatsapp' 16 %}<span class="md:hidden"> Chat</span></a>
                     {% endif %}
                     <button type="button" class="btn btn-primary btn-sm" @click="document.getElementById('complete-quick-form').action='{% url 'crm:follow_up_quick' fu.pk 'complete' %}'; $store.modal.show('complete_quick')">Done</button>
                     <button type="button" class="btn btn-secondary btn-sm" @click="document.getElementById('postpone-quick-form').action='{% url 'crm:follow_up_quick' fu.pk 'postpone' %}'; $store.modal.show('postpone_quick')">Reschedule</button>

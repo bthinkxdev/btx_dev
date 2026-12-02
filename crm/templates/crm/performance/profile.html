@@ -121,7 +121,9 @@
       <div><dt class="dl-label">Usual login</dt><dd class="dl-value">{{ m.usual_login|default:"—" }}</dd></div><div><dt class="dl-label">Usual logout</dt><dd class="dl-value">{{ m.usual_logout|default:"—" }}</dd></div>
       <div><dt class="dl-label">Leave taken</dt><dd class="dl-value">{{ m.leave_days|floatformat:"-1" }} day{{ m.leave_days|pluralize }}</dd></div>
       <div class="col-span-2 sm:col-span-3"><dt class="dl-label">By type</dt><dd class="dl-value">{% for name, d in m.leave_by_type.items %}{{ name }} {{ d|floatformat:"-1" }}{% if not forloop.last %}, {% endif %}{% empty %}None{% endfor %}</dd></div>
-      <div><dt class="dl-label">Late logins</dt><dd class="dl-value">{% if m.late_logins is None %}<span class="text-gray-400">no shift set</span>{% else %}{{ m.late_logins }}{% endif %}</dd></div>
+      <div><dt class="dl-label">Late logins</dt><dd class="dl-value">{% if m.late_logins is None %}<span class="text-gray-400">no login time set</span>{% else %}{{ m.late_logins }}{% if m.late_excused %} <span class="text-theme-xs text-gray-500">({{ m.late_excused }} excused)</span>{% endif %}{% endif %}</dd></div>
+      <div><dt class="dl-label">Short days</dt><dd class="dl-value">{{ m.short_days }}</dd></div>
+      <div><dt class="dl-label">Fines</dt><dd class="dl-value {% if m.fine_amount %}text-error-600{% endif %}">{{ m.fine_amount|inr0 }} <span class="text-theme-xs text-gray-500">{{ m.fine_count }} fine{{ m.fine_count|pluralize }}</span></dd></div>
       {% if m.absent_days %}<div class="col-span-2 sm:col-span-4"><dt class="dl-label">Days not logged in</dt><dd class="text-theme-xs text-gray-600 dark:text-gray-400">{% for d in m.absent_days|slice:":40" %}{{ d|date:"j M" }}{% if not forloop.last %}, {% endif %}{% endfor %}</dd></div>{% endif %}
     </dl></div>
   {% if mode == 'individual' %}

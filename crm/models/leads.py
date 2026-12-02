@@ -163,6 +163,9 @@ class LeadInbox(models.Model):
         return f'Inbox #{self.pk} from {self.source}'
 
 
+WORK_POOLS = [('active', 'Active'), ('legacy', 'Legacy backlog')]
+
+
 class Lead(TimeStamped, Versioned, Archivable):
     name = models.CharField(max_length=100)
     company = models.CharField(max_length=150, blank=True)
@@ -223,6 +226,10 @@ class Lead(TimeStamped, Versioned, Archivable):
     duplicate_override_reason = models.CharField(max_length=300, blank=True)
     import_batch = models.ForeignKey('crm.ImportBatch', null=True, blank=True, on_delete=models.PROTECT, related_name='leads')
     consent_basis = models.CharField(max_length=40, blank=True)
+    work_pool = models.CharField(
+        max_length=10, choices=WORK_POOLS, default='active', db_index=True,
+        help_text='Legacy leads are the old backlog. They are worked through at a daily quota, outside the daily workload, '
+                  'the open-lead limit and the escalation alerts.')
 
     objects = ActiveQuerySet.as_manager()
 
@@ -230,6 +237,7 @@ class Lead(TimeStamped, Versioned, Archivable):
         ordering = ['-id']
         indexes = [
             models.Index(fields=['owner', 'stage']),
+            models.Index(fields=['work_pool', 'owner']),
             models.Index(fields=['stage', 'next_follow_up_at']),
         ]
         constraints = [
@@ -350,7 +358,8 @@ class StageHistory(models.Model):
 
 class LeadAssignment(models.Model):
     RULES = [('manual', 'Manual'), ('round_robin', 'Round-robin'), ('source_default', 'Source default'),
-             ('import', 'Import'), ('offboarding', 'Offboarding'), ('creator', 'Creator')]
+             ('import', 'Import'), ('offboarding', 'Offboarding'), ('creator', 'Creator'),
+             ('overflow', 'Overflow (everyone was at their limit)')]
     lead = models.ForeignKey(Lead, on_delete=models.PROTECT, related_name='assignments')
     from_user = models.ForeignKey(USER, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
     to_user = models.ForeignKey(USER, null=True, blank=True, on_delete=models.PROTECT, related_name='+')

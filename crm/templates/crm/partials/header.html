@@ -88,9 +88,10 @@
             <li><a href="{% url 'crm:profile' %}" class="group text-theme-sm flex items-center gap-3 rounded-lg px-3 py-2 font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/5">{% icon 'user' 22 'text-gray-500' %} My profile and security</a></li>
             <li><a href="{% url 'crm:notification_list' %}" class="group text-theme-sm flex items-center gap-3 rounded-lg px-3 py-2 font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/5">{% icon 'bell' 22 'text-gray-500' %} Notifications</a></li>
           </ul>
-          <form method="post" action="{% url 'crm:logout' %}">{% csrf_token %}
+          {% if closeday_gate %}<a href="{% url 'crm:close_day' %}" class="group text-theme-sm mt-3 flex w-full items-center gap-3 rounded-lg px-3 py-2 font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/5">{% icon 'logout' 22 'text-gray-500' %} Close day and sign out</a>
+          {% else %}          <form method="post" action="{% url 'crm:logout' %}">{% csrf_token %}
             <button class="group text-theme-sm mt-3 flex w-full items-center gap-3 rounded-lg px-3 py-2 font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/5">{% icon 'logout' 22 'text-gray-500' %} Sign out</button>
-          </form>
+          </form>{% endif %}
         </div>
       </div>
     </div>

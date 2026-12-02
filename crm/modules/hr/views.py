@@ -13,7 +13,7 @@ from django.views.decorators.http import require_POST
 
 from crm.core import audit, india, permissions
 from crm.core.views import Filter, ListPage, StaffRequiredMixin, staff_required
-from crm.models import (Attendance, AttendanceCorrection, AuditLog, ChecklistItem, Department, Employee, Holiday, LeaveBalance,
+from crm.models import (CompanySettings, Attendance, AttendanceCorrection, AuditLog, ChecklistItem, Department, Employee, Holiday, LeaveBalance,
                         LeaveRequest, LeaveType, Shift, WorkingDayException)
 from crm.models.people import EMPLOYEE_STATUSES
 
@@ -274,6 +274,45 @@ def _att_ctx(request, me, day, is_hr, form, corr, imp, open_modal):
     return {'me': me, 'today_rec': today_rec, 'day': day, 'rows': rows, 'is_hr': is_hr, 'form': form, 'corr': corr, 'imp': imp,
             'open_modal': open_modal, 'prev': day - timedelta(days=1), 'next': day + timedelta(days=1),
             'holiday': Holiday.objects.filter(holiday_date=day).first(), 'my_month': me.attendance.filter(att_date__gte=india.month_start(day))[:31] if me else []}
+
+
+# ---------------------------------------------------------------- fines
+
+@staff_required
+def fines(request):
+    """The month's attendance fines for everyone: HR reads them and can waive one with a reason before it reaches payroll."""
+    from datetime import date
+    from decimal import Decimal
+    from crm.models import DayFine
+    from crm.modules.hr import rules
+    user = request.user
+    permissions.require(user, 'attendance', 'edit', request)
+    try:
+        month = date.fromisoformat(request.GET.get('month', '') + '-01') if request.GET.get('month') else india.month_start(india.today())
+    except ValueError:
+        month = india.month_start(india.today())
+    if request.method == 'POST':
+        try:
+            rules.waive(get_object_or_404(DayFine, pk=request.POST.get('fine')), user, request.POST.get('reason', ''))
+            messages.success(request, 'Fine waived. The employee was told.')
+        except rules.RulesError as exc:
+            messages.error(request, str(exc))
+        return redirect(f'{reverse("crm:fines")}?month={month:%Y-%m}')
+    staff = list(Employee.objects.exclude(status='exited').filter(user__isnull=False).select_related('user', 'shift'))
+    unset, covered = [], []
+    for e in staff:
+        if rules.applies(e):
+            rules.evaluate_month(e, month)
+            covered.append(e)
+        elif rules.schedule(e) is None:
+            unset.append(e)
+    rows = list(DayFine.objects.filter(day__range=(month, india.month_end(month))).select_related('employee', 'waived_by')
+                .order_by('employee__name', 'day'))
+    total = sum((f.amount for f in rows if f.charged), Decimal('0'))
+    return render(request, 'crm/hr/fines.html', {
+        'rows': rows, 'month': month, 'total': total, 'prev': india.add_months(month, -1), 'covered': len(covered), 'unset': unset,
+        'next': india.add_months(month, 1) if india.add_months(month, 1) <= india.today() else None,
+        'started': CompanySettings.get().attendance_rules_from})
 
 
 # ---------------------------------------------------------------- leave

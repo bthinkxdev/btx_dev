@@ -28,6 +28,35 @@
   <div class="card p-4"><p class="text-theme-xs text-gray-500 dark:text-gray-400">This month</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ month_text }}</p></div>
 </div>
 
+{% if att %}{% with t=att.today m=att.month %}
+<div class="card mb-6"><div class="card-header"><h2 class="card-title">Attendance rules</h2>{% if m.fines %}<span class="badge badge-red">Fines this month {{ m.fines|inr0 }}</span>{% else %}<span class="badge badge-green">No fines this month</span>{% endif %}</div>
+  <div class="card-body grid grid-cols-1 gap-6 lg:grid-cols-2">
+    <div class="space-y-2 text-sm text-gray-700 dark:text-gray-300">
+      <p><strong>Your day:</strong> {{ t.start|time:"H:i" }} to {{ t.end|time:"H:i" }}. Work {{ t.need_text }} (breaks up to {{ t.break_minutes }} minutes are allowed).</p>
+      <p><strong>Log in by {{ t.on_time_until|time:"H:i" }}.</strong> Up to {{ t.extra_until|time:"H:i" }} is excused if you told us before {{ t.on_time_until|time:"H:i" }}, {{ t.limit }} days a month. Anything else is a fine{% if t.fine_amount %} of {{ t.fine_amount|inr0 }}{% endif %}.</p>
+      {% if t.on_leave %}<p class="text-success-600">You are on approved leave today. Nothing is checked.</p>
+      {% elif not t.working_day %}<p class="text-gray-500">Today is not a working day.</p>
+      {% else %}<p>Today: {{ t.worked_text }} of {{ t.need_text }}{% if 'late' in t.notices %} · late notice given{% endif %}{% if 'short' in t.notices %} · short-day notice given{% endif %}.</p>{% endif %}
+      <p class="text-theme-xs text-gray-500">This month: {{ m.late_days }} late ({{ m.excused }} of {{ t.limit }} excused), {{ m.short_days }} short, {{ m.absent_days }} not logged in. Need leave? <a class="link" href="{% url 'crm:leave_list' %}">Apply here</a>.</p>
+    </div>
+    {% if att.form %}
+    <form method="post" action="{% url 'crm:attendance_notice' %}" class="space-y-2">{% csrf_token %}
+      <p class="text-sm font-medium text-gray-800 dark:text-white/90">Tell us in advance</p>
+      <div class="grid grid-cols-2 gap-2">
+        <select name="kind" class="input"><option value="late">I will log in late</option><option value="short">I will work fewer hours</option></select>
+        <input type="date" name="day" value="{{ today|date:'Y-m-d' }}" min="{{ today|date:'Y-m-d' }}" class="input">
+      </div>
+      <input type="text" name="note" maxlength="300" class="input" placeholder="Why (optional)">
+      <button class="btn btn-secondary btn-sm" data-loading-text="Saving…">Send notice</button>
+      <p class="text-theme-xs text-gray-500">A late notice must reach us before {{ t.on_time_until|time:"H:i" }} on that day. A short-day notice, before the day ends.</p>
+    </form>
+    {% endif %}
+  </div>
+  {% if m.rows %}<div class="table-wrap"><table class="data-table"><thead><tr><th class="th">Day</th><th class="th">What</th><th class="th">Result</th></tr></thead><tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+    {% for f in m.rows %}<tr><td class="td">{{ f.day|date:"D j M" }}</td><td class="td">{{ f.reason }}</td><td class="td">{% if f.waived_at %}<span class="badge badge-grey">Waived</span>{% elif f.excused %}<span class="badge badge-green">Excused</span>{% elif f.applied_run_id %}<span class="badge badge-grey">Taken from salary {{ f.amount|inr0 }}</span>{% else %}<span class="badge badge-red">Fine {{ f.amount|inr0 }}</span>{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>{% endif %}
+</div>
+{% endwith %}{% endif %}
 <div class="grid grid-cols-1 gap-6 xl:grid-cols-3">
   <div class="card"><div class="card-header"><h2 class="card-title">Today</h2>{% if now_day.state == 'break' %}<span class="badge badge-amber">On break</span>{% elif now_day.state == 'working' %}<span class="badge badge-green">Working</span>{% elif now_day.state == 'off' %}<span class="badge badge-grey">Logged out</span>{% endif %}</div>
     <ol class="divide-y divide-gray-100 dark:divide-gray-800">

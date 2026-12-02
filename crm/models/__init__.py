@@ -30,7 +30,7 @@ from .expenses import (  # noqa: F401
     Expense, ExpenseAllocation, ExpenseCategory, ExpensePayment, RecurringExpense, TdsChallan, Vendor,
 )
 from .people import (  # noqa: F401
-    Attendance, AttendanceCorrection, ChecklistItem, CommissionEntry, CommissionRule, Employee, Holiday,
+    Attendance, AttendanceCorrection, AttendanceNotice, DayFine, ChecklistItem, CommissionEntry, CommissionRule, Employee, Holiday,
     LeaveAdjustment, LeaveBalance, LeaveRequest, LeaveType, PayrollAdjustment, PayrollRun, Payslip,
     SalaryComponent, SalaryStructure, SalaryStructureLine, Shift, WorkingDayException,
 )
@@ -47,3 +47,5 @@ from .performance import DailyReport, StaffDayStat  # noqa: F401
 from .work import (BriefField, ClientAccess, Requirement, WorkEvent, WorkExtra, WorkNote, WorkNoteAck, WorkPackage,  # noqa: F401
                    AdCheckin, AdRecord, WorkApproval, WorkPublication, QaCheck, QaItem, WorkTask, WorkVersion, WorkVoice)
 from .operations import OperationalException  # noqa: F401
+from .closeday import DayClose, DayEvidence  # noqa: F401
+from .contact import ContactIntent  # noqa: F401
