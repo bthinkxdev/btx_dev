@@ -24,6 +24,9 @@ class EmployeeForm(VersionedModelFormMixin, CrmModelForm):
                    'login_time': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M'),
                    'logout_time': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M')}
 
+    def clean_fine_amount(self):
+        return self.cleaned_data.get('fine_amount') or 0
+
     def clean(self):
         data = super().clean()
         a, b = data.get('login_time'), data.get('logout_time')
@@ -46,6 +49,7 @@ class EmployeeForm(VersionedModelFormMixin, CrmModelForm):
         self.fields['manager'].required = False
         self.fields['department'].required = False
         self.fields['shift'].required = False
+        self.fields['fine_amount'].required = False
 
 
 class NewLoginForm(CrmForm):
