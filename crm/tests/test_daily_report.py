@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from crm.core import india
-from crm.models import (AuditLog, Client, DailyReport, FollowUp, Lead, LeadActivity, Payment, Task)
+from crm.models import (AuditLog, Client, DailyReport, Employee, FollowUp, Lead, LeadActivity, Payment, Task)
 from crm.modules.performance import daily
 from crm.modules.worktime import services as wt
 
@@ -365,3 +365,41 @@ class HrViewTests(ReportCase):
         self.assertIn(reverse('crm:daily_board'), self.client.get(reverse('crm:my_day')).content.decode())
         self.login('sales')
         self.assertNotIn(reverse('crm:daily_board'), self.client.get(reverse('crm:my_day')).content.decode())
+
+
+class ProfileTabTests(ReportCase):
+    """Admin and HR read a person's days from the staff profile, filtered by date."""
+
+    def setUp(self):
+        super().setUp()
+        self.emp = Employee.objects.create(user=self.u['sales'], code='E1', name='Sales', work_email='s@e.test', joining_date=date(2026, 1, 5))
+        self.report = self.busy_day()
+        self.url = reverse('crm:employee_detail', args=[self.emp.pk]) + f'?tab=daily&from={DAY:%Y-%m-%d}&to={DAY:%Y-%m-%d}'
+
+    def test_hr_and_admin_see_the_days_figures_and_the_full_report(self):
+        for who in ('hr', 'owner'):
+            self.login(who)
+            page = self.client.get(self.url)
+            self.assertContains(page, self.report.code)
+            self.assertContains(page, 'Calls 3 (2)')
+            self.assertEqual(page.context['history']['totals']['calls'], 3)
+        self.assertTrue(AuditLog.objects.filter(action='dailyreport.viewed').exists())
+
+    def test_the_date_filter_leaves_other_days_out(self):
+        other = DAY - timedelta(days=7)
+        self.login('hr')
+        page = self.client.get(reverse('crm:employee_detail', args=[self.emp.pk]) + f'?tab=daily&from={other:%Y-%m-%d}&to={other:%Y-%m-%d}')
+        self.assertNotContains(page, self.report.code)
+
+    def test_today_shows_so_far_figures_before_signing_out_and_saves_nothing(self):
+        wt.on_login(self.u['sales'])
+        saved = DailyReport.objects.count()
+        got = daily.history(self.u['sales'], india.today(), india.today())
+        self.assertTrue(got['rows'][0]['live'])
+        self.assertEqual(DailyReport.objects.count(), saved)
+
+    def test_other_people_cannot_open_it(self):
+        for who in ('sales_b', 'sales'):
+            self.login(who)
+            page = self.client.get(self.url)
+            self.assertNotContains(page, self.report.code, status_code=page.status_code)

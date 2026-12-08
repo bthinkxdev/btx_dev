@@ -137,7 +137,7 @@
 </div>
 
 {% if mode == 'individual' %}
-<div class="card mb-5"><div class="card-header"><h2 class="card-title">Daily reports</h2><span class="muted">One per day, newest first. Open one to read it or check its code.</span></div>
+<div class="card mb-5"><div class="card-header"><h2 class="card-title">Daily reports</h2><span class="muted">One per day, newest first. Open one to read it or check its code.</span>{% if employee and is_hr %}<a class="link text-sm" href="{% url 'crm:employee_detail' employee.pk %}?tab=daily">See with numbers and filter</a>{% endif %}</div>
   <ul class="divide-y divide-gray-100 dark:divide-gray-800">
     {% for r in daily_reports %}<li class="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-sm"><a class="font-medium text-gray-800 hover:text-brand-500 dark:text-white/90" href="{% url 'crm:daily_report' r.pk %}">{{ r.day|date:"D j M Y" }}</a><span class="text-gray-600 dark:text-gray-400">{{ r.data.time.worked }} worked{% if r.seq > 1 %} · version {{ r.seq }}{% endif %}</span><span class="font-mono text-theme-xs text-gray-500">{{ r.code }}</span></li>
     {% empty %}<li class="px-5 py-5 text-sm text-gray-500">No report in this period. A report is made each time the person signs out.</li>{% endfor %}

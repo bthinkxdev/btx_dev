@@ -237,6 +237,59 @@ def mark_shown(report: DailyReport) -> None:
     DailyReport.objects.filter(pk=report.pk, shown_at__isnull=True).update(shown_at=timezone.now())
 
 
+MAX_HISTORY_DAYS = 93
+
+
+def history(user, start: date, end: date, now: datetime | None = None) -> dict:
+    """One person's days between two dates, newest first, with totals: the saved report of each day, today's figures so far when
+    they have not signed out yet, and the working days that have no report. Reads only; nothing is saved."""
+    from crm.models import Employee, WorkPeriod
+    from crm.modules.hr import rules
+    from crm.modules.worktime import services as wt
+    now = now or timezone.now()
+    today = wt.local_day(now)
+    end = min(end, today)
+    start = max(start, end - timedelta(days=MAX_HISTORY_DAYS - 1))
+    latest = {}
+    for r in DailyReport.objects.filter(user=user, day__range=(start, end)).order_by('seq'):
+        latest[r.day] = r
+    logins = wt.range_summaries([user.pk], start, end, now).get(user.pk, {}) if end >= start else {}
+    emp = Employee.objects.filter(user=user).first()
+    first = max(start, emp.joining_date) if emp else start
+    recording_since = WorkPeriod.objects.order_by('day').values_list('day', flat=True).first()
+    if recording_since:
+        first = max(first, recording_since)
+    working = set(india.working_days_list(first, end)) if recording_since and end >= first else set()
+    away = rules.leave_days(emp, start, end) if emp and end >= start else set()
+    rows = []
+    totals = {'reports': 0, 'worked_seconds': 0, 'calls': 0, 'connected': 0, 'meetings': 0, 'fu_done': 0, 'won': 0,
+              'collected': ZERO}
+    for day in sorted(set(latest) | set(logins) | working, reverse=True):
+        report, s = latest.get(day), logins.get(day)
+        row = {'day': day, 'report': report, 'data': None, 'text': '', 'live': False, 'note': ''}
+        if day == today and s and (report is None or s['state'] in ('working', 'break')):
+            row['data'] = build(user, day, now)
+            row['text'], row['live'], row['report'] = render(row['data']), True, None
+        elif report is not None:
+            row['data'], row['text'] = report.data, report.text
+        elif s:
+            row['note'] = f"Logged in, no report saved ({s['worked_text']} worked)"
+        else:
+            row['note'] = 'On leave' if day in away else 'No login'
+        d = row['data']
+        if d:
+            totals['reports'] += 1
+            totals['worked_seconds'] += d['time'].get('worked_seconds', 0)
+            sales = d.get('sales_data')
+            if sales:
+                for key in ('calls', 'connected', 'meetings', 'fu_done', 'won'):
+                    totals[key] += sales[key]
+                totals['collected'] += Decimal(sales['collected'])
+        rows.append(row)
+    totals['worked_text'] = wt.fmt_hm(totals['worked_seconds'])
+    return {'rows': rows, 'totals': totals, 'start': start, 'end': end}
+
+
 def pending_for(user) -> DailyReport | None:
     """An earlier day's report the person has never been shown (their day was closed for them, not by them)."""
     from crm.modules.worktime import services as wt

@@ -119,7 +119,11 @@ def employee_detail(request, pk):
     tab = request.GET.get('tab', 'overview')
     if tab == 'payroll' and not (permissions.can_see(user, 'salary') or is_self):
         permissions.denied(user, 'payroll', 'view', request, detail='salary tab')
-    ctx = {'e': e, 'tab': tab, 'hr': hr, 'is_self': is_self, 'can_edit': permissions.has_perm(user, 'employees', 'edit'),
+    from crm.modules.performance.views import can_view as can_see_reports
+    show_reports = bool(e.user_id and can_see_reports(user, e.user))
+    if tab == 'daily' and not show_reports:
+        permissions.denied(user, 'employees', 'view', request, detail='daily reports tab')
+    ctx = {'e': e, 'tab': tab, 'show_reports': show_reports, 'hr': hr, 'is_self': is_self, 'can_edit': permissions.has_perm(user, 'employees', 'edit'),
            'show_tax': permissions.can_see(user, 'tax_ids'), 'show_bank': permissions.can_see(user, 'bank_details'),
            'show_salary': permissions.can_see(user, 'salary') or is_self,
            'revealed': request.session.get(f'reveal:{e.pk}', []),
@@ -129,6 +133,14 @@ def employee_detail(request, pk):
            'checklist': e.checklist.select_related('owner', 'done_by'), 'open_modal': request.GET.get('modal', '')}
     if tab == 'attendance':
         ctx['attendance'] = svc.attendance_history(e)
+    elif tab == 'daily':
+        from crm.modules.performance import daily, metrics
+        period = metrics.period_from(request.GET)
+        ctx.update(period=period, history=daily.history(e.user, period.start, period.end), today=india.today(),
+                   ranges=[('today', 'Today'), ('week', 'This week'), ('last_week', 'Last week'), ('month', 'This month'),
+                           ('last_month', 'Last month')])
+        audit.log('dailyreport.viewed', actor=user, object_type='user', object_id=str(e.user_id), object_repr=e.name[:200],
+                  changes={'period': period.label})
     elif tab == 'leave':
         year = india.today().year
         ctx['balances'] = [svc.balance(e, lt, year) for lt in LeaveType.objects.filter(is_active=True)]
