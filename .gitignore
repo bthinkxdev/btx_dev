@@ -31,6 +31,8 @@ env/
 local_settings.py
 db.sqlite3
 db.sqlite3-journal
+# Lead lists written by crm_delete_leads (customer contact details)
+lost-leads-*.xlsx
 media/
 private_media/
 staticfiles/

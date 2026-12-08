@@ -5,6 +5,7 @@ from pathlib import Path
 
 from django.core.management import CommandError, call_command
 from django.utils import timezone
+from openpyxl import load_workbook
 
 from crm.models import FollowUp, Lead, LeadActivity, LeadAssignment, LeadSource, Notification, StageHistory
 
@@ -63,6 +64,36 @@ class DeleteLeadsTests(CrmTestCase):
         call_command('loaddata', str(backup), verbosity=0)
         self.assertEqual(Lead.objects.get().pk, gone.pk)
         self.assertEqual((FollowUp.objects.count(), LeadActivity.objects.count()), (1, 1))
+
+    def test_lost_leads_go_to_excel_and_then_leave_the_list(self):
+        gone = self.lead(self.other, stage='lost', lost_reason='price', lost_notes='=1+1')
+        also = self.lead(self.places, stage='lost', lost_reason='no_response')
+        billed = self.lead(self.other, stage='lost', lost_reason='price', client=self.client_obj)
+        open_one = self.lead(self.other)
+
+        def run(*args):
+            out = StringIO()
+            call_command('crm_delete_leads', '--lost', *args, '--backup-dir', str(self.folder),
+                         '--excel-dir', str(self.folder), stdout=out)
+            return out.getvalue()
+
+        run()
+        self.assertEqual(Lead.objects.count(), 4)
+        excel, = self.folder.glob('*.xlsx')
+        rows = list(load_workbook(excel).active.values)
+        self.assertEqual([r[0] for r in rows[1:]], [gone.pk, also.pk, billed.pk])
+        self.assertEqual([r[-1] for r in rows[1:]], ['Delete', 'Delete', 'Archive (linked to a client)'])
+        self.assertEqual((rows[1][3], rows[1][11]), ('+919876500000', "'=1+1"))
+        excel.unlink()
+
+        self.assertIn('Deleted 2 leads', run('--apply'))
+        self.assertEqual(set(Lead.objects.values_list('pk', flat=True)), {billed.pk, open_one.pk})
+        self.assertIsNotNone(Lead.objects.get(pk=billed.pk).archived_at)
+        self.assertEqual(len(list(self.folder.glob('*.xlsx'))), 1)
+
+    def test_a_source_or_lost_is_required(self):
+        with self.assertRaises(CommandError):
+            call_command('crm_delete_leads')
 
     def test_unknown_source_is_refused(self):
         with self.assertRaises(CommandError):
