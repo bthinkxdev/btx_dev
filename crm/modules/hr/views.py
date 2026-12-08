@@ -263,15 +263,13 @@ def attendance(request):
 
 def _att_ctx(request, me, day, is_hr, form, corr, imp, open_modal):
     today_rec = Attendance.objects.filter(employee=me, att_date=india.today()).first() if me else None
-    rows = []
     if is_hr or permissions.get_scope(request.user, 'attendance', 'view') in ('team', 'department', 'company'):
         emps = Employee.objects.exclude(status='exited')
     else:
         emps = Employee.objects.filter(Q(pk=me.pk if me else 0) | Q(manager=me)).exclude(status='exited') if me else Employee.objects.none()
-    recs = {a.employee_id: a for a in Attendance.objects.filter(att_date=day, employee__in=emps)}
-    for e in emps.order_by('name'):
-        rows.append({'e': e, 'a': recs.get(e.pk)})
-    return {'me': me, 'today_rec': today_rec, 'day': day, 'rows': rows, 'is_hr': is_hr, 'form': form, 'corr': corr, 'imp': imp,
+    rows = svc.day_register(emps.select_related('shift').order_by('name'), day)
+    mine = svc.day_register([me], india.today())[0] if me else None
+    return {'me': me, 'mine': mine, 'today_rec': today_rec, 'day': day, 'rows': rows, 'is_hr': is_hr, 'form': form, 'corr': corr, 'imp': imp,
             'open_modal': open_modal, 'prev': day - timedelta(days=1), 'next': day + timedelta(days=1),
             'holiday': Holiday.objects.filter(holiday_date=day).first(), 'my_month': me.attendance.filter(att_date__gte=india.month_start(day))[:31] if me else []}
 

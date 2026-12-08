@@ -404,18 +404,18 @@ def delivery(request, rng: Range) -> dict:
 
 
 def hr(request, rng: Range) -> dict:
-    from crm.models import Attendance, Employee, LeaveRequest, PayrollRun
+    from crm.models import Employee, LeaveRequest, PayrollRun
     user = request.user
     today = india.today()
     cards, on_leave, joiners, exits = [], [], [], []
     if permissions.has_perm(user, 'attendance', 'view') and permissions.get_scope(user, 'attendance', 'view') != 'own':
         active = Employee.objects.exclude(status='exited').filter(joining_date__lte=today)
-        att = Attendance.objects.filter(att_date=today, employee__in=active)
-        marked = att.count()
-        present = att.filter(status__in=['present', 'half_day', 'wfh']).count()
+        from crm.modules.hr.services import day_register
+        register = day_register(active.select_related('shift'), today)
+        present = sum(r['status'] in ('present', 'half_day', 'wfh') for r in register)
         href = reverse('crm:attendance') + f'?date={today.isoformat()}'
         cards += [Card('present', 'Present today', present, href, 'count', 'check', f'{today:%d %b}', sub=f'of {active.count()} employees'),
-                  Card('unmarked', 'Not marked yet', max(active.count() - marked, 0), href, 'count', 'clock', f'{today:%d %b}')]
+                  Card('unmarked', 'Not logged in yet', sum(not r['status'] for r in register), href, 'count', 'clock', f'{today:%d %b}')]
     if permissions.has_perm(user, 'leave', 'approve'):
         pending = LeaveRequest.objects.filter(status='pending').count()
         cards.append(Card('leave_pending', 'Leave requests pending', pending, reverse('crm:hr_approvals'), 'count', 'leave',

@@ -445,3 +445,42 @@ class JobAndPageTests(RulesCase):
                                     days=Decimal('1'), reason='Away', status='approved')
         self.assertNotIn(self.u['sales'].pk, {p.user_id for p in leads.eligible_profiles()})
         self.assertEqual(rules.on_leave_ids([self.u['sales'].pk]), {self.u['sales'].pk})
+
+
+class RegisterTests(RulesCase):
+    """The Attendance page fills itself from logins; what HR marks still wins."""
+
+    def row(self, day):
+        return next(r for r in hs.day_register([self.e], day) if r['e'].pk == self.e.pk)
+
+    def test_a_person_who_logged_in_shows_as_present_without_anyone_marking_them(self):
+        d = self.days[0]
+        self.work(d, start=(11, 40), end=(20, 40))
+        r = self.row(d)
+        self.assertEqual((r['status'], r['from_login'], r['check_in'], r['check_out'], r['late']),
+                         ('present', True, time(11, 40), time(20, 40), True))
+        self.assertFalse(Attendance.objects.filter(employee=self.e).exists())        # shown, not written: payroll is untouched
+
+    def test_someone_still_working_today_is_present(self):
+        today = india.today()
+        WorkPeriod.objects.create(user=self.u['sales'], day=today, started_at=timezone.now(), last_activity_at=timezone.now())
+        r = self.row(today)
+        self.assertEqual((r['status'], r['still_working'], r['check_out']), ('present', True, None))
+
+    def test_what_hr_marked_wins_over_the_login(self):
+        d = self.days[0]
+        self.work(d)
+        Attendance.objects.create(employee=self.e, att_date=d, status='half_day', marked_by=self.u['hr'])
+        self.assertEqual(self.row(d)['status'], 'half_day')
+
+    def test_no_login_says_so(self):
+        self.assertEqual(self.row(self.days[0])['empty'], 'No login')
+
+    def test_the_page_and_the_dashboard_show_the_login(self):
+        today = india.today()
+        WorkPeriod.objects.create(user=self.u['sales'], day=today, started_at=timezone.now(), last_activity_at=timezone.now())
+        self.login('hr')
+        page = self.client.get(reverse('crm:attendance'))
+        self.assertContains(page, 'from login')
+        self.assertContains(page, 'still working')
+        self.assertEqual(self.client.get(reverse('crm:hr_dashboard')).status_code, 200)

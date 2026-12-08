@@ -256,6 +256,49 @@ def mark(e: Employee, actor, *, on: date, status: str, check_in=None, check_out=
     return a
 
 
+def day_register(emps, day: date) -> list[dict]:
+    """Each person's day: what HR marked, otherwise what their login and approved leave show. Nothing is written, so payroll
+    still counts only what HR marked."""
+    from crm.models import CompanySettings
+    from crm.modules.hr import rules
+    from crm.modules.worktime import services as wt
+    emps = list(emps)
+    uids = [e.user_id for e in emps if e.user_id]
+    recs = {a.employee_id: a for a in Attendance.objects.filter(att_date=day, employee__in=emps)}
+    logins = wt.range_summaries(uids, day, day)
+    away = rules.on_leave_ids(uids, day)
+    today, working_day = india.today(), india.is_working_day(day)
+    grace = timedelta(minutes=CompanySettings.get().late_grace_minutes)
+    rows = []
+    for e in emps:
+        a, s = recs.get(e.pk), logins.get(e.user_id, {}).get(day)
+        row = {'e': e, 'a': a, 'status': a.status if a else '', 'label': a.get_status_display() if a else '',
+               'check_in': a.check_in if a else None, 'check_out': a.check_out if a else None, 'late': bool(a and a.is_late),
+               'from_login': False, 'still_working': False, 'empty': ''}
+        if s and not (a and a.check_in):
+            first = timezone.localtime(s['first_in'])
+            row.update(from_login=True, check_in=first.time(), still_working=s['state'] in ('working', 'break'),
+                       check_out=timezone.localtime(s['last_out']).time() if s['last_out'] else None)
+            sched = rules.schedule(e)
+            if sched:
+                row['late'] = first.replace(tzinfo=None) > datetime.combine(day, sched[0]) + grace
+            if not a:
+                row.update(status='present', label='Present')
+        elif not a:
+            if e.user_id in away:
+                row.update(status='leave', label='Leave')
+            elif not working_day:
+                row['empty'] = 'Day off'
+            elif day == today:
+                row['empty'] = 'Not logged in yet'
+            elif day < today:
+                row['empty'] = 'No login'
+            else:
+                row['empty'] = '—'
+        rows.append(row)
+    return rows
+
+
 def self_check(e: Employee, actor, direction: str) -> Attendance:
     now = timezone.localtime()
     a = Attendance.objects.filter(employee=e, att_date=now.date()).first()
