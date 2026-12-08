@@ -128,7 +128,7 @@ def employee_detail(request, pk):
            'offboard': OffboardForm(prefix='off', initial={'last_day': india.today() + timedelta(days=30)}), 'reveal': RevealForm(prefix='rv'),
            'checklist': e.checklist.select_related('owner', 'done_by'), 'open_modal': request.GET.get('modal', '')}
     if tab == 'attendance':
-        ctx['attendance'] = e.attendance.all()[:62]
+        ctx['attendance'] = svc.attendance_history(e)
     elif tab == 'leave':
         year = india.today().year
         ctx['balances'] = [svc.balance(e, lt, year) for lt in LeaveType.objects.filter(is_active=True)]

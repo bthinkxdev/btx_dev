@@ -484,3 +484,44 @@ class RegisterTests(RulesCase):
         self.assertContains(page, 'from login')
         self.assertContains(page, 'still working')
         self.assertEqual(self.client.get(reverse('crm:hr_dashboard')).status_code, 200)
+
+    def history(self):
+        return {r['day']: r for r in hs.attendance_history(self.e)}
+
+    def recent_working_days(self, n):
+        today = india.today()
+        return india.working_days_list(today - timedelta(days=21), today - timedelta(days=1))[-n:]
+
+    def test_the_employee_tab_lists_logins_missed_days_and_what_hr_marked(self):
+        a, b, c = self.recent_working_days(3)
+        self.work(a, start=(11, 40), end=(20, 40))
+        Attendance.objects.create(employee=self.e, att_date=c, status='half_day', marked_by=self.u['hr'])
+        h = self.history()
+        self.assertEqual((h[a]['status'], h[a]['from_login'], h[a]['late']), ('present', True, True))
+        self.assertEqual(h[b]['empty'], 'No login')
+        self.assertEqual(h[c]['status'], 'half_day')
+        self.assertEqual(list(h), sorted(h, reverse=True))
+
+    def test_days_off_and_days_before_logins_were_recorded_are_left_out(self):
+        a, b = self.recent_working_days(2)
+        self.work(b)
+        h = self.history()
+        self.assertNotIn(a, h)                                           # nothing was recording yet
+        self.assertFalse([d for d in h if d.weekday() >= 5])
+
+    def test_nobody_is_late_on_a_day_off(self):
+        sat = india.today() - timedelta(days=1)
+        while sat.weekday() != 5:
+            sat -= timedelta(days=1)
+        self.work(sat, start=(14, 0), end=(16, 0), brk=0)
+        r = self.history()[sat]
+        self.assertEqual((r['status'], r['late']), ('present', False))
+
+    def test_the_tab_opens_and_shows_the_login(self):
+        today = india.today()
+        WorkPeriod.objects.create(user=self.u['sales'], day=today, started_at=timezone.now(), last_activity_at=timezone.now())
+        for who in ('hr', 'sales'):
+            self.login(who)
+            page = self.client.get(reverse('crm:employee_detail', args=[self.e.pk]) + '?tab=attendance')
+            self.assertContains(page, 'from login')
+            self.assertContains(page, 'still working')

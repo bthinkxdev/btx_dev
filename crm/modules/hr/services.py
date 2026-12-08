@@ -256,9 +256,41 @@ def mark(e: Employee, actor, *, on: date, status: str, check_in=None, check_out=
     return a
 
 
+def _register_row(e: Employee, day: date, a, s, *, tracked: bool, on_leave: bool, working_day: bool, grace: timedelta) -> dict:
+    """One person on one day: what HR marked, otherwise what their login and approved leave show."""
+    from crm.modules.hr import rules
+    row = {'e': e, 'a': a, 'day': day, 'status': a.status if a else '', 'label': a.get_status_display() if a else '',
+           'check_in': a.check_in if a else None, 'check_out': a.check_out if a else None, 'late': bool(a and a.is_late),
+           'from_login': False, 'still_working': False, 'empty': ''}
+    if s and not (a and a.check_in):
+        first = timezone.localtime(s['first_in'])
+        row.update(from_login=True, check_in=first.time(), still_working=s['state'] in ('working', 'break'),
+                   check_out=timezone.localtime(s['last_out']).time() if s['last_out'] else None)
+        sched = rules.schedule(e)
+        # Nobody is late on a day off, on leave, or on a day HR marked as something else than a normal day.
+        if sched and working_day and not on_leave and not (a and a.status in rules.EXEMPT_STATUSES):
+            row['late'] = first.replace(tzinfo=None) > datetime.combine(day, sched[0]) + grace
+        if not a:
+            row.update(status='present', label='Present')
+    elif not a:
+        today = india.today()
+        if on_leave and working_day:
+            row.update(status='leave', label='Leave')
+        elif not working_day:
+            row['empty'] = 'Day off'
+        elif not tracked:
+            row['empty'] = 'Not marked'      # no login to read: the owner, or a person without an account
+        elif day == today:
+            row['empty'] = 'Not logged in yet'
+        elif day < today:
+            row['empty'] = 'No login'
+        else:
+            row['empty'] = '—'
+    return row
+
+
 def day_register(emps, day: date) -> list[dict]:
-    """Each person's day: what HR marked, otherwise what their login and approved leave show. Nothing is written, so payroll
-    still counts only what HR marked."""
+    """Everyone on one day. Nothing is written, so payroll still counts only what HR marked."""
     from crm.models import CompanySettings
     from crm.modules.hr import rules
     from crm.modules.worktime import services as wt
@@ -267,35 +299,36 @@ def day_register(emps, day: date) -> list[dict]:
     recs = {a.employee_id: a for a in Attendance.objects.filter(att_date=day, employee__in=emps)}
     logins = wt.range_summaries(uids, day, day)
     away = rules.on_leave_ids(uids, day)
-    today, working_day = india.today(), india.is_working_day(day)
+    working_day = india.is_working_day(day)
     grace = timedelta(minutes=CompanySettings.get().late_grace_minutes)
+    return [_register_row(e, day, recs.get(e.pk), logins.get(e.user_id, {}).get(day), tracked=bool(e.user_id and wt.tracked(e.user)),
+                          on_leave=e.user_id in away, working_day=working_day, grace=grace) for e in emps]
+
+
+def attendance_history(e: Employee, days: int = 62) -> list[dict]:
+    """One person's recent days, newest first, built like the register. Leave already recorded for coming days is listed too.
+    Days off with nothing on them are left out, and so are empty days from before the system started recording logins."""
+    from crm.models import CompanySettings, WorkPeriod
+    from crm.modules.hr import rules
+    from crm.modules.worktime import services as wt
+    today = india.today()
+    start = max(today - timedelta(days=days - 1), e.joining_date)
+    end = min(today, e.last_working_day) if e.last_working_day else today
+    recs = {a.att_date: a for a in e.attendance.filter(att_date__gte=start)}
+    logins = wt.range_summaries([e.user_id], start, today).get(e.user_id, {}) if e.user_id else {}
+    away = rules.leave_days(e, start, end) if end >= start else set()
+    working = set(india.working_days_list(start, end)) if end >= start else set()
+    tracked = bool(e.user_id and wt.tracked(e.user))
+    recording_since = WorkPeriod.objects.order_by('day').values_list('day', flat=True).first()
+    grace = timedelta(minutes=CompanySettings.get().late_grace_minutes)
+    wanted = {start + timedelta(days=i) for i in range((end - start).days + 1)} | set(recs) | set(logins)
     rows = []
-    for e in emps:
-        a, s = recs.get(e.pk), logins.get(e.user_id, {}).get(day)
-        row = {'e': e, 'a': a, 'status': a.status if a else '', 'label': a.get_status_display() if a else '',
-               'check_in': a.check_in if a else None, 'check_out': a.check_out if a else None, 'late': bool(a and a.is_late),
-               'from_login': False, 'still_working': False, 'empty': ''}
-        if s and not (a and a.check_in):
-            first = timezone.localtime(s['first_in'])
-            row.update(from_login=True, check_in=first.time(), still_working=s['state'] in ('working', 'break'),
-                       check_out=timezone.localtime(s['last_out']).time() if s['last_out'] else None)
-            sched = rules.schedule(e)
-            if sched:
-                row['late'] = first.replace(tzinfo=None) > datetime.combine(day, sched[0]) + grace
-            if not a:
-                row.update(status='present', label='Present')
-        elif not a:
-            if e.user_id in away:
-                row.update(status='leave', label='Leave')
-            elif not working_day:
-                row['empty'] = 'Day off'
-            elif day == today:
-                row['empty'] = 'Not logged in yet'
-            elif day < today:
-                row['empty'] = 'No login'
-            else:
-                row['empty'] = '—'
-        rows.append(row)
+    for day in sorted(wanted, reverse=True):
+        a, s = recs.get(day), logins.get(day)
+        row = _register_row(e, day, a, s, tracked=tracked, on_leave=day in away, working_day=day in working or day > end, grace=grace)
+        nothing_to_say = not row['status'] and not (day in working and tracked and recording_since and day >= recording_since)
+        if not nothing_to_say:
+            rows.append(row)
     return rows
 
 
