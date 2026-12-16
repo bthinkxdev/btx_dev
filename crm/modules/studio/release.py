@@ -35,7 +35,7 @@ def items_for(category: str):
 
 def qa_state(task) -> dict:
     """Where the quality check stands for the latest version of the work."""
-    items = list(items_for(task.category))
+    items = list(items_for(task.category)) if task.has_client_step else []     # the check is for work a client will see
     version = task.latest_edit()
     if not items:
         return {'required': False, 'complete': True, 'version': version, 'rows': [], 'passed': 0, 'total': 0}
@@ -91,7 +91,7 @@ def require_qa(task):
 # ---------------------------------------------------------------- publishing
 
 def can_plan(user, task) -> bool:
-    return 'C' in svc.actor_kinds(user, task)
+    return task.has_client_step and 'C' in svc.actor_kinds(user, task)
 
 
 def can_publish(user, task) -> bool:
@@ -140,7 +140,7 @@ def mark_published(pub, actor, *, url: str = '', note: str = '') -> WorkPublicat
         ev = svc._event(a.requirement, 'published', actor, f'{svc.name_of(actor)} published it on {PUB_LABELS[p.channel]}.' + (f' {url}' if url else ''), task=a,
                    visibility='client', client_summary=f'It is live on {PUB_LABELS[p.channel]}.' + (f' {url}' if url else ''), new=p.channel)
         audit.log('work.published', a, actor=actor, changes={'channel': p.channel, 'url': url})
-        svc._tell(svc.client_users(a.client), actor, f'{a.number} is live on {PUB_LABELS[p.channel]}', url or '', a,
+        svc._tell(svc.clients_of(a), actor, f'{a.number} is live on {PUB_LABELS[p.channel]}', url or '', a,
                   ev, 'work_published_client')
     return p
 

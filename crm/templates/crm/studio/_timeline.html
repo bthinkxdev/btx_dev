@@ -9,7 +9,7 @@
     {% if e.field and e.old_value != e.new_value and e.kind != 'status' and e.kind != 'comment' %}
       <p class="mt-1 text-theme-xs text-gray-500 dark:text-gray-400">Was: <span class="text-gray-700 dark:text-gray-300">{{ e.old_value|default:"nothing"|truncatechars:160 }}</span><br>Now: <span class="text-gray-700 dark:text-gray-300">{{ e.new_value|default:"nothing"|truncatechars:160 }}</span></p>
     {% endif %}
-    {% if e.reason and e.kind != 'comment' %}<p class="mt-1 text-theme-xs text-gray-600 dark:text-gray-400">Reason: {{ e.reason }}</p>{% endif %}
+    {% if e.reason and e.kind != 'comment' %}<p class="mt-1 whitespace-pre-line text-theme-xs text-gray-600 dark:text-gray-400">{% if e.kind == 'status' and e.new_value == 'internal_review' %}Note{% else %}Reason{% endif %}: {{ e.reason }}</p>{% endif %}
     <p class="mt-0.5 text-theme-xs text-gray-500 dark:text-gray-400">{% if e.actor_name %}{{ e.actor_name }}{% if e.actor_role and not is_client %} · {{ e.actor_role }}{% elif e.actor_role == 'Client' %} · You{% endif %} · {% endif %}{{ e.created_at|dt }}</p>
   </li>
   {% empty %}<li class="text-sm text-gray-500">Nothing has happened yet.</li>{% endfor %}

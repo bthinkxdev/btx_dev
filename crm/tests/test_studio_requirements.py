@@ -107,7 +107,7 @@ class ClientRequestTests(RequirementCase):
         self.assertEqual((req.category, req.source, req.on_behalf), ('creative', 'portal', False))
         self.assertTrue(req.number.startswith('SUB-'))
         task = req.tasks.get()
-        self.assertEqual((task.category, task.status, task.title, task.number), ('creative', 'new', 'Diwali offer poster', 'TSK-0001'))
+        self.assertEqual((task.category, task.status, task.title, task.number), ('creative', 'new', 'Diwali offer poster', '#111'))
         self.assertEqual(task.coordinator_id, self.u['sales'].pk)                       # the client's owner coordinates
         self.assertEqual((req.title, req.platforms, req.priority), ('Diwali offer poster', 'Instagram', 'normal'))
         self.assertEqual(req.brief[0]['value'], 'Poster')
@@ -589,7 +589,7 @@ class RolesAndCompatibilityTests(RequirementCase):
 
     def test_the_old_photo_flow_is_untouched(self):
         t = self.tasks(self.submit(n=1))[0]
-        self.assertEqual((t.category, t.number), ('photo_edit', 'IMG-0001'))
+        self.assertEqual((t.category, t.number), ('photo_edit', '#111'))
         svc.assign(t, self.editor, self.u['sales'])
         t.refresh_from_db()
         self.assertEqual(t.status, 'assigned')

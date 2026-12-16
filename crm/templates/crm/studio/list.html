@@ -1,8 +1,8 @@
 {% extends "crm/base.html" %}{% load crm_tags %}
-{% block title %}{% if is_client %}My work{% else %}All work{% endif %}{% endblock %}
+{% block title %}{% if is_client %}My work{% else %}All tasks{% endif %}{% endblock %}
 {% block page_header %}
 <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
-  <div><h1 class="page-title">{% if is_client %}My work{% else %}All work{% endif %} <span class="ml-1 text-base font-normal text-gray-500 dark:text-gray-400">({{ total }})</span></h1>
+  <div><h1 class="page-title">{% if is_client %}My work{% else %}All tasks{% endif %} <span class="ml-1 text-base font-normal text-gray-500 dark:text-gray-400">({{ total }})</span></h1>
     <p class="muted mt-1">{% if is_client %}Tap any item to see how it is going.{% else %}Each item is tracked on its own.{% endif %}</p></div>
   <div class="flex flex-wrap gap-2">
     {% include "crm/studio/_share.html" with share_title="Work list" %}

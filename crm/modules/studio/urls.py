@@ -5,6 +5,9 @@ from . import views
 urlpatterns = [
     path('studio/', views.home, name='studio_home'),
     path('studio/list/', views.WorkList.as_view(), name='studio_list'),
+    path('studio/mine/', views.mine, name='studio_mine'),
+    path('studio/mine/live/', views.mine_live, name='studio_mine_live'),
+    path('studio/mine/add/', views.quick_task, name='studio_quick'),
     path('studio/new/', views.new_request, name='studio_new'),
     path('studio/new/<slug:category>/', views.new_request_form, name='studio_new_form'),
     path('studio/settings/questions/', views.brief_settings, name='studio_brief_settings'),

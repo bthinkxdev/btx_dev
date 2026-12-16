@@ -52,7 +52,7 @@ Expenses: /crm/expenses/ (read)  /crm/expenses/new/  /crm/expenses/recurring/  V
 Staff: /crm/hr/employees/  /crm/hr/employees/new/  /crm/hr/leave/  /crm/hr/attendance/  /crm/hr/holidays/  /crm/hr/approvals/  Working time: /crm/time/team/  Performance: /crm/people/performance/  /crm/people/reports/
 Payroll: /crm/payroll/  /crm/payroll/structures/  /crm/payroll/commissions/
 Accounts: /crm/accounting/  /crm/accounting/accounts/  /crm/accounting/journals/  /crm/accounting/profit-and-loss/  /crm/accounting/balance-sheet/  /crm/banking/accounts/  Reports: /crm/reports/
-Approvals: /crm/approvals/  Deliverables: /crm/deliverables/  /crm/deliverables/mine/  Studio: /crm/studio/list/  /crm/studio/new/  /crm/studio/upload/  /crm/studio/requirements/  /crm/studio/packages/
+Approvals: /crm/approvals/  Deliverables: /crm/deliverables/  /crm/deliverables/mine/  Task Centre: /crm/studio/list/  /crm/studio/new/  /crm/studio/upload/  /crm/studio/requirements/  /crm/studio/packages/
 Careers: /crm/careers/  /crm/careers/new/  /crm/careers/applications/  /crm/careers/interviews/  Webinars: /crm/webinars/  /crm/webinars/new/  /crm/webinars/registrations/  Website works: /crm/works/  /crm/works/new/
 Business goals: /crm/business-staff/goals/  Business plan: /crm/business-staff/plan/  Today's overview: /crm/dashboards/owner/  Notifications: /crm/notifications/
 Settings: /crm/settings/company/  /crm/settings/policy/  /crm/settings/tax/  /crm/settings/users/  /crm/settings/roles/  /crm/settings/teams/  /crm/settings/templates/  /crm/settings/jobs/  /crm/settings/audit/ (read)  /crm/settings/security/"""

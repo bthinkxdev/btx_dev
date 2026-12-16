@@ -1,0 +1,13 @@
+{% load crm_tags %}{% comment %}The task as a message ready to paste into WhatsApp. Team only: share_text is empty for a client login.{% endcomment %}
+<div x-data="{ ok: false }" class="inline-flex flex-wrap gap-2">
+  <textarea x-ref="msg" class="sr-only" readonly tabindex="-1" aria-hidden="true">{{ share_text }}</textarea>
+  <button type="button" class="btn btn-secondary btn-sm"
+    @click="(async () => {
+      const text = $refs.msg.value;
+      try { await navigator.clipboard.writeText(text); ok = true; setTimeout(() => ok = false, 2200); }
+      catch (e) { window.prompt('Copy this message', text); }
+    })()">
+    {% icon 'document' 16 %} <span class="ml-1" x-text="ok ? 'Message copied' : 'Copy message'">Copy message</span>
+  </button>
+  <a class="btn btn-secondary btn-sm" href="https://wa.me/?text={{ share_text|urlencode:'' }}" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+</div>

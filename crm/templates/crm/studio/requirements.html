@@ -12,7 +12,7 @@
   {% for r in rows %}
   <a href="{% url 'crm:studio_requirement' r.requirement.pk %}" class="no-tap card block p-4 hover:border-brand-300">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <p class="text-sm font-semibold text-gray-800 dark:text-white/90">{{ r.requirement.number }}{% if not is_client %} <span class="font-normal text-gray-500">· {{ r.requirement.client.display_name }}</span>{% endif %}</p>
+      <p class="text-sm font-semibold text-gray-800 dark:text-white/90">{{ r.requirement.number }}{% if not is_client %} <span class="font-normal text-gray-500">· {% if r.requirement.client_id %}{{ r.requirement.client.display_name }}{% else %}{{ r.requirement.title|default:"Internal task" }}{% endif %}</span>{% endif %}</p>
       <p class="text-theme-xs text-gray-500">{{ r.requirement.submitted_at|dt }} · {{ r.requirement.submitted_by|uname }}</p>
     </div>
     <div class="mt-3 h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"><div class="h-full rounded-full bg-success-500" style="width: {{ r.progress.percent }}%"></div></div>

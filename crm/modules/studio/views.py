@@ -17,7 +17,8 @@ from crm.core import audit, india, permissions
 from crm.core.views import Filter, ListPage, get_scoped, staff_required
 from crm.models import OperationalException, QaItem, WorkApproval, WorkPublication, BriefField, Client, ClientAccess, WorkExtra, WorkNote, WorkPackage, WorkTask, Requirement, WorkVersion, WorkVoice
 from crm.models.operations import WORK_EXCEPTIONS
-from crm.models.work import (ACTIVE, CATEGORIES, CLIENT_LABELS, FIELD_KINDS, NOTE_LABELS, PRIORITIES, SOURCES, STATUSES, VERSION_KINDS)
+from crm.models.work import (ACTIVE, CATEGORIES, CLIENT_CATEGORIES, CLIENT_LABELS, DONE, FIELD_KINDS, NOTE_LABELS, PRIORITIES, SOURCES, STATUSES,
+                             VERSION_KINDS)
 
 from . import ads, briefs, monthly, packages, release
 from . import services as svc
@@ -100,11 +101,14 @@ def home(request):
                      .order_by('deadline', '-priority', 'id')[:30])
         if queue or not mine:               # a coordinator or administrator sees the queue only when something is assigned to them
             ctx['queue'] = queue
+    if permissions.is_super_admin(u) or permissions.has_perm(u, MODULE, 'override'):
+        ctx['approvals_waiting'] = list(base.filter(Q(status='supervisor_review') | Q(awaiting_ok=True)).exclude(status='cancelled').order_by('status_changed_at')[:30])
     if mine:
         ctx['extras'] = list(packages.pending_for(u)[:10])
         ctx['extras_total'] = packages.pending_for(u).count()
     ctx['recent'] = list(base.order_by('-last_activity_at')[:10])
     ctx['can_upload'] = permissions.has_perm(u, MODULE, 'create')
+    ctx['can_pick_clients'] = ctx['can_upload'] and _staff_pick_clients(u).exists()
     ctx['can_team'] = _can_see_team(u)
     return render(request, 'crm/studio/home.html', ctx)
 
@@ -133,7 +137,7 @@ class WorkList(ListPage):
     model = WorkTask
     module = MODULE
     template_name = 'crm/studio/list.html'
-    title = 'Studio work'
+    title = 'All tasks'
     search_fields = ('number__icontains', 'title__icontains', 'client__display_name__icontains', 'requirement__number__icontains')
     select_related = ('client', 'assignee', 'coordinator', 'requirement')
     default_sort = '-last_activity_at'
@@ -155,15 +159,17 @@ class WorkList(ListPage):
         'overdue': ('Overdue', lambda qs, r: qs.filter(status__in=ACTIVE, deadline__lt=india.today())),
         'unassigned': ('Not assigned', lambda qs, r: qs.filter(status__in=('new', 'ready', 'clarification'), assignee__isnull=True)),
         'review': ('Internal review', lambda qs, r: qs.filter(status='internal_review')),
+        'approval': ('Supervisor approval', lambda qs, r: qs.filter(Q(status='supervisor_review') | Q(awaiting_ok=True)).exclude(status='cancelled')),
+        'internal': ('Internal tasks', lambda qs, r: qs.filter(client__isnull=True)),
         'client': ('With the client', lambda qs, r: qs.filter(status='client_review')),
         'revisions': ('Revisions', lambda qs, r: qs.filter(status__in=('revision_requested', 'revision_in_progress'))),
         'done': ('Approved or delivered', lambda qs, r: qs.filter(status__in=('approved', 'delivered'))),
         'removed': ('Removed', lambda qs, r: qs),
     }
     client_quick = ('client', 'revisions', 'done')
-    export_name = 'studio-work'
-    export_columns = [('Number', 'number'), ('Submission', lambda a: a.requirement.number), ('Client', lambda a: a.client.display_name),
-                      ('File', 'title'), ('Status', lambda a: a.get_status_display()), ('Priority', lambda a: a.get_priority_display()),
+    export_name = 'tasks'
+    export_columns = [('Number', 'number'), ('Submission', lambda a: a.requirement.number), ('Client', lambda a: a.client_name),
+                      ('Title', 'title'), ('Status', lambda a: a.status_label), ('Priority', lambda a: a.get_priority_display()),
                       ('Kind of work', lambda a: a.get_category_display()), ('Assigned to', lambda a: svc.name_of(a.assignee) if a.assignee else ''), ('Coordinator', lambda a: svc.name_of(a.coordinator) if a.coordinator else ''),
                       ('Deadline', 'deadline'), ('Revisions', 'revision_count'), ('Sent', 'created_at')]
 
@@ -188,6 +194,114 @@ class WorkList(ListPage):
         u = self.request.user
         return {'is_client': _is_client(self.request), 'can_upload': permissions.has_perm(u, MODULE, 'create'),
                 'search_placeholder': 'Search number, title or client', 'statuses': STATUSES}
+
+
+# ---------------------------------------------------------------- my tasks: the page people live on
+
+MINE_TABS = [('to_me', 'To me'), ('by_me', 'By me'), ('approve', 'To approve')]
+ROW_VERBS = {'approve_task', 'decline_task', 'start', 'finish', 'changes', 'send_supervisor', 'send_client', 'complete', 'deliver', 'resume', 'review_start', 'ready'}
+ROW_FORMS = {'finish': ('note', 'What was done?'), 'changes': ('reason', 'What should change?'), 'decline_task': ('reason', 'Why not?')}
+
+
+def _can_approve_any(user) -> bool:
+    return permissions.is_super_admin(user) or permissions.has_perm(user, MODULE, 'override')
+
+
+def _rows_for(user, tasks):
+    """What each row can do, taken from the same rules as the task's own page so the two can never disagree."""
+    svc.annotate_seen(tasks, user)
+    pools = {}
+    for t in tasks:
+        kinds = svc.actor_kinds(user, t)
+        t.row_steps = []
+        for s in _steps(user, t, kinds, None):
+            if s['verb'] in ('start', 'finish') and t.assignee_id != user.pk:
+                continue                                    # on a list, starting and finishing belong to the person doing it
+            if s['verb'] in ROW_VERBS:
+                field, ask = ROW_FORMS.get(s['verb'], ('', ''))
+                t.row_steps.append({**s, 'field': field, 'ask': ask})
+        t.reassign_to = []
+        if 'C' in kinds and permissions.has_perm(user, MODULE, 'assign') and t.status not in ('approved', 'scheduled', 'delivered', 'cancelled', 'on_hold'):
+            key = (t.category, t.client_id is None or 'S' in kinds)
+            if key not in pools:
+                pools[key] = list(svc.assignable(user, t))
+            t.reassign_to = pools[key]
+    return tasks
+
+
+@staff_required
+def mine(request):
+    permissions.require(request.user, MODULE, 'view', request)
+    if _is_client(request):
+        return redirect('crm:studio_home')
+    u = request.user
+    tabs = [t for t in MINE_TABS if t[0] != 'approve' or _can_approve_any(u)]
+    keys = [k for k, _ in tabs]
+    counts = {k: svc.my_tasks(u, k).exclude(status__in=DONE).count() for k in keys}
+    tab = request.GET.get('tab', '')
+    if tab not in keys:
+        # open on what needs them: approvals waiting, else their own work, else what they gave out
+        tab = 'approve' if counts.get('approve') else ('to_me' if counts['to_me'] or not counts['by_me'] else 'by_me')
+    finished = request.GET.get('show') == 'done' and tab != 'approve'
+    qs = svc.my_tasks(u, tab).select_related('client', 'client__owner', 'assignee', 'assigned_by', 'created_by', 'coordinator', 'requirement')
+    qs = qs.filter(status__in=DONE) if finished else qs.exclude(status__in=DONE)
+    tasks = _rows_for(u, list(qs.order_by('-last_activity_at')[:100]))
+    tasks.sort(key=lambda t: (not t.is_new, not t.is_updated))
+    can_create = permissions.has_perm(u, MODULE, 'create') and permissions.has_perm(u, MODULE, 'assign')
+    return render(request, 'crm/studio/mine.html', {
+        'tabs': [(k, label, counts[k]) for k, label in tabs], 'tab': tab, 'finished': finished, 'tasks': tasks, 'today': india.today(),
+        'can_create': can_create, 'people': svc.assignees_for('other', internal=True) if can_create else [],
+        'back': reverse('crm:studio_mine') + f'?tab={tab}' + ('&show=done' if finished else ''), 'stamp': _stamp(u)})
+
+
+def _stamp(user) -> str:
+    """Changes whenever anything on this person's task lists does: a new task, a reassignment, a status, a comment."""
+    import hashlib
+    h = hashlib.sha1()
+    for key, _ in MINE_TABS:
+        if key == 'approve' and not _can_approve_any(user):
+            continue
+        rows = svc.my_tasks(user, key).exclude(status__in=DONE).order_by('pk').values_list('pk', 'last_activity_at', 'status', 'assignee_id', 'awaiting_ok')[:300]
+        h.update(f'{key}:{list(rows)}'.encode())
+    return h.hexdigest()
+
+
+@staff_required
+@require_GET
+@never_cache
+def mine_live(request):
+    """Asked every few seconds by an open My tasks page. The middleware does not count it as the person being active."""
+    u = request.user
+    if _is_client(request) or not permissions.has_perm(u, MODULE, 'view'):
+        raise Http404
+    return JsonResponse({'v': _stamp(u)})
+
+
+@staff_required
+@require_POST
+def quick_task(request):
+    """The one-line form: what, who, by when. Everything else can be added later on the task."""
+    u = request.user
+    permissions.require(u, MODULE, 'create', request)
+    if _is_client(request) or not permissions.has_perm(u, MODULE, 'assign'):
+        permissions.denied(u, MODULE, 'assign', request)
+    title = request.POST.get('title', '').strip()
+    who = request.POST.get('assignee', '')
+    person = svc.assignees_for('other', internal=True).filter(pk=who).first() if who.isdigit() else None
+    direct = _can_approve_any(u)
+    back = reverse('crm:studio_mine')
+    try:
+        if person is None:
+            raise svc.WorkError('Choose who this task is for.')
+        req = svc.create_requirement(client=None, actor=u, category='other', title=title, description=title, preferred_deadline=_date(request.POST.get('due')),
+                                     source='other', needs_approval=not direct, assignee=person, ask_ok=not direct, quick=True)
+    except svc.WorkError as exc:
+        messages.error(request, str(exc))
+        return redirect(back)
+    task = req.tasks.get()
+    svc.mark_seen(u, task)
+    messages.success(request, f'{task.number} is with {svc.name_of(person)}.' + (' Waiting for a supervisor to approve it.' if task.awaiting_ok else ''))
+    return redirect(back + ('?tab=to_me' if person.pk == u.pk else '?tab=by_me'))
 
 
 # ---------------------------------------------------------------- uploading
@@ -358,7 +472,8 @@ def requirement_detail(request, pk):
     return render(request, 'crm/studio/requirement.html', {
         'requirement': requirement, 'tasks': tasks, 'progress': svc.progress(requirement), 'is_client': _is_client(request),
         'voice_max': storage.max_voice_seconds(), 'can_coord': can_coord, 'can_assign': can_coord and permissions.has_perm(u, MODULE, 'assign'),
-        'editors': svc.assignees_for(requirement.category) if can_coord else [], 'assignee_label': svc.assignee_label(requirement.category), 'priorities': PRIORITIES,
+        'editors': svc.assignees_for(requirement.category, internal=requirement.client_id is None) if can_coord else [],
+        'assignee_label': svc.assignee_label(requirement.category, internal=requirement.client_id is None), 'priorities': PRIORITIES,
         'events': svc.events_for(u, requirement=requirement).filter(task__isnull=True),
         'brief_voices': _brief_voices(u, requirement), 'today': india.today()})
 
@@ -391,7 +506,7 @@ def requirement_bulk(request, pk):
     if not tasks:
         messages.error(request, f'Tick the {requirement.noun}s first.')
         return redirect('crm:studio_requirement', pk=requirement.pk)
-    editor = svc.assignees_for(requirement.category).filter(pk=request.POST.get('assignee') or 0).first()
+    editor = svc.assignees_for(requirement.category, internal=requirement.client_id is None).filter(pk=request.POST.get('assignee') or 0).first()
     deadline = _date(request.POST.get('deadline'))
     priority = request.POST.get('priority') or None
     if editor is None:
@@ -420,13 +535,19 @@ def detail(request, pk):
         return _gone(request)
     u = request.user
     client_view = _is_client(request)
+    opened_at = None
+    if not client_view:
+        svc.mark_seen(u, task)
+        svc.annotate_seen([task], u)
+        opened_at = task.opened_at
     kinds = svc.actor_kinds(u, task)
     versions = list(svc.versions_for(u, task).select_related('uploaded_by'))
     original = next((v for v in reversed(versions) if v.kind == 'original' and v.superseded_at is None), None) or (versions[0] if versions else None)
     # 'reference' pictures a client attached to a design or video request are not 'the photo'; the picture panel still lists them
     edits = [v for v in versions if v.kind == 'edit']
     latest_edit = edits[-1] if edits else None
-    steps = _steps(task, kinds, latest_edit)
+    steps = _steps(u, task, kinds, latest_edit)
+    internal = task.client_id is None
     import json
     notes = list(svc.notes_for(u, task))
     replaced_ids = {n.replaces_id for n in notes if n.replaces_id}
@@ -434,30 +555,31 @@ def detail(request, pk):
         n.edit_json = json.dumps({'id': n.pk, 'kind': n.kind, 'body': n.body})
     ctx = {
         'sel_start': latest_edit.pk if latest_edit else (original.pk if original else 0),
-        'task': task, 'is_client': client_view, 'kinds': kinds, 'versions': versions, 'original': original, 'latest_edit': latest_edit,
+        'task': task, 'opened_at': opened_at, 'is_client': client_view, 'kinds': kinds, 'versions': versions, 'original': original, 'latest_edit': latest_edit,
         'events': list(svc.events_for(u, task=task)), 'steps': steps,
         'can_coord': 'C' in kinds, 'is_editor': 'E' in kinds, 'is_owner_client': 'K' in kinds,
         'can_assign': 'C' in kinds and permissions.has_perm(u, MODULE, 'assign'),
-        'editors': svc.assignees_for(task.category) if 'C' in kinds else [], 'assignee_label': svc.assignee_label(task.category),
+        'editors': svc.assignable(u, task) if 'C' in kinds else [], 'assignee_label': svc.assignee_label(task.category, internal=internal),
+        'share_text': '' if client_view else svc.share_message(task, request.build_absolute_uri(svc.url_for(task))),
         'priorities': PRIORITIES, 'version_kinds': VERSION_KINDS,
         'is_supervisor': 'S' in kinds, 'notes': notes, 'replaced_ids': replaced_ids, 'note_kinds': svc.writable_note_kinds(u, task),
         'brief': task.requirement.brief if task.requirement.brief else [], 'source_label': dict(SOURCES).get(task.requirement.source, ''),
-        'stage_choices': [(k, l) for k, l in STATUSES if k != task.status], 'noun': svc.noun(task),
+        'stage_choices': [(k, l) for k, l in STATUSES if k != task.status and (task.has_client_step or k not in svc.CLIENT_ONLY_STAGES)], 'noun': svc.noun(task),
         'my_acks': set(task.notes.filter(acks__user=u).values_list('pk', flat=True)) if not client_view else set(),
-        'label': task.client_label if client_view else task.get_status_display(),
+        'label': task.client_label if client_view else task.status_label,
         'tone': task.client_tone if client_view else task.tone,
         'siblings': list(svc.tasks_for(u).filter(requirement=task.requirement).exclude(pk=task.pk).values('pk', 'number', 'status')[:30]) if not client_view else [],
         'today': india.today(), 'progress': svc.progress(task.requirement),
         'can_comment': True, 'quick': request.GET.get('quick', ''), 'brief_voices': _brief_voices(u, task.requirement),
         'voice_max': storage.max_voice_seconds(),
         'deliverable': task.deliverable if (task.deliverable_id and not client_view and permissions.has_perm(u, 'deliverables', 'view')) else None,
-        'ads': ads.for_task(u, task) if ads.applies(task) else [], 'can_ads': ads.can_manage(u, task) and not task.archived_at, 'ad_choices': {
+        'ads': ads.for_task(u, task) if ads.applies(task) and task.has_client_step else [], 'can_ads': task.has_client_step and ads.can_manage(u, task) and not task.archived_at, 'ad_choices': {
             'platforms': ads.AD_PLATFORMS, 'objectives': ads.AD_OBJECTIVES, 'budgets': ads.AD_BUDGETS, 'results': ads.AD_RESULTS, 'costs': ads.AD_COSTS,
             'reach': ads.AD_REACH, 'verdicts': ads.AD_VERDICTS},
         'qa': release.qa_state(task) if not client_view else None, 'can_qa': (not client_view) and release.can_check(u, task) and task.status in ('internal_review', 'changes_internal'),
         'publications': list(task.publications.exclude(status='cancelled') if client_view else task.publications.all()),
         'can_plan': (not client_view) and release.can_plan(u, task) and task.status in ('approved', 'scheduled'),
-        'can_publish': (not client_view) and release.can_publish(u, task), 'pub_channels': release.PUB_CHANNELS,
+        'can_publish': (not client_view) and task.has_client_step and release.can_publish(u, task), 'pub_channels': release.PUB_CHANNELS,
         'approvals': list(task.approvals.select_related('recorded_by')) if not client_view else [], 'approval_channels': [c for c in release.APPROVAL_LABELS.items() if c[0] != 'portal'],
         'extras': list(task.extras.all()) if not client_view else [], 'can_decide': packages.can_decide(u, task) if not client_view else False,
         'revisions_left': packages.revisions_left(task) if not client_view else None,
@@ -474,43 +596,74 @@ def _a_an(word: str) -> str:
     return ('an ' if word[:1].lower() in 'aeiou' else 'a ') + word.lower()
 
 
-def _steps(task, kinds, latest_edit) -> list:
+def _steps(user, task, kinds, latest_edit) -> list:
     """The one or two things this person should do next, as buttons. The rest of the controls sit under 'More'."""
     s = task.status
     steps = []
     photo, n = task.category == 'photo_edit', task.noun
     if task.archived_at:
         return steps
+    if task.awaiting_ok and s != 'cancelled':                # nothing happens to it until a supervisor has said yes
+        if 'S' in kinds:
+            steps = [{'verb': 'approve_task', 'label': 'Approve task', 'style': 'btn-primary'},
+                     {'verb': 'decline_task', 'label': 'Decline', 'style': 'btn-secondary', 'modal': 'decline'}]
+        return steps
+    client_step = task.has_client_step
+    who = svc.assignee_label(task.category, internal=task.client_id is None).lower()
     if 'K' in kinds and s == 'client_review':
         steps += [{'verb': 'approve', 'label': 'Approve', 'style': 'btn-primary', 'confirm': f'Approve this {n} as final?'},
                   {'verb': 'revision', 'label': 'Ask for a change', 'style': 'btn-secondary', 'modal': 'revision'}]
     if 'E' in kinds or 'C' in kinds:
         if s == 'assigned' and task.assignee_id:
-            steps.append({'verb': 'start', 'label': 'Start work' if task.category != 'photo_edit' else 'Start editing', 'style': 'btn-primary'})
+            if task.is_meeting:
+                steps.append({'verb': 'finish', 'label': 'The meeting is done', 'style': 'btn-primary', 'modal': 'finish'})
+            else:
+                steps.append({'verb': 'start', 'label': 'Start work' if not photo else 'Start editing', 'style': 'btn-primary'})
+                if not client_step:
+                    steps.append({'verb': 'finish', 'label': 'Work is done', 'style': 'btn-secondary', 'modal': 'finish'})
         if s == 'revision_requested' and task.assignee_id:
             steps.append({'verb': 'start', 'label': 'Start the revision', 'style': 'btn-primary'})
         if s in ('editing', 'revision_in_progress', 'changes_internal'):
-            steps.append({'verb': 'upload', 'label': 'Upload your work' if task.category != 'photo_edit' else 'Upload edited photo', 'style': 'btn-primary', 'modal': 'upload'})
+            if client_step:
+                steps.append({'verb': 'upload', 'label': 'Upload your work' if not photo else 'Upload edited photo', 'style': 'btn-primary', 'modal': 'upload'})
+            elif s != 'changes_internal':
+                steps.append({'verb': 'finish', 'label': 'The meeting is done' if task.is_meeting else 'Work is done', 'style': 'btn-primary', 'modal': 'finish'})
             if s == 'changes_internal':
-                steps.append({'verb': 'start', 'label': 'Back to editing' if photo else 'Back to work', 'style': 'btn-secondary'})
+                steps.append({'verb': 'start', 'label': 'Back to editing' if photo else 'Back to work', 'style': 'btn-secondary' if client_step else 'btn-primary'})
+    send_back = {'verb': 'changes', 'label': 'Send back for changes', 'style': 'btn-secondary', 'modal': 'changes'}
+    approve_label = 'Approve and send to client' if client_step else 'Approve'
+    may_approve = 'S' in kinds and (task.assignee_id != user.pk or permissions.is_super_admin(user))
     if 'C' in kinds:
         if s == 'new':
-            steps.append({'verb': 'review_start', 'label': 'Check the request', 'style': 'btn-primary'})
+            steps.append({'verb': 'review_start', 'label': 'Check the request' if client_step else 'Check the task', 'style': 'btn-primary'})
         if s == 'coordinator_review':
             steps.append({'verb': 'ready', 'label': 'Ready for assignment', 'style': 'btn-primary'})
         if s in ('new', 'ready', 'coordinator_review') and not task.assignee_id:
-            steps.append({'verb': 'assign', 'label': f'Assign to {_a_an(svc.assignee_label(task.category))}', 'style': 'btn-secondary' if s == 'new' else 'btn-primary', 'modal': 'assign'})
+            steps.append({'verb': 'assign', 'label': f'Assign to {_a_an(who)}', 'style': 'btn-secondary' if s == 'new' else 'btn-primary', 'modal': 'assign'})
         if s == 'clarification':
             steps.append({'verb': 'ready', 'label': 'Question answered: ready', 'style': 'btn-primary'})
         if s == 'internal_review':
-            steps += [{'verb': 'send_client', 'label': 'Send to client', 'style': 'btn-primary', 'confirm': 'Send this edited photo to the client now?' if photo else f'Send this {n} to the client now?'},
-                      {'verb': 'changes', 'label': f'Ask {svc.assignee_label(task.category).lower()} for changes', 'style': 'btn-secondary', 'modal': 'changes'}]
+            send = {'verb': 'send_client', 'style': 'btn-primary', 'label': 'Send to client',
+                    'confirm': 'Send this edited photo to the client now?' if photo else f'Send this {n} to the client now?'}
+            done = {'verb': 'complete', 'style': 'btn-primary', 'label': 'Mark completed'}
+            if task.needs_approval and not may_approve:
+                steps.append({'verb': 'send_supervisor', 'label': 'Send to supervisor for approval', 'style': 'btn-primary'})
+            elif client_step:
+                steps.append({**send, 'label': approve_label} if task.needs_approval else send)
+            else:
+                steps.append({**done, 'label': 'Approve'} if task.needs_approval else done)
+            steps.append({**send_back, 'label': 'Ask for changes' if who == 'person' else f'Ask {who} for changes'})
         if s == 'approved':
-            steps.append({'verb': 'deliver', 'label': 'Mark delivered', 'style': 'btn-primary'})
+            steps.append({'verb': 'deliver', 'label': 'Mark delivered', 'style': 'btn-primary'} if client_step else send_back)
         if s == 'on_hold':
             steps.append({'verb': 'resume', 'label': 'Resume', 'style': 'btn-primary'})
         if s == 'client_review':
             steps.append({'verb': 'client_for', 'label': 'Record client decision', 'style': 'btn-secondary', 'modal': 'client_for'})
+    if s == 'supervisor_review' and 'S' in kinds:
+        if may_approve:
+            steps.append({'verb': 'send_client' if client_step else 'complete', 'label': approve_label, 'style': 'btn-primary',
+                          'confirm': f'Approve this and send the {n} to the client now?' if client_step else f'Approve this {n} as completed?'})
+        steps.append(send_back)
     return steps
 
 
@@ -543,10 +696,37 @@ def _act_upload(request, a):
 
 
 def _act_assign(request, a):
-    editor = svc.assignees_for(a.category).filter(pk=request.POST.get('assignee') or 0).first()
+    editor = svc.assignable(request.user, a).filter(pk=request.POST.get('assignee') or 0).first()
     svc.assign(a, editor, request.user, deadline=_date(request.POST.get('deadline')), priority=request.POST.get('priority') or None,
                reason=request.POST.get('reason', ''))
     return f'Assigned to {svc.name_of(editor)}.'
+
+
+def _act_finish(request, a):
+    svc.transition(a, 'internal_review', request.user, note=request.POST.get('note', '').strip())
+    return 'Sent for review.'
+
+
+def _act_meeting(request, a):
+    svc.set_meeting(a, request.user, _when(request.POST.get('meeting_at')), request.POST.get('meeting_place', ''))
+    return 'Meeting updated.'
+
+
+def _act_approval_rule(on):
+    def run(request, a):
+        svc.set_needs_approval(a, request.user, on)
+        return 'A supervisor now has to approve this.' if on else 'This no longer needs a supervisor.'
+    return run
+
+
+def _act_approve_task(request, a):
+    svc.approve_creation(a, request.user)
+    return f'{a.number} is approved. Work can start.'
+
+
+def _act_decline_task(request, a):
+    svc.decline_creation(a, request.user, request.POST.get('reason', ''))
+    return f'{a.number} was declined.'
 
 
 def _act_priority(request, a):
@@ -703,6 +883,8 @@ ACTIONS = {
     'start': _act_start,
     'upload': _act_upload,
     'assign': _act_assign,
+    'approve_task': _act_approve_task,
+    'decline_task': _act_decline_task,
     'priority': _act_priority,
     'deadline': _act_deadline,
     'instructions': _act_instructions,
@@ -727,6 +909,12 @@ ACTIONS = {
     'review_start': _act_simple('coordinator_review', 'You are checking this request.'),
     'send_review': _act_simple('internal_review', 'Sent for internal review.'),
     'send_client': _act_simple('client_review', 'Sent to the client for review.'),
+    'send_supervisor': _act_simple('supervisor_review', 'Sent to the supervisor for approval.'),
+    'complete': _act_simple('approved', 'Completed.'),
+    'finish': _act_finish,
+    'meeting': _act_meeting,
+    'approval_on': _act_approval_rule(True),
+    'approval_off': _act_approval_rule(False),
     'changes': _act_simple('changes_internal', 'Sent back for changes.'),
     'approve': _act_simple('approved', 'Approved. Thank you.'),
     'revision': _act_simple('revision_requested', 'We have your request.', 'what'),
@@ -753,6 +941,12 @@ def action(request, pk, verb):
         messages.success(request, fn(request, task))
     except (svc.WorkError, storage.WorkFileError) as exc:
         messages.error(request, str(exc))
+    back = request.POST.get('next', '')
+    if back.startswith(reverse('crm:studio_mine')) and not _is_client(request):     # pressed on a row in My tasks: stay there
+        fresh = _asset(request, task.pk)
+        if fresh is not None:
+            svc.mark_seen(request.user, fresh)
+        return redirect(back)
     return redirect(reverse('crm:studio_detail', args=[task.pk]) + '#timeline')
 
 
@@ -861,7 +1055,8 @@ CATEGORY_HELP = {
     'advertisement': 'Paid ads on Facebook, Instagram, Google and more.',
     'website': 'A new page, a change, a fix or fresh content for the website.',
     'campaign': 'A planned push across several channels.',
-    'other': 'Anything else you need from the studio.',
+    'meeting': 'A meeting with a client, a lead or the team: the day, the time and the place.',
+    'other': 'Anything else that needs doing.',
 }
 
 
@@ -872,7 +1067,7 @@ def new_request(request):
     wanted = request.GET.get('client', '')
     cards = [{'key': k, 'label': label, 'help': CATEGORY_HELP.get(k, ''),
               'url': (reverse('crm:studio_upload') if k == 'photo_edit' else reverse('crm:studio_new_form', args=[k])) + (f'?client={wanted}' if wanted.isdigit() else '')}
-             for k, label in CATEGORIES]
+             for k, label in (CLIENT_CATEGORIES if _is_client(request) else CATEGORIES)]
     return render(request, 'crm/studio/new.html', {'cards': cards, 'is_client': _is_client(request)})
 
 
@@ -885,7 +1080,9 @@ def _form_values(request, category):
         'title': p.get('title', ''), 'description': p.get('description', ''), 'platforms': p.getlist('platforms'), 'priority': p.get('priority', 'normal'),
         'preferred_deadline': p.get('preferred_deadline', ''), 'links': p.get('links', ''), 'source': p.get('source', 'portal'),
         'requested_by': p.get('requested_by', ''), 'coordinator_note': p.get('coordinator_note', ''), 'supervisor_note': p.get('supervisor_note', ''),
-        'client': p.get('client', ''), 'coordinator': p.get('coordinator', ''), 'answers': answers}
+        'client': p.get('client', ''), 'coordinator': p.get('coordinator', ''), 'answers': answers,
+        'assignee': p.get('assignee', ''), 'meeting_at': p.get('meeting_at', ''), 'meeting_place': p.get('meeting_place', ''),
+        'needs_approval': bool(p.get('needs_approval'))}
 
 
 def _coordinator_choices_for_form():
@@ -902,23 +1099,32 @@ def new_request_form(request, category):
     if category == 'photo_edit':
         wanted = request.GET.get('client', '')
         return redirect(reverse('crm:studio_upload') + (f'?client={wanted}' if wanted.isdigit() else ''))
-    labels = dict(CATEGORIES)
+    client_user = _is_client(request)
+    labels = dict(CLIENT_CATEGORIES if client_user else CATEGORIES)
     if category not in labels:
         raise Http404
     u = request.user
-    client_user = _is_client(request)
     can_direct = not client_user and (permissions.is_super_admin(u) or permissions.has_perm(u, MODULE, 'override'))
+    can_assign = not client_user and permissions.has_perm(u, MODULE, 'assign')
     clients = [] if client_user else list(_staff_pick_clients(u)[:500])
-    values = {'priority': 'normal', 'source': 'whatsapp' if not client_user else 'portal', 'answers': {}, 'platforms': [], 'client': request.GET.get('client', '')}
+    wanted = request.GET.get('client', '')
+    values = {'priority': 'normal', 'source': 'whatsapp' if not client_user else 'portal', 'answers': {}, 'platforms': [], 'needs_approval': True,
+              'client': wanted or ('none' if category == 'meeting' or not clients else '')}
     error, field_errors = '', {}
     if request.method == 'POST':
         values = _form_values(request, category)
         try:
             client = None
-            if not client_user:
+            if not client_user and values['client'] != 'none':
                 client = next((c for c in clients if str(c.pk) == values['client']), None)
                 if client is None:
-                    raise svc.WorkError('Choose the client this request is for.')
+                    raise svc.WorkError('Choose the client this is for, or "No client" for an internal task.')
+            assignee = None
+            if can_assign and values['assignee']:
+                pool = svc.assignees_for(category, internal=client is None)
+                assignee = pool.filter(pk=values['assignee']).first() if values['assignee'].isdigit() else None
+                if assignee is None:
+                    raise svc.WorkError('Choose who to assign this to from the list.')
             voice = None
             if request.FILES.get('voice'):
                 voice = storage.check_voice(request.FILES['voice'], request.POST.get('voice_seconds'))
@@ -930,9 +1136,17 @@ def new_request_form(request, category):
                 platforms=values['platforms'], preferred_deadline=_date(values['preferred_deadline']), priority=values['priority'],
                 links=[l for l in values['links'].splitlines()], brief=values['answers'], photos=request.FILES.getlist('reference_photos'), voice=voice,
                 source='portal' if client_user else values['source'], requested_by=values['requested_by'], coordinator=coordinator,
-                coordinator_note=values['coordinator_note'], supervisor_note=values['supervisor_note'] if can_direct else '')
+                coordinator_note=values['coordinator_note'], supervisor_note=values['supervisor_note'] if can_direct else '',
+                needs_approval=values['needs_approval'] if can_direct else True,        # only a supervisor can raise work that skips them
+                ask_ok=not client_user and not can_direct,
+                meeting_at=_when(values['meeting_at']) if category == 'meeting' else None, meeting_place=values['meeting_place'], assignee=assignee)
             task = req.tasks.get()
-            messages.success(request, f'Request {req.number} was sent.' if client_user else f'Request {req.number} was recorded for {req.client.display_name}.')
+            if client_user:
+                messages.success(request, f'Request {req.number} was sent.')
+            elif req.client_id and category != 'meeting':
+                messages.success(request, f'Request {req.number} was recorded for {req.client.display_name}.')
+            else:
+                messages.success(request, f'{task.number} was created.' + (f' It is with {svc.name_of(assignee)}.' if assignee else ''))
             return redirect('crm:studio_detail', pk=task.pk)
         except (svc.WorkError, storage.WorkFileError) as exc:
             error = str(exc)
@@ -946,6 +1160,9 @@ def new_request_form(request, category):
         'category': category, 'category_label': labels[category], 'questions': questions, 'values': values, 'error': error,
         'is_client': client_user, 'clients': clients, 'platforms': PLATFORMS, 'priorities': PRIORITIES, 'sources': SOURCES,
         'can_direct': can_direct, 'coordinators': _coordinator_choices_for_form() if can_direct else [], 'today': india.today(),
+        'is_meeting': category == 'meeting', 'can_assign': can_assign,
+        'client_assignees': svc.assignees_for(category) if can_assign else [],
+        'internal_assignees': svc.assignees_for(category, internal=True) if can_assign else [],
         'voice_max': storage.max_voice_seconds(), 'min_note': storage.MIN_NOTE, 'help': CATEGORY_HELP.get(category, '')})
 
 
@@ -989,7 +1206,7 @@ def brief_settings(request):
     if _is_client(request):
         raise PermissionDenied
     category = request.GET.get('category') or request.POST.get('category') or 'creative'
-    if category not in dict(CATEGORIES):
+    if category not in dict(CLIENT_CATEGORIES):
         category = 'creative'
     if request.method == 'POST':
         verb = request.POST.get('do', '')
@@ -1034,7 +1251,7 @@ def brief_settings(request):
     for f in fields:
         f.json = json.dumps({'key': f.key, 'label': f.label, 'kind': f.kind, 'choices': f.choices, 'help_text': f.help_text, 'sort': f.sort, 'required': f.required})
     return render(request, 'crm/studio/brief_settings.html', {
-        'category': category, 'categories': [(k, l) for k, l in CATEGORIES if k != 'photo_edit'], 'fields': fields,
+        'category': category, 'categories': [(k, l) for k, l in CLIENT_CATEGORIES if k != 'photo_edit'], 'fields': fields,
         'kinds': FIELD_KINDS, 'category_label': dict(CATEGORIES)[category]})
 
 
@@ -1125,7 +1342,7 @@ def package_list(request):
                                          'unlimited_revisions': p.revisions_included is None, 'starts_on': p.starts_on.isoformat() if p.starts_on else '',
                                          'ends_on': p.ends_on.isoformat() if p.ends_on else '', 'note': p.note, 'follow_contract': p.contract_id is not None})})
     return render(request, 'crm/studio/packages.html', {
-        'rows': rows, 'clients': list(_staff_pick_clients(u)[:400]), 'categories': CATEGORIES, 'can_edit': can_edit, 'only': only or '',
+        'rows': rows, 'clients': list(_staff_pick_clients(u)[:400]), 'categories': CLIENT_CATEGORIES, 'can_edit': can_edit, 'only': only or '',
         'month': india.today()})
 
 
@@ -1155,7 +1372,7 @@ def qa_settings(request):
     if _is_client(request):
         raise PermissionDenied
     category = request.GET.get('category') or request.POST.get('category') or 'creative'
-    if category not in dict(CATEGORIES) or category == 'photo_edit':
+    if category not in dict(CLIENT_CATEGORIES) or category == 'photo_edit':
         category = 'creative'
     if request.method == 'POST':
         try:
@@ -1188,7 +1405,7 @@ def qa_settings(request):
     for i in items:
         i.json = json.dumps({'item': i.pk, 'label': i.label, 'sort': i.sort})
     return render(request, 'crm/studio/qa_settings.html', {
-        'category': category, 'categories': [(k, l) for k, l in CATEGORIES if k != 'photo_edit'], 'items': items, 'category_label': dict(CATEGORIES)[category]})
+        'category': category, 'categories': [(k, l) for k, l in CLIENT_CATEGORIES if k != 'photo_edit'], 'items': items, 'category_label': dict(CATEGORIES)[category]})
 
 
 @staff_required

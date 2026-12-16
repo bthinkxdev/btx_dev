@@ -109,7 +109,7 @@ def set_status(ad, actor, to: str, reason: str = '') -> AdRecord:
                         field='ad', old=frm, new=to, reason=reason)
         audit.log('work.ad_status', d.task, actor=actor, changes={'ad': d.name, 'from': frm, 'to': to})
         if to == 'live':
-            svc._tell(svc.client_users(d.task.client), actor, f'Your ad is live: {d.name}', d.get_platform_display(), d.task, ev, 'work_ad_live')
+            svc._tell(svc.clients_of(d.task), actor, f'Your ad is live: {d.name}', d.get_platform_display(), d.task, ev, 'work_ad_live')
     return d
 
 
@@ -130,7 +130,7 @@ def check_in(ad, actor, *, results: str, cost: str, reach: str, verdict: str, no
         audit.log('work.ad_checkin', d.task, actor=actor, changes={'ad': d.name, 'results': results, 'cost': cost, 'verdict': verdict})
         if verdict in ('pause', 'stop') or results in AD_BAD:
             people = list(svc.coordinators_for(d.task)) + list(svc.users_with_role('studio_supervisor'))
-            svc._tell(people, actor, f'Ad needs attention: {d.name}', f'{d.task.client.display_name}. Results are {LABELS["results"][results].lower()}. Next: {LABELS["verdict"][verdict].lower()}.',
+            svc._tell(people, actor, f'Ad needs attention: {d.name}', f'{d.task.client_name}. Results are {LABELS["results"][results].lower()}. Next: {LABELS["verdict"][verdict].lower()}.',
                       d.task, ev, 'work_ad_attention', level='warning')
     return c
 
@@ -180,6 +180,6 @@ def remind() -> int:
     week = india.today().isocalendar()
     for ad in stale:
         people = ([ad.task.assignee] if ad.task.assignee_id else []) + list(svc.coordinators_for(ad.task))
-        made += notify.notify(people, f'Check in on "{ad.name}"', body=f'{ad.task.client.display_name}. No check-in for a week.', url=svc.url_for(ad.task),
+        made += notify.notify(people, f'Check in on "{ad.name}"', body=f'{ad.task.client_name}. No check-in for a week.', url=svc.url_for(ad.task),
                               event_type='work_ad_checkin_due', dedupe_key=f'adcheck:{ad.pk}:{week[0]}{week[1]}')
     return made

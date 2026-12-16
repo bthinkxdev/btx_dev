@@ -50,7 +50,7 @@ MODULES = {
     'chats': 'Website chat history',
     'ai_analyst': 'AI sales analyst',
     'deliverables': 'Monthly deliverables',
-    'studio': 'Client studio: requirements and delivery',
+    'studio': 'Task Centre: tasks, client work and approvals',
     'business_desk': 'BEE (AI business assistant)',
 }
 

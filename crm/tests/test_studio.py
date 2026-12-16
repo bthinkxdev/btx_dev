@@ -105,7 +105,7 @@ class UploadTests(StudioBase):
         requirement = self.submit(n=1)
         self.assertEqual(requirement.number, 'SUB-0001')
         (a,) = self.tasks(requirement)
-        self.assertEqual((a.number, a.status, a.client_id), ('IMG-0001', 'new', self.client_obj.pk))
+        self.assertEqual((a.number, a.status, a.client_id), ('#111', 'new', self.client_obj.pk))
         self.assertEqual(a.versions.count(), 1)
         v = a.original()
         self.assertEqual((v.kind, v.number, v.client_visible), ('original', 1, True))
@@ -113,7 +113,7 @@ class UploadTests(StudioBase):
     def test_client_can_upload_many_and_each_has_its_own_id_and_status(self):
         requirement = self.submit(n=4)
         a = self.tasks(requirement)
-        self.assertEqual([x.number for x in a], ['IMG-0001', 'IMG-0002', 'IMG-0003', 'IMG-0004'])
+        self.assertEqual([x.number for x in a], ['#111', '#112', '#113', '#114'])
         self.assertTrue(all(x.status == 'new' for x in a))
         self.assertEqual(len({x.pk for x in a}), 4)
 
@@ -318,8 +318,13 @@ class AccessTests(StudioBase):
         self.assertEqual(self.web(self.u['owner']).get(reverse('crm:studio_detail', args=[a.pk])).status_code, 200)
 
     def test_roles_without_photo_access_are_refused(self):
-        for who in ('finance', 'accountant', 'pm', 'dev'):
+        for who in ('finance', 'accountant'):
             self.assertEqual(self.web(self.u[who]).get(reverse('crm:studio_home')).status_code, 403, who)
+
+    def test_a_developer_or_designer_cannot_open_work_that_is_not_theirs(self):
+        a = self.tasks(self.submit(n=1))[0]
+        self.assertEqual(self.web(self.u['dev']).get(reverse('crm:studio_home')).status_code, 200)
+        self.assertEqual(self.web(self.u['dev']).get(reverse('crm:studio_detail', args=[a.pk])).status_code, 404)
 
     def test_hr_can_watch_everything_but_change_nothing(self):
         a = self.tasks(self.submit(n=1))[0]
@@ -607,10 +612,10 @@ class TimelineTests(StudioBase):
         with self.assertRaises(svc.WorkError):
             svc.replace_original(a, self.u['sales'], photo(), reason='')
         new = svc.add_task(requirement, self.u['sales'], photo('extra.jpg', color=(1, 1, 1)))
-        self.assertEqual((new.number, new.status, new.requirement_id), ('IMG-0003', 'new', requirement.pk))
+        self.assertEqual((new.number, new.status, new.requirement_id), ('#113', 'new', requirement.pk))
         with self.assertRaises(svc.WorkError):
             svc.archive(b, self.u['sales'], '')
-        svc.archive(b, self.u['sales'], 'Duplicate of IMG-0001')
+        svc.archive(b, self.u['sales'], 'Duplicate of #111')
         b.refresh_from_db()
         self.assertTrue(b.archived_at)
         self.assertEqual(WorkTask.objects.filter(pk=b.pk).count(), 1)             # nothing deleted
@@ -942,7 +947,7 @@ class AdminAndPageTests(StudioBase):
         self.submit(n=2)
         html = self.web(self.u['sales']).get(reverse('crm:client_detail', args=[self.client_obj.pk]) + '?tab=photos').content.decode()
         self.assertIn('2 photos in 1 submission', html)
-        self.assertIn('IMG-0001', html)
+        self.assertIn('#111', html)
         self.assertEqual(WorkTask.objects.exclude(client=self.client_obj).count(), 0)       # no duplicate client record was made
         self.assertEqual(Client.objects.filter(display_name='Acme').count(), 1)
         owner_html = self.web(self.u['manager']).get(reverse('crm:client_detail', args=[self.client_obj.pk]) + '?tab=photos').content.decode()
@@ -1323,19 +1328,18 @@ class EngineFoundationTests(StudioBase):
         requirement = self.submit(n=2)
         self.assertEqual(requirement.category, 'photo_edit')
         self.assertEqual({t.category for t in requirement.tasks.all()}, {'photo_edit'})
-        self.assertEqual([t.number for t in requirement.tasks.order_by('id')], ['IMG-0001', 'IMG-0002'])
+        self.assertEqual([t.number for t in requirement.tasks.order_by('id')], ['#111', '#112'])
         extra = svc.add_task(requirement, self.u['sales'], photo('extra.jpg', color=(1, 2, 3)))
-        self.assertEqual((extra.category, extra.number), ('photo_edit', 'IMG-0003'))
+        self.assertEqual((extra.category, extra.number), ('photo_edit', '#113'))
 
-    def test_a_category_without_its_own_series_counts_in_a_general_one(self):
-        self.assertEqual(svc.task_series('photo_edit'), 'IMG')
-        self.assertEqual(svc.task_series('video'), 'TSK')
+    def test_every_kind_of_task_counts_in_the_same_short_series(self):
+        self.submit(n=1)
         batch = 'vid1'
         svc.add_draft_file(client=self.client_obj, actor=self.client_user, batch=batch, upload=photo('frame.jpg'), category='video')
         requirement = svc.submit(Requirement.objects.get(batch_token=batch), self.client_user, 'A reel from these photos')
-        self.assertEqual((requirement.category, requirement.number), ('video', 'SUB-0001'))
+        self.assertEqual((requirement.category, requirement.number), ('video', 'SUB-0002'))
         t = requirement.tasks.get()
-        self.assertEqual((t.category, t.number), ('video', 'TSK-0001'))
+        self.assertEqual((t.category, t.number), ('video', '#112'))
         self.assertEqual(svc.progress(requirement)['total'], 1)
 
     def test_the_engine_models_have_their_new_names_and_no_old_ones_are_left(self):

@@ -249,7 +249,7 @@ def check_work_flow():
     from crm.models.work import WORKING
     base = WorkTask.objects.filter(archived_at__isnull=True, requirement__submitted_at__isnull=False)
     rows = [f'{a.number}: {a.client.display_name} sent it over a day ago and no editor has it'
-            for a in base.filter(status__in=('new', 'ready'), assignee__isnull=True, created_at__lt=timezone.now() - timedelta(days=1)).select_related('client')[:20]]
+            for a in base.filter(client__isnull=False, status__in=('new', 'ready'), assignee__isnull=True, created_at__lt=timezone.now() - timedelta(days=1)).exclude(category='meeting').select_related('client')[:20]]
     rows += [f'{a.number}: with an editor who is no longer active ({a.assignee})'
              for a in base.filter(status__in=WORKING, assignee__is_active=False).select_related('assignee')[:20]]
     rows += [f'{a.number}: {a.status.replace("_", " ")} but nobody is assigned'

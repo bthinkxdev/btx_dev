@@ -169,7 +169,7 @@ def _raise(kind, key, task, title, detail, severity, counts: dict):
     if OperationalException.objects.filter(key=key, status='dismissed', resolved_at__gte=recent).exists():
         return 0                                              # a person just dismissed it with a reason: leave it for a few days
     before = OperationalException.objects.filter(key=key, status='open').values_list('severity', flat=True).first()
-    owner = task.coordinator or task.client.owner
+    owner = task.coordinator or (task.client.owner if task.client_id else None)
     owner = owner if owner and owner.is_active else None
     exc, created = ops.raise_open(kind, key, title=title, detail=detail, client=task.client, owner=owner, severity=severity, url=svc.url_for(task))
     supervisors = list(svc.users_with_role('studio_supervisor'))
@@ -198,11 +198,11 @@ def escalate() -> int:
              .select_related('client', 'client__owner', 'coordinator', 'assignee', 'requirement'))
     for a in tasks.filter(status__in=ACTIVE, deadline__lte=today - timedelta(days=LATE_DAYS)):
         days = (today - a.deadline).days
-        n += _raise('work_late', f'work_late:{a.pk}', a, f'{a.number} for {a.client.display_name} is late',
+        n += _raise('work_late', f'work_late:{a.pk}', a, f'{a.number} ({a.client_name}) is late' if not a.client_id else f'{a.number} for {a.client.display_name} is late',
                     f'Due {a.deadline:%d %b}. {a.get_status_display()}. {"With " + svc.name_of(a.assignee) if a.assignee else "Not assigned"}.',
                     'critical' if days >= VERY_LATE_DAYS else 'warning', keys)
     for a in tasks.filter(status__in=('new', 'coordinator_review', 'ready'), assignee__isnull=True, created_at__lte=now - timedelta(hours=UNCLAIMED_HOURS)):
-        n += _raise('work_unassigned', f'work_unassigned:{a.pk}', a, f'{a.number} for {a.client.display_name} has nobody on it',
+        n += _raise('work_unassigned', f'work_unassigned:{a.pk}', a, f'{a.number} ({a.client_name}) has nobody on it' if not a.client_id else f'{a.number} for {a.client.display_name} has nobody on it',
                     f'Received {timezone.localtime(a.created_at):%d %b}. {CATEGORY_LABELS[a.category]}.',
                     'critical' if a.created_at <= now - timedelta(hours=VERY_UNCLAIMED_HOURS) else 'warning', keys)
     for a in tasks.filter(status='client_review', client_wait_since__lte=now - timedelta(days=SILENT_DAYS)):
@@ -276,7 +276,7 @@ def _bounds(period):
 def studio_month(client, period) -> dict | None:
     """What the studio did for a client in a month. Only things the client may see: no budgets, advice or notes. None if nothing."""
     start, end = _bounds(period)
-    tasks = WorkTask.objects.filter(client=client, archived_at__isnull=True, requirement__submitted_at__isnull=False)
+    tasks = WorkTask.objects.filter(client=client, archived_at__isnull=True, requirement__submitted_at__isnull=False).exclude(category='meeting')
     received = list(tasks.filter(created_at__gte=start, created_at__lt=end))
     delivered = list(tasks.filter(status='delivered', status_changed_at__gte=start, status_changed_at__lt=end).order_by('status_changed_at'))
     revisions = WorkEvent.objects.filter(task__client=client, kind__in=('status', 'intervention'), new_value='revision_requested',

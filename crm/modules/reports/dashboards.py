@@ -481,7 +481,7 @@ def studio(request, rng: Range) -> dict:
                                             revisions=Sum('revision_count')).order_by('-active', 'category'):
         by_category.append({'label': CATEGORY_LABELS.get(r['category'], r['category']), 'active': r['active'], 'delivered': r['delivered'],
                             'revisions': r['revisions'] or 0})
-    revising = list(qs.filter(revision_count__gt=0).values('client__display_name').annotate(tasks=Count('id'), revisions=Sum('revision_count'))
+    revising = list(qs.filter(revision_count__gt=0, client__isnull=False).values('client__display_name').annotate(tasks=Count('id'), revisions=Sum('revision_count'))
                     .order_by('-revisions')[:8])
     return {'cards': cards, 'charts': {}, 'workload': svc.workload(user)[:20], 'by_category': by_category, 'revising': revising, 'today': today}
 
@@ -491,7 +491,7 @@ DASHBOARDS = {
     'sales': ('Sales dashboard', sales, ('leads', 'view')),
     'finance': ('Finance dashboard', finance, ('invoices', 'view')),
     'delivery': ('Delivery dashboard', delivery, ('projects', 'view')),
-    'studio': ('Studio dashboard', studio, ('studio', 'view')),
+    'studio': ('Task Centre dashboard', studio, ('studio', 'view')),
     'hr': ('HR dashboard', hr, ('employees', 'view')),
 }
 

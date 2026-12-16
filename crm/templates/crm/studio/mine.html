@@ -1,0 +1,119 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}My tasks{% endblock %}
+{% block page_header %}
+<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+  <h1 class="page-title">My tasks</h1>
+  <div class="flex flex-wrap gap-2"><a href="{% url 'crm:studio_list' %}" class="btn btn-secondary btn-sm">All tasks</a></div>
+</div>
+{% endblock %}
+{% block content %}
+{% if can_create %}
+<form method="post" action="{% url 'crm:studio_quick' %}" class="card mb-4 p-3">{% csrf_token %}{% idem %}
+  <div class="flex flex-col gap-2 lg:flex-row lg:items-center">
+    <div class="flex-1"><label class="sr-only" for="q-title">What needs doing?</label>
+      <input id="q-title" name="title" class="form-input" maxlength="200" required placeholder="What needs doing?" autocomplete="off"></div>
+    <div class="sm:w-44"><label class="sr-only" for="q-who">Assign to</label>
+      <select id="q-who" name="assignee" class="form-select" required>
+        <option value="">Assign to…</option>
+        {% for p in people %}<option value="{{ p.pk }}">{% if p.pk == request.user.pk %}Me{% else %}{{ p|uname }}{% endif %}</option>{% endfor %}
+      </select></div>
+    <div class="sm:w-44"><label class="sr-only" for="q-due">Due date (optional)</label>
+      <input id="q-due" type="date" name="due" min="{{ today|date:'Y-m-d' }}" class="form-input" title="Due date (optional)"></div>
+    <button class="btn btn-primary justify-center" data-loading-text="Creating…">{% icon 'plus' 18 %} Create task</button>
+  </div>
+  <p class="mt-2 text-theme-xs text-gray-500">For a client, a meeting, files or a voice note, <a class="btn-link" href="{% url 'crm:studio_new' %}">use the full form</a>.</p>
+</form>
+{% endif %}
+
+<div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+  <nav class="flex flex-wrap gap-2" aria-label="Task lists">
+    {% for key, label, n in tabs %}<a href="?tab={{ key }}" class="chip {% if tab == key %}chip-active{% else %}chip-inactive{% endif %}" {% if tab == key %}aria-current="page"{% endif %}>{{ label }} <span class="ml-1 {% if key == 'approve' and n %}badge badge-amber{% else %}opacity-70{% endif %}">{{ n }}</span></a>{% endfor %}
+  </nav>
+  {% if tab != 'approve' %}{% if finished %}<a class="btn-link text-sm" href="?tab={{ tab }}">Show open tasks</a>{% else %}<a class="btn-link text-sm" href="?tab={{ tab }}&amp;show=done">Show finished</a>{% endif %}{% endif %}
+</div>
+
+<div id="live-note" class="alert alert-info mb-3 hidden" role="status"><p class="text-sm">Something changed. <button type="button" class="btn-link" onclick="location.reload()">Show it</button></p></div>
+
+{% if tasks %}
+<ul class="space-y-2">
+  {% for t in tasks %}
+  <li class="card p-3 {% if t.is_new %}border-brand-300 dark:border-brand-500/50{% endif %}" x-data="{ open: '' }" data-task="{{ t.number }}">
+    <div class="flex flex-col gap-3 lg:flex-row lg:items-center">
+      <a href="{% url 'crm:studio_detail' t.pk %}" class="no-tap min-w-0 flex-1">
+        <p class="flex flex-wrap items-center gap-2">
+          <span class="text-sm font-semibold text-brand-600">{{ t.number }}</span>
+          <span class="min-w-0 break-words text-sm font-medium text-gray-800 dark:text-white/90">{{ t.title }}</span>
+          {% if t.is_new %}<span class="badge badge-red">New</span>{% elif t.is_updated %}<span class="badge badge-amber">Updated</span>{% endif %}
+        </p>
+        <p class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-theme-xs text-gray-500 dark:text-gray-400">
+          {% if t.awaiting_ok and t.status != 'cancelled' %}<span class="badge badge-amber">Waiting for approval</span>{% else %}{% badge t.status t.status_label t.tone %}{% endif %}
+          {% if tab == 'to_me' %}<span>From {% if t.assigned_by %}{{ t.assigned_by|uname }}{% else %}{{ t.created_by|uname }}{% endif %}</span>
+          {% elif t.assignee %}<span>With {{ t.assignee|uname }}</span>
+            {% if t.assignee_id != request.user.pk and t.status != 'cancelled' %}{% if t.opened_at %}<span class="text-success-700 dark:text-success-500">&#10003; Opened {{ t.opened_at|date:"j M, g:i A" }}</span>{% else %}<span class="font-medium text-warning-600">Not opened yet</span>{% endif %}{% endif %}
+          {% else %}<span class="text-error-600">Not assigned</span>{% endif %}
+          {% if t.client_id %}<span>{{ t.client.display_name }}</span>{% endif %}
+          {% if t.deadline %}<span class="{% if t.is_overdue %}font-semibold text-error-600{% endif %}">Due {{ t.deadline|date:"j M" }}{% if t.is_overdue %} · late{% endif %}</span>{% endif %}
+        </p>
+        {% if t.is_updated and t.last_event %}<p class="mt-1 text-theme-xs text-gray-600 dark:text-gray-400">{{ t.last_event.summary }}{% if t.last_event.reason %} “{{ t.last_event.reason|truncatechars:120 }}”{% endif %}</p>{% endif %}
+      </a>
+      <div class="flex flex-wrap items-center gap-2">
+        {% for s in t.row_steps %}
+          {% if s.field %}<button type="button" class="btn {{ s.style }} btn-sm" @click="open = open === '{{ s.verb }}' ? '' : '{{ s.verb }}'">{{ s.label }}</button>
+          {% else %}<form method="post" action="{% url 'crm:studio_action' t.pk s.verb %}" {% if s.confirm %}data-confirm="{{ s.confirm }}"{% endif %}>{% csrf_token %}{% idem %}<input type="hidden" name="next" value="{{ back }}"><button class="btn {{ s.style }} btn-sm" data-loading-text="Working…">{{ s.label }}</button></form>{% endif %}
+        {% endfor %}
+        {% if t.reassign_to %}<button type="button" class="btn btn-secondary btn-sm" @click="open = open === 'assign' ? '' : 'assign'">{% if t.assignee %}Reassign{% else %}Assign{% endif %}</button>{% endif %}
+        <a class="btn-link px-1 text-sm" href="{% url 'crm:studio_detail' t.pk %}#timeline">History</a>
+      </div>
+    </div>
+    {% for s in t.row_steps %}{% if s.field %}
+    <form x-show="open === '{{ s.verb }}'" x-cloak method="post" action="{% url 'crm:studio_action' t.pk s.verb %}" class="mt-3 flex flex-col gap-2 border-t border-gray-100 pt-3 sm:flex-row dark:border-gray-800">{% csrf_token %}{% idem %}
+      <input type="hidden" name="next" value="{{ back }}">
+      <label class="sr-only" for="f-{{ s.verb }}-{{ t.pk }}">{{ s.ask }}</label>
+      <input id="f-{{ s.verb }}-{{ t.pk }}" name="{{ s.field }}" class="form-input flex-1" required maxlength="1000" placeholder="{{ s.ask }}">
+      <button class="btn btn-primary btn-sm justify-center" data-loading-text="Saving…">{% if s.verb == 'finish' %}Send{% elif s.verb == 'changes' %}Send back{% else %}Decline{% endif %}</button>
+    </form>
+    {% endif %}{% endfor %}
+    {% if t.reassign_to %}
+    <form x-show="open === 'assign'" x-cloak method="post" action="{% url 'crm:studio_action' t.pk 'assign' %}" class="mt-3 flex flex-col gap-2 border-t border-gray-100 pt-3 sm:flex-row dark:border-gray-800">{% csrf_token %}{% idem %}
+      <input type="hidden" name="next" value="{{ back }}">
+      <label class="sr-only" for="f-assign-{{ t.pk }}">Give it to</label>
+      <select id="f-assign-{{ t.pk }}" name="assignee" class="form-select flex-1" required>
+        <option value="">Give it to…</option>
+        {% for p in t.reassign_to %}{% if p.pk != t.assignee_id %}<option value="{{ p.pk }}">{% if p.pk == request.user.pk %}Me{% else %}{{ p|uname }}{% endif %}</option>{% endif %}{% endfor %}
+      </select>
+      <button class="btn btn-primary btn-sm justify-center" data-loading-text="Saving…">{% if t.assignee %}Reassign{% else %}Assign{% endif %}</button>
+    </form>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="card p-10 text-center"><p class="text-base font-medium text-gray-800 dark:text-white/90">{% if finished %}Nothing finished here yet{% elif tab == 'approve' %}Nothing is waiting for you{% elif tab == 'by_me' %}You have no open tasks given out{% else %}You have no open tasks{% endif %}</p>
+  <p class="muted mt-1">{% if tab == 'approve' %}New tasks and finished work that need a supervisor show up here.{% else %}A new task shows up here by itself, without refreshing.{% endif %}</p></div>
+{% endif %}
+{% endblock %}
+{% block extra_js %}
+<script>
+(function () {
+  // A task given to you appears here within seconds. If you are in the middle of typing, you are offered it instead of losing your words.
+  var stamp = '{{ stamp|escapejs }}', note = document.getElementById('live-note');
+  function typing() {
+    var fields = document.querySelectorAll('main input:not([type=hidden]), main select, main textarea');
+    for (var i = 0; i < fields.length; i++) { if (fields[i].value && fields[i].offsetParent !== null) return true; }
+    var el = document.activeElement;
+    return !!el && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName);
+  }
+  function check() {
+    if (document.hidden) return;
+    fetch('{% url "crm:studio_mine_live" %}', { headers: { 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' })
+      .then(function (r) { return r.ok && !r.redirected ? r.json() : null; })
+      .then(function (d) {
+        if (!d || !d.v || d.v === stamp) return;
+        if (typing()) { note.classList.remove('hidden'); } else { location.reload(); }
+      }).catch(function () {});
+  }
+  setInterval(check, 8000);
+  document.addEventListener('visibilitychange', check);
+})();
+</script>
+{% endblock %}

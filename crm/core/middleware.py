@@ -134,6 +134,9 @@ class CrmRequestMiddleware:
             messages.warning(request, 'You were signed out after a period of inactivity. Sign in again to continue.')
             from django.urls import reverse
             return HttpResponseRedirect(reverse('crm:login') + '?next=' + request.path)
+        from django.urls import reverse as url_of
+        if request.path == url_of('crm:studio_mine_live'):
+            return None        # an open task list checking for new tasks by itself is not the person working
         # Write at most once a minute to avoid a session save on every request.
         if not last or now.timestamp() - float(last) > 60:
             request.session['crm_last_activity'] = now.timestamp()

@@ -28,8 +28,6 @@ DEFAULT_SERIES = {
     'PRJ': ('Project', 'PRJ'),
     'PL': ('Payment link', 'PL'),
     'SUB': ('Client requirement', 'SUB'),
-    'IMG': ('Client photo task', 'IMG'),
-    'TSK': ('Client work task', 'TSK'),
 }
 
 
@@ -63,6 +61,27 @@ def allocate(doc_type: str, on: date | None = None) -> str:
         seq.first_issued_at = timezone.now()
     seq.save(update_fields=['next_number', 'first_issued_at'])
     return f'{seq.prefix}/{fy}/{number:0{seq.padding}d}'
+
+
+FIRST_TASK_ID = 111
+
+
+def allocate_task_id() -> str:
+    """The short id people say out loud: #111, #112, #113. One counter for every kind of task."""
+    from crm.models import DocumentSequence
+    if not transaction.get_connection().in_atomic_block:
+        raise RuntimeError('Task ids must be allocated inside a database transaction.')
+    try:
+        with transaction.atomic():
+            DocumentSequence.objects.get_or_create(doc_type='TASKID', fiscal_year='ALL',
+                                                   defaults={'prefix': '#', 'padding': 1, 'next_number': FIRST_TASK_ID})
+    except IntegrityError:
+        pass
+    seq = DocumentSequence.objects.select_for_update().get(doc_type='TASKID', fiscal_year='ALL')
+    number = seq.next_number
+    seq.next_number = number + 1
+    seq.save(update_fields=['next_number'])
+    return f'#{number}'
 
 
 def allocate_simple(doc_type: str) -> str:

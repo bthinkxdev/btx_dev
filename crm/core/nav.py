@@ -14,7 +14,7 @@ NAV = [
             ('Sales', 'crm:dashboard_sales', 'leads', 'view'),
             ('Finance', 'crm:dashboard_finance', 'invoices', 'view', 'company'),
             ('Delivery', 'crm:dashboard_delivery', 'projects', 'view'),
-            ('Studio', 'crm:dashboard_studio', 'studio', 'view'),
+            ('Task Centre', 'crm:dashboard_studio', 'studio', 'view'),
             ('HR', 'crm:hr_dashboard', 'employees', 'view', 'company'),
         ]),
         ('mytime', 'Working time', 'clock', [
@@ -52,12 +52,13 @@ NAV = [
             ('Client directory', 'crm:client_list', 'clients', 'view'),
             ('Service catalogue', 'crm:service_list', 'services', 'view'),
         ]),
-        ('studio', 'Client work', 'image', [
+        ('studio', 'Task Centre', 'tasks', [
+            ('My tasks', 'crm:studio_mine', 'studio', 'view'),
             ('Overview', 'crm:studio_home', 'studio', 'view'),
-            ('All work', 'crm:studio_list', 'studio', 'view'),
+            ('New task', 'crm:studio_new', 'studio', 'create'),
+            ('All tasks', 'crm:studio_list', 'studio', 'view'),
             ('Submissions', 'crm:studio_requirements', 'studio', 'view'),
-            ('New request', 'crm:studio_new', 'studio', 'create'),
-            ('Upload for a client', 'crm:studio_upload', 'studio', 'create'),
+            ('Upload photos', 'crm:studio_upload', 'studio', 'create'),
             ('Team load', 'crm:studio_team', 'studio', 'assign'),
             ('Request questions', 'crm:studio_brief_settings', 'studio', 'configure'),
             ('Escalations', 'crm:studio_escalations', 'studio', 'approve'),
@@ -121,7 +122,7 @@ NAV = [
         ]),
         ('projects', 'Projects', 'tasks', [
             ('Project portfolio', 'crm:project_list', 'projects', 'view'),
-            ('My tasks', 'crm:task_list', 'tasks', 'view'),
+            ('Project tasks', 'crm:task_list', 'tasks', 'view'),
             ('Timesheets', 'crm:timesheet', 'tasks', 'view'),
             ('Timesheet approvals', 'crm:timesheet_approvals', 'tasks', 'approve'),
             ('Blockers and overdue', 'crm:blockers', 'tasks', 'view'),
@@ -176,11 +177,11 @@ MOBILE_TABS = [
     ('Leads', 'crm:lead_list', 'leads', 'view', 'users'),
     ('Follow-ups', 'crm:followup_calendar', 'leads', 'view', 'calendar'),
     ('Deliveries', 'crm:deliverable_mine', 'deliverables', 'view', 'tasks'),
-    ('Studio', 'crm:studio_home', 'studio', 'view', 'image'),
+    ('Tasks', 'crm:studio_mine', 'studio', 'view', 'tasks'),
     ('Pipeline', 'crm:pipeline', 'deals', 'view', 'board'),
     ('Dashboard', 'crm:dashboard_finance', 'invoices', 'view', 'grid'),
     ('Projects', 'crm:project_list', 'projects', 'view', 'tasks'),
-    ('Tasks', 'crm:task_list', 'tasks', 'view', 'tasks'),
+    ('Project tasks', 'crm:task_list', 'tasks', 'view', 'tasks'),
     ('Approvals', 'crm:approval_list', None, None, 'shield'),
 ]
 
@@ -266,7 +267,7 @@ def build_nav(user, current_url_name: str) -> list:
                 except NoReverseMatch:
                     continue
                 kids.append({'label': clabel, 'href': href, 'active': current_url_name == url_name.split(':', 1)[1],
-                             'badge': _nav_badge(url_name)})
+                             'badge': _nav_badge(url_name, user)})
             if not kids:
                 continue
             prefixes = {c[1].split(':', 1)[1].rsplit('_', 1)[0] + '_' for c in children}
@@ -292,8 +293,11 @@ def _client_nav(current_url_name: str) -> list:
                                           'active': True}]}]
 
 
-def _nav_badge(url_name: str) -> int:
-    """Count shown beside a sidebar entry (new job applications waiting for HR)."""
+def _nav_badge(url_name: str, user) -> int:
+    """Count shown beside a sidebar entry: tasks given to this person that they have not opened, and job applications waiting for HR."""
+    if url_name == 'crm:studio_mine':
+        from crm.modules.studio.services import unseen_count
+        return unseen_count(user)
     if url_name != 'crm:career_applications':
         return 0
     try:

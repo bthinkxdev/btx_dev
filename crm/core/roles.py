@@ -24,7 +24,8 @@ DELIVERABLES_EXECUTIVE = {'view': 'own', 'create': 'own', 'edit': 'own'}
 DELIVERABLES_MANAGER = {'view': 'team', 'create': 'team', 'edit': 'team', 'assign': 'team', 'approve': 'team',
                         'configure': 'team', 'export': 'team'}
 
-# Client photos and editing. The sales team coordinates (they own the client relationship); editors do the work; HR watches.
+# The Task Centre (client work, photos, internal tasks and meetings). The sales team coordinates their clients; editors, designers
+# and developers do the work; supervisors approve it; HR watches.
 STUDIO_COORDINATOR = {'view': 'own', 'create': 'own', 'edit': 'own', 'assign': 'own', 'approve': 'own'}
 STUDIO_MANAGER = {'view': 'team', 'create': 'team', 'edit': 'team', 'assign': 'team', 'approve': 'team', 'export': 'team',
                   'configure': 'team'}
@@ -34,6 +35,7 @@ STUDIO_SPECIALIST = {'view': 'own', 'edit': 'own'}       # a designer or an ads 
 STUDIO_SUPERVISOR = {'view': 'company', 'create': 'company', 'edit': 'company', 'assign': 'company', 'approve': 'company',
                      'override': 'company', 'export': 'company', 'configure': 'company'}
 STUDIO_CLIENT = {'view': 'own', 'create': 'own'}
+STUDIO_PROJECT_MANAGER = {'view': 'team', 'create': 'team', 'edit': 'team', 'assign': 'team', 'approve': 'team'}
 
 ROLE_TEMPLATES = [
     {
@@ -166,6 +168,7 @@ ROLE_TEMPLATES = [
         'code': 'project_manager', 'name': 'Project Manager', 'home': 'crm:project_list',
         'description': 'Projects, tasks, milestones, delivery costs.',
         'grants': _grant(
+            studio=STUDIO_PROJECT_MANAGER,
             projects={'view': 'own', 'create': 'company', 'edit': 'own', 'approve': 'own', 'export': 'own'},
             tasks={'view': 'team', 'create': 'team', 'edit': 'team', 'approve': 'team', 'assign': 'team'},
             tickets={'view': 'company', 'create': 'company', 'edit': 'company', 'assign': 'company'},
@@ -183,6 +186,7 @@ ROLE_TEMPLATES = [
         'code': 'team_member', 'name': 'Developer / Designer / Tester', 'home': 'crm:my_day',
         'description': 'Assigned tasks, timesheets, blockers.',
         'grants': _grant(
+            studio=STUDIO_SPECIALIST,
             projects={'view': 'own'},
             tasks={'view': 'own', 'create': 'own', 'edit': 'own'},
             tickets={'view': 'own', 'edit': 'own'},
@@ -227,8 +231,8 @@ ROLE_TEMPLATES = [
         'field_groups': [],
     },
     {
-        'code': 'studio_supervisor', 'name': 'Studio Supervisor', 'home': 'crm:studio_home',
-        'description': 'Watches all studio work for every client. Can create requests for clients, leave instructions for the team, '
+        'code': 'studio_supervisor', 'name': 'Supervisor', 'home': 'crm:studio_home',
+        'description': 'Sees every task in the Task Centre and approves finished work. Can create tasks, leave instructions for the team, '
                        'reassign anyone and step in at any stage with a reason.',
         'grants': _grant(
             studio=STUDIO_SUPERVISOR,

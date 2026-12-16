@@ -251,7 +251,7 @@ def action(request, pk, verb):
                 made = studio.send_all_to_studio(d, user) if post.get('all') else [studio.send_deliverable_to_studio(d, user)]
             except studio.WorkError as exc:
                 raise svc.DeliverableError(str(exc))
-            messages.success(request, f'Sent to the studio as {", ".join(t.number for t in made)}.')
+            messages.success(request, f'Sent to the Task Centre as {", ".join(t.number for t in made)}.')
         elif verb == 'progress':
             svc.log_progress(d.pk, user, done=_int(post, 'done', 0), note=post.get('note', ''))
             messages.success(request, 'Progress saved.')

@@ -1,5 +1,5 @@
 {% extends "crm/base.html" %}{% load crm_tags %}
-{% block title %}{{ category_label }} request{% endblock %}
+{% block title %}{% if is_client %}{{ category_label }} request{% else %}New task: {{ category_label }}{% endif %}{% endblock %}
 {% block page_header %}
 <div class="mb-5">
   <a href="{% url 'crm:studio_new' %}" class="btn-link text-sm">&larr; Choose another kind of work</a>
@@ -11,7 +11,7 @@
 {% block content %}
 {% if error %}<div class="alert alert-error mb-5" role="alert"><p class="text-sm">{{ error }}</p></div>{% endif %}
 <form method="post" enctype="multipart/form-data" class="space-y-5" novalidate
-      x-data="{ voice: null, setVoice(v) { this.voice = v; var type = (v.blob.type || '').toLowerCase(); var ext = type.indexOf('mp4') >= 0 ? 'm4a' : (type.indexOf('ogg') >= 0 ? 'ogg' : 'webm'); var dt = new DataTransfer(); dt.items.add(new File([v.blob], 'voice.' + ext, { type: v.blob.type })); this.$refs.voice.files = dt.files; this.$refs.vsec.value = v.seconds; }, clearVoice() { this.voice = null; this.$refs.voice.value = ''; this.$refs.vsec.value = ''; } }">
+      x-data="{ client: '{% if is_client %}own{% else %}{{ values.client|escapejs }}{% endif %}', voice: null, setVoice(v) { this.voice = v; var type = (v.blob.type || '').toLowerCase(); var ext = type.indexOf('mp4') >= 0 ? 'm4a' : (type.indexOf('ogg') >= 0 ? 'ogg' : 'webm'); var dt = new DataTransfer(); dt.items.add(new File([v.blob], 'voice.' + ext, { type: v.blob.type })); this.$refs.voice.files = dt.files; this.$refs.vsec.value = v.seconds; }, clearVoice() { this.voice = null; this.$refs.voice.value = ''; this.$refs.vsec.value = ''; } }">
   {% csrf_token %}{% idem %}
 
   {% if not is_client %}
@@ -19,11 +19,17 @@
     <div class="card-header"><h2 id="h-who" class="card-title">Who is this for?</h2></div>
     <div class="card-body grid grid-cols-1 gap-4 md:grid-cols-2">
       <div><label class="form-label" for="f-client">Client</label>
-        <select id="f-client" name="client" class="form-select" required><option value="">Choose the client</option>{% for c in clients %}<option value="{{ c.pk }}" {% if values.client == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.display_name }}</option>{% endfor %}</select></div>
-      <div><label class="form-label" for="f-source">Where did the request come from?</label>
+        <select id="f-client" name="client" class="form-select" x-model="client" required><option value="">Choose</option><option value="none" {% if values.client == 'none' %}selected{% endif %}>{% if is_meeting %}No client: a team meeting{% else %}No client: an internal task{% endif %}</option>{% for c in clients %}<option value="{{ c.pk }}" {% if values.client == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.display_name }}</option>{% endfor %}</select></div>
+      {% if not is_meeting %}<div x-show="client !== 'none'"><label class="form-label" for="f-source">Where did the request come from?</label>
         <select id="f-source" name="source" class="form-select">{% for k, l in sources %}{% if k != 'portal' %}<option value="{{ k }}" {% if values.source == k %}selected{% endif %}>{{ l }}</option>{% endif %}{% endfor %}</select></div>
-      <div class="md:col-span-2"><label class="form-label" for="f-by">Who asked for it?</label>
-        <input id="f-by" name="requested_by" value="{{ values.requested_by }}" class="form-input" placeholder="Name and role at the client, for example Asha Menon (owner)"></div>
+      <div class="md:col-span-2" x-show="client !== 'none'"><label class="form-label" for="f-by">Who asked for it?</label>
+        <input id="f-by" name="requested_by" value="{{ values.requested_by }}" class="form-input" placeholder="Name and role at the client, for example Asha Menon (owner)"></div>{% endif %}
+      {% if can_assign %}
+      <div class="md:col-span-2"><label class="form-label" for="f-as">Assign to</label>
+        <select id="f-as" name="assignee" class="form-select" x-show="client !== 'none'{% if is_meeting %} && false{% endif %}" :disabled="client === 'none'{% if is_meeting %} || true{% endif %}"><option value="">Nobody yet, I will choose later</option>{% for p in client_assignees %}<option value="{{ p.pk }}" {% if values.assignee == p.pk|stringformat:"s" %}selected{% endif %}>{{ p|uname }}</option>{% endfor %}</select>
+        <select name="assignee" class="form-select" aria-label="Assign to" x-show="client === 'none'{% if is_meeting %} || true{% endif %}" :disabled="client !== 'none'{% if is_meeting %} && false{% endif %}" x-cloak><option value="">Nobody yet, I will choose later</option>{% for p in internal_assignees %}<option value="{{ p.pk }}" {% if values.assignee == p.pk|stringformat:"s" %}selected{% endif %}>{{ p|uname }}</option>{% endfor %}</select>
+        <p class="mt-1 text-theme-xs text-gray-500">They get it and are notified as soon as you create the task.</p></div>
+      {% endif %}
     </div>
   </section>
   {% endif %}
@@ -32,8 +38,14 @@
     <div class="card-header"><h2 id="h-what" class="card-title">What is it?</h2></div>
     <div class="card-body space-y-4">
       <div><label class="form-label" for="f-title">Title</label><input id="f-title" name="title" value="{{ values.title }}" class="form-input" maxlength="200" required placeholder="A few words, for example Diwali offer poster"></div>
-      <div><label class="form-label" for="f-desc">Tell us what you need</label>
-        <textarea id="f-desc" name="description" rows="4" class="form-textarea" :required="!voice" placeholder="Write at least {{ min_note }} characters, or record a voice message below.">{{ values.description }}</textarea></div>
+      {% if is_meeting %}
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div><label class="form-label" for="f-when">Date and time</label><input id="f-when" type="datetime-local" name="meeting_at" value="{{ values.meeting_at }}" class="form-input" required></div>
+        <div><label class="form-label" for="f-where">Place or link</label><input id="f-where" name="meeting_place" value="{{ values.meeting_place }}" class="form-input" maxlength="300" placeholder="Office, the client's shop, a Google Meet link"></div>
+      </div>
+      {% endif %}
+      <div><label class="form-label" for="f-desc">{% if is_client %}Tell us what you need{% elif is_meeting %}What is it about? (optional){% else %}What needs doing?{% endif %}</label>
+        <textarea id="f-desc" name="description" rows="4" class="form-textarea" {% if not is_meeting %}:required="!voice"{% endif %} placeholder="{% if is_meeting %}Agenda, who will be there, what to bring{% else %}Write at least {{ min_note }} characters, or record a voice message below.{% endif %}">{{ values.description }}</textarea></div>
       <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
         <div x-data="voiceRecorder({{ voice_max }})" @voice-ready="setVoice($event.detail)" @voice-cleared="clearVoice()">
           <template x-if="supported">
@@ -59,16 +71,16 @@
         <input type="file" name="voice" x-ref="voice" class="hidden" tabindex="-1" aria-hidden="true"><input type="hidden" name="voice_seconds" x-ref="vsec">
       </div>
       <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <div><label class="form-label" for="f-dl">Preferred deadline</label><input id="f-dl" type="date" name="preferred_deadline" value="{{ values.preferred_deadline }}" min="{{ today|date:'Y-m-d' }}" class="form-input"></div>
+        {% if not is_meeting %}<div><label class="form-label" for="f-dl">{% if is_client %}Preferred deadline{% else %}Deadline{% endif %}</label><input id="f-dl" type="date" name="preferred_deadline" value="{{ values.preferred_deadline }}" min="{{ today|date:'Y-m-d' }}" class="form-input"></div>{% endif %}
         <div><label class="form-label" for="f-pr">Priority</label><select id="f-pr" name="priority" class="form-select">{% for k, l in priorities %}<option value="{{ k }}" {% if values.priority == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
       </div>
-      <fieldset><legend class="form-label">Where will it be used?</legend>
-        <div class="flex flex-wrap gap-x-5 gap-y-2 text-sm">{% for p in platforms %}<label class="flex min-h-10 items-center gap-2"><input type="checkbox" name="platforms" value="{{ p }}" class="form-checkbox-box" {% if p in values.platforms %}checked{% endif %}> {{ p }}</label>{% endfor %}</div></fieldset>
+      {% if not is_meeting %}<fieldset x-show="client !== 'none'"><legend class="form-label">Where will it be used?</legend>
+        <div class="flex flex-wrap gap-x-5 gap-y-2 text-sm">{% for p in platforms %}<label class="flex min-h-10 items-center gap-2"><input type="checkbox" name="platforms" value="{{ p }}" class="form-checkbox-box" {% if p in values.platforms %}checked{% endif %}> {{ p }}</label>{% endfor %}</div></fieldset>{% endif %}
     </div>
   </section>
 
   {% if questions %}
-  <section class="card" aria-labelledby="h-brief">
+  <section class="card" aria-labelledby="h-brief" x-show="client !== 'none'">
     <div class="card-header"><h2 id="h-brief" class="card-title">About this {{ category_label|lower }} work</h2></div>
     <div class="card-body grid grid-cols-1 gap-4 md:grid-cols-2">
       {% for q in questions %}
@@ -105,10 +117,12 @@
   <section class="card" aria-labelledby="h-team">
     <div class="card-header"><h2 id="h-team" class="card-title">For the team</h2></div>
     <div class="card-body space-y-4">
+      {% if can_direct %}<label class="flex items-start gap-2 text-sm"><input type="checkbox" name="needs_approval" value="1" class="form-checkbox-box mt-0.5" {% if values.needs_approval %}checked{% endif %}> <span>A supervisor must approve the finished work</span></label>
+      {% else %}<p class="text-sm text-gray-600 dark:text-gray-400">When the work is finished, a supervisor approves it before it is completed or sent to the client.</p>{% endif %}
       <div><label class="form-label" for="f-cn">Internal note</label><textarea id="f-cn" name="coordinator_note" rows="2" class="form-textarea" placeholder="Anything the team should know. The client never sees this.">{{ values.coordinator_note }}</textarea></div>
       {% if can_direct %}
       <div><label class="form-label" for="f-sn">Instructions for the team</label><textarea id="f-sn" name="supervisor_note" rows="2" class="form-textarea" placeholder="A direction from the supervisor, for example do this first. Specialists confirm they read it.">{{ values.supervisor_note }}</textarea></div>
-      <div><label class="form-label" for="f-co">Assigned coordinator</label><select id="f-co" name="coordinator" class="form-select"><option value="">The client&#39;s account owner</option>{% for u in coordinators %}<option value="{{ u.pk }}" {% if values.coordinator == u.pk|stringformat:"s" %}selected{% endif %}>{{ u|uname }}</option>{% endfor %}</select></div>
+      <div><label class="form-label" for="f-co">Assigned coordinator</label><select id="f-co" name="coordinator" class="form-select"><option value="">The usual person</option>{% for u in coordinators %}<option value="{{ u.pk }}" {% if values.coordinator == u.pk|stringformat:"s" %}selected{% endif %}>{{ u|uname }}</option>{% endfor %}</select></div>
       {% endif %}
     </div>
   </section>
@@ -116,7 +130,7 @@
 
   <div class="flex flex-wrap items-center justify-end gap-3">
     <a href="{% url 'crm:studio_new' %}" class="btn btn-secondary">Cancel</a>
-    <button class="btn btn-primary" data-loading-text="Sending…">{% if is_client %}Send request{% else %}Record request{% endif %}</button>
+    <button class="btn btn-primary" data-loading-text="Sending…">{% if is_client %}Send request{% else %}Create task{% endif %}</button>
   </div>
 </form>
 {% endblock %}

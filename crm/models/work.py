@@ -18,18 +18,20 @@ from .base import USER, MoneyField, TimeStamped
 # What kind of work a requirement and its tasks are. Each category can have its own brief fields and number series.
 CATEGORIES = [
     ('photo_edit', 'Photo editing'), ('creative', 'Creative design'), ('video', 'Video'), ('advertisement', 'Advertising'),
-    ('website', 'Website'), ('campaign', 'Campaign'), ('other', 'Other'),
+    ('website', 'Website'), ('campaign', 'Campaign'), ('meeting', 'Meeting'), ('other', 'Other'),
 ]
 CATEGORY_LABELS = dict(CATEGORIES)
+# What a client may ask for themselves, and what can have a brief, a package or a quality check. A meeting is the team's own.
+CLIENT_CATEGORIES = [c for c in CATEGORIES if c[0] != 'meeting']
 # What to call one piece of work in a sentence. A client with a video must never read about their 'photo'. Each takes a plain 's'.
 NOUNS = {'photo_edit': 'photo', 'creative': 'design', 'video': 'video', 'advertisement': 'ad', 'website': 'website update',
-         'campaign': 'campaign', 'other': 'request'}
+         'campaign': 'campaign', 'meeting': 'meeting', 'other': 'request'}
 
-# ---- the 14 statuses. Order is the normal journey of a task.
+# ---- the statuses. Order is the normal journey of a task.
 STATUSES = [
     ('new', 'New request'), ('coordinator_review', 'Under coordinator review'), ('clarification', 'Clarification required'),
     ('ready', 'Ready for assignment'), ('assigned', 'Assigned'), ('editing', 'In progress'), ('internal_review', 'Internal review'),
-    ('changes_internal', 'Changes required (internal)'), ('client_review', 'Client review'),
+    ('changes_internal', 'Changes required (internal)'), ('supervisor_review', 'Supervisor approval'), ('client_review', 'Client review'),
     ('revision_requested', 'Revision requested'), ('revision_in_progress', 'Revision in progress'),
     ('approved', 'Client approved'), ('scheduled', 'Scheduled'), ('delivered', 'Published / delivered'),
     ('on_hold', 'On hold'), ('cancelled', 'Cancelled'),
@@ -39,7 +41,7 @@ STATUS_LABELS = dict(STATUSES)
 # What a client sees. Clients never need to know our internal steps.
 CLIENT_LABELS = {
     'new': 'Received', 'coordinator_review': 'Being checked', 'clarification': 'We have a question', 'ready': 'Being prepared', 'assigned': 'Being prepared',
-    'editing': 'Being edited', 'internal_review': 'Being checked', 'changes_internal': 'Being checked',
+    'editing': 'Being edited', 'internal_review': 'Being checked', 'changes_internal': 'Being checked', 'supervisor_review': 'Being checked',
     'client_review': 'Ready for your review', 'revision_requested': 'Revision requested',
     'revision_in_progress': 'Being revised', 'approved': 'Approved', 'scheduled': 'Scheduled', 'delivered': 'Delivered',
     'on_hold': 'On hold', 'cancelled': 'Cancelled',
@@ -47,14 +49,14 @@ CLIENT_LABELS = {
 
 TONES = {
     'new': 'blue', 'coordinator_review': 'amber', 'scheduled': 'blue', 'clarification': 'amber', 'ready': 'blue', 'assigned': 'blue', 'editing': 'purple',
-    'internal_review': 'amber', 'changes_internal': 'red', 'client_review': 'brand', 'revision_requested': 'red',
+    'internal_review': 'amber', 'changes_internal': 'red', 'supervisor_review': 'amber', 'client_review': 'brand', 'revision_requested': 'red',
     'revision_in_progress': 'purple', 'approved': 'green', 'delivered': 'green', 'on_hold': 'grey', 'cancelled': 'grey',
 }
-CLIENT_TONES = {**TONES, 'ready': 'purple', 'assigned': 'purple', 'internal_review': 'purple', 'changes_internal': 'purple', 'coordinator_review': 'purple'}
+CLIENT_TONES = {**TONES, 'ready': 'purple', 'assigned': 'purple', 'internal_review': 'purple', 'changes_internal': 'purple', 'supervisor_review': 'purple', 'coordinator_review': 'purple'}
 
 # Statuses where work is still moving. Used for overdue, workload and "needs attention".
-ACTIVE = ['new', 'coordinator_review', 'clarification', 'ready', 'assigned', 'editing', 'internal_review', 'changes_internal', 'client_review',
-          'revision_requested', 'revision_in_progress', 'scheduled']
+ACTIVE = ['new', 'coordinator_review', 'clarification', 'ready', 'assigned', 'editing', 'internal_review', 'changes_internal', 'supervisor_review',
+          'client_review', 'revision_requested', 'revision_in_progress', 'scheduled']
 WORKING = ['assigned', 'editing', 'changes_internal', 'revision_requested', 'revision_in_progress']   # with an editor
 DONE = ['approved', 'delivered', 'cancelled']
 
@@ -128,7 +130,8 @@ class Requirement(TimeStamped):
     given when it is submitted, so abandoned drafts never leave gaps."""
     number = models.CharField(max_length=20, unique=True, null=True, blank=True, editable=False)
     category = models.CharField(max_length=20, choices=CATEGORIES, default='photo_edit', db_index=True)
-    client = models.ForeignKey('crm.Client', on_delete=models.PROTECT, related_name='work_requirements')
+    client = models.ForeignKey('crm.Client', null=True, blank=True, on_delete=models.PROTECT, related_name='work_requirements',
+                               help_text='Empty for an internal task.')
     submitted_by = models.ForeignKey(USER, on_delete=models.PROTECT, related_name='submitted_requirements')
     on_behalf = models.BooleanField(default=False, help_text='Staff entered this for the client.')
     source = models.CharField(max_length=10, choices=SOURCES, default='portal', help_text='Where the request first came from.')
@@ -166,7 +169,8 @@ class WorkTask(TimeStamped):
     number = models.CharField(max_length=20, unique=True, null=True, blank=True, editable=False)
     category = models.CharField(max_length=20, choices=CATEGORIES, default='photo_edit', db_index=True)
     requirement = models.ForeignKey(Requirement, on_delete=models.PROTECT, related_name='tasks')
-    client = models.ForeignKey('crm.Client', on_delete=models.PROTECT, related_name='work_tasks')
+    client = models.ForeignKey('crm.Client', null=True, blank=True, on_delete=models.PROTECT, related_name='work_tasks',
+                               help_text='Empty for an internal task.')
     title = models.CharField(max_length=255, help_text='What this task is. For a photo, the file name the client sent.')
     status = models.CharField(max_length=24, choices=STATUSES, default='new', db_index=True)
     resume_status = models.CharField(max_length=24, blank=True, help_text='Where it goes back to when taken off hold.')
@@ -180,6 +184,12 @@ class WorkTask(TimeStamped):
     assignee = models.ForeignKey(USER, null=True, blank=True, on_delete=models.PROTECT, related_name='assigned_tasks',
                                  help_text='The specialist doing the work: an editor, a designer or an ads expert.')
     instructions = models.TextField(blank=True, help_text='What the client asked for. Visible to the client.')
+    needs_approval = models.BooleanField(default=False, help_text='A supervisor must approve the work before it goes to the client or is completed.')
+    awaiting_ok = models.BooleanField(default=False, db_index=True, help_text='A supervisor has not approved the creation of this task yet. Work cannot start.')
+    assigned_by = models.ForeignKey(USER, null=True, blank=True, on_delete=models.SET_NULL, related_name='+', help_text='Who gave it to the person who has it now.')
+    assigned_at = models.DateTimeField(null=True, blank=True, help_text='When the person who has it now was given it.')
+    meeting_at = models.DateTimeField(null=True, blank=True)
+    meeting_place = models.CharField(max_length=300, blank=True, help_text='An address, a room or a video call link.')
     status_changed_at = models.DateTimeField(default=timezone.now)
     last_activity_at = models.DateTimeField(default=timezone.now, db_index=True)
     revision_count = models.PositiveSmallIntegerField(default=0)
@@ -200,6 +210,25 @@ class WorkTask(TimeStamped):
         return TONES.get(self.status, 'grey')
 
     @property
+    def is_meeting(self) -> bool:
+        return self.category == 'meeting'
+
+    @property
+    def has_client_step(self) -> bool:
+        """Does a client look at this at the end? Internal tasks and meetings never reach one, and a client never sees either."""
+        return self.client_id is not None and self.category != 'meeting'
+
+    @property
+    def client_name(self) -> str:
+        return self.client.display_name if self.client_id else 'Internal task'
+
+    @property
+    def status_label(self) -> str:
+        if self.status == 'approved' and not self.has_client_step:
+            return 'Completed'
+        return self.get_status_display()
+
+    @property
     def client_tone(self):
         return CLIENT_TONES.get(self.status, 'grey')
 
@@ -211,6 +240,8 @@ class WorkTask(TimeStamped):
 
     @property
     def noun(self) -> str:
+        if self.client_id is None and self.category != 'meeting':
+            return 'task'
         return NOUNS.get(self.category, 'request')
 
     @property
@@ -227,6 +258,18 @@ class WorkTask(TimeStamped):
 
     def latest_edit(self):
         return self.versions.filter(kind='edit').order_by('-number').first()
+
+
+class WorkSeen(models.Model):
+    """When a person last looked at a task. It is what tells them a task is new or has changed, and tells whoever gave it out
+    whether it has been opened."""
+    task = models.ForeignKey(WorkTask, on_delete=models.CASCADE, related_name='seen_by')
+    user = models.ForeignKey(USER, on_delete=models.CASCADE, related_name='+')
+    opened_at = models.DateTimeField(help_text='The first look since the task was last given to someone.')
+    seen_at = models.DateTimeField(help_text='The latest look.')
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['task', 'user'], name='crm_work_seen_once')]
 
 
 class WorkVersion(models.Model):

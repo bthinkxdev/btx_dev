@@ -150,7 +150,7 @@
       </div>
     </div>
     {% if photos %}<ul class="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 lg:grid-cols-5">{% for a in photos %}{% include "crm/studio/_card.html" with a=a is_client=False %}{% endfor %}</ul>
-    {% else %}<p class="px-5 py-8 text-center text-sm text-gray-500">No studio work for this client yet.</p>{% endif %}
+    {% else %}<p class="px-5 py-8 text-center text-sm text-gray-500">No tasks for this client yet.</p>{% endif %}
   {% elif tab == 'activity' %}
     <ul class="divide-y divide-gray-100 dark:divide-gray-800">{% for a in rows %}<li class="px-5 py-3 text-sm"><span class="font-medium text-gray-800 dark:text-white/90">{{ a.action }}</span> · {{ a.actor_name|default:a.actor_type }}<p class="text-theme-xs text-gray-500 dark:text-gray-400">{{ a.created_at|dt }}{% if a.reason %} · {{ a.reason }}{% endif %}</p></li>{% empty %}<li class="px-5 py-6 text-sm text-gray-500">No activity.</li>{% endfor %}</ul>
   {% endif %}

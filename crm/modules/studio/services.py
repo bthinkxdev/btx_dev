@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from crm.core import audit, india, notify, numbering, permissions
-from crm.models import ClientAccess, WorkNote, WorkNoteAck, WorkTask, WorkEvent, Requirement, WorkVersion, WorkVoice
+from crm.models import ClientAccess, WorkNote, WorkNoteAck, WorkSeen, WorkTask, WorkEvent, Requirement, WorkVersion, WorkVoice
 from crm.models.work import (ACTIVE, CATEGORIES, CLIENT_LABELS, DONE, NOTE_LABELS, NOUNS, PRIORITIES, SOURCE_LABELS, STATUS_LABELS,
                              WORKING)
 
@@ -28,14 +28,8 @@ MODULE = 'studio'
 MAX_FILES_PER_REQUIREMENT = 40
 EDITOR_ROLE = 'image_editor'
 
-# Each kind of work counts in its own series: photo tasks are IMG-0001, and a requirement is SUB-0001. A category that has no
-# series of its own yet counts as TSK until it is given one.
+# A requirement is SUB-0001. Every task, whatever kind of work, has one short id from a single counter: #111, #112 (numbering.allocate_task_id).
 REQUIREMENT_SERIES = 'SUB'
-TASK_SERIES = {'photo_edit': 'IMG'}
-
-
-def task_series(category: str) -> str:
-    return TASK_SERIES.get(category, 'TSK')
 HR_ROLE = 'hr_manager'
 
 
@@ -56,6 +50,7 @@ FLOW = {
     'editing': {'internal_review': 'EC', 'clarification': 'EC', 'on_hold': 'C', 'cancelled': 'C'},
     'internal_review': {'client_review': 'C', 'changes_internal': 'C', 'on_hold': 'C', 'cancelled': 'C'},
     'changes_internal': {'editing': 'EC', 'clarification': 'EC', 'on_hold': 'C', 'cancelled': 'C'},
+    'supervisor_review': {'client_review': 'S', 'changes_internal': 'S', 'on_hold': 'C', 'cancelled': 'C'},          # S = supervisor or administrator
     'client_review': {'approved': 'KC', 'revision_requested': 'KC', 'on_hold': 'C', 'cancelled': 'C'},
     'revision_requested': {'revision_in_progress': 'EC', 'ready': 'C', 'on_hold': 'C', 'cancelled': 'C'},
     'revision_in_progress': {'internal_review': 'EC', 'clarification': 'EC', 'on_hold': 'C', 'cancelled': 'C'},
@@ -66,6 +61,31 @@ FLOW = {
     'cancelled': {'new': 'C'},
 }
 REASON_NEEDED = {'clarification', 'on_hold', 'cancelled', 'changes_internal', 'revision_requested'}
+
+
+def moves_from(task) -> dict:
+    """The moves open to this task from where it is now, each with who may make it. Two things change the standard journey: a task
+    that needs a supervisor's approval passes through them, and a task with no client step ends as Completed instead of going out."""
+    frm = task.status
+    moves = dict(FLOW.get(frm, {}))
+    if frm == 'internal_review' and task.needs_approval:
+        moves['client_review'] = 'S'
+        moves['supervisor_review'] = 'C'
+    if task.has_client_step:
+        return moves
+    moves.pop('clarification', None)                    # there is no client to ask
+    if frm == 'assigned':
+        moves['internal_review'] = 'EC'                 # the team's own work can be finished in one tap, with or without pressing Start
+    if frm in ('internal_review', 'supervisor_review'):
+        moves.pop('client_review', None)
+        moves['approved'] = 'S' if frm == 'supervisor_review' or task.needs_approval else 'C'
+    elif frm == 'approved':
+        moves = {'changes_internal': 'C'}               # completed, but it can be sent back
+    return moves
+
+
+# Moves that mean work is being done or signed off. None of them happens before a supervisor has approved the task itself.
+NEEDS_OK_FIRST = {'editing', 'revision_in_progress', 'internal_review', 'supervisor_review', 'client_review', 'approved', 'scheduled', 'delivered'}
 # The client sees these moves in their own timeline. The others are internal steps.
 CLIENT_SEES = {'clarification': 'We have a question about your photo.', 'editing': 'Editing has started.',
                'client_review': 'Your edited photo is ready for you to review.',
@@ -100,29 +120,54 @@ def client_users(client):
     return get_user_model().objects.filter(pk__in=client_user_ids(client))
 
 
+def clients_of(task) -> list:
+    """The client logins to keep informed about this task. Nobody, for an internal task or a meeting."""
+    return list(client_users(task.client)) if task.has_client_step else []
+
+
 def users_with_role(code: str):
     return get_user_model().objects.filter(is_active=True, crm_profile__roles__code=code).distinct()
 
 
-# Who does which kind of work. The administrators can do any of it themselves, so they are always on the list.
+def roles_granting(action: str) -> list[str]:
+    from crm.models import Role
+    return [r.code for r in Role.objects.all() if isinstance(r.grants, dict) and (r.grants.get(MODULE) or {}).get(action)]
+
+
+def supervisors_for(task) -> list:
+    """Who can approve work waiting for a supervisor: the people with that permission, and the owners."""
+    people = list(get_user_model().objects.filter(is_active=True, crm_profile__roles__code__in=roles_granting('override'))
+                  .exclude(portal_access__isnull=False).distinct())
+    known = {u.pk for u in people}
+    return people + [u for u in notify.owners() if u.pk not in known]
+
+
+# Who does which kind of work. The administrators can do any of it themselves, so they are always on the list, and so are the
+# company's own developers and designers (the Team Member role).
+STAFF_ROLE = 'team_member'
 SPECIALIST_ROLES = {
-    'photo_edit': (EDITOR_ROLE, 'creative_specialist'),
-    'creative': ('creative_specialist',),
-    'video': ('creative_specialist',),
-    'advertisement': ('ads_expert',),
-    'campaign': ('ads_expert',),
-    'website': ('creative_specialist', 'ads_expert'),
-    'other': ('creative_specialist', 'ads_expert'),
+    'photo_edit': (EDITOR_ROLE, 'creative_specialist', STAFF_ROLE),
+    'creative': ('creative_specialist', STAFF_ROLE),
+    'video': ('creative_specialist', STAFF_ROLE),
+    'advertisement': ('ads_expert', STAFF_ROLE),
+    'campaign': ('ads_expert', STAFF_ROLE),
+    'website': ('creative_specialist', 'ads_expert', STAFF_ROLE),
+    'other': ('creative_specialist', 'ads_expert', STAFF_ROLE),
 }
 ASSIGNEE_LABELS = {'photo_edit': 'Editor', 'creative': 'Designer', 'video': 'Designer', 'advertisement': 'Ads expert',
-                   'campaign': 'Ads expert', 'website': 'Specialist', 'other': 'Specialist'}
+                   'campaign': 'Ads expert', 'website': 'Specialist', 'meeting': 'Person', 'other': 'Specialist'}
 CATEGORY_LABELS = dict(CATEGORIES)
 
 
-def assignees_for(category: str | None = None):
-    """Who a task of this kind can be given to."""
+def assignees_for(category: str | None = None, *, internal: bool = False):
+    """Who a task of this kind can be given to. An internal task or a meeting can go to anyone on the team who can work a task."""
     from django.db.models import Q
-    roles = SPECIALIST_ROLES.get(category, ('creative_specialist', 'ads_expert')) if category else sorted({r for rs in SPECIALIST_ROLES.values() for r in rs})
+    if internal or category == 'meeting':
+        roles = roles_granting('edit')
+    elif category:
+        roles = SPECIALIST_ROLES.get(category, ('creative_specialist', 'ads_expert', STAFF_ROLE))
+    else:
+        roles = sorted({r for rs in SPECIALIST_ROLES.values() for r in rs} | set(roles_granting('edit')))
     return (get_user_model().objects.filter(is_active=True)
             .filter(Q(crm_profile__roles__code__in=roles) | Q(is_superuser=True) | Q(crm_profile__roles__code='owner'))
             .exclude(portal_access__isnull=False).exclude(username__startswith='business_manager')
@@ -134,14 +179,17 @@ def editors():
     return assignees_for('photo_edit')
 
 
-def assignee_label(category: str) -> str:
+def assignee_label(category: str, *, internal: bool = False) -> str:
+    if internal:
+        return 'Person'
     return ASSIGNEE_LABELS.get(category, 'Specialist')
 
 
 def noun(task_or_category) -> str:
-    """What to call one piece of work in a sentence: a photo, a design, a video, an ad..."""
-    category = task_or_category if isinstance(task_or_category, str) else task_or_category.category
-    return NOUNS.get(category, 'request')
+    """What to call one piece of work in a sentence: a photo, a design, a video, an ad... and just a task when it is internal."""
+    if isinstance(task_or_category, str):
+        return NOUNS.get(task_or_category, 'request')
+    return task_or_category.noun
 
 
 def client_line(task, to: str) -> str:
@@ -156,7 +204,7 @@ def client_line(task, to: str) -> str:
 
 def coordinator_for(task):
     """The sales person looking after this client's photos: the one named on the photo, else the client's owner."""
-    for u in (task.coordinator, task.client.owner):
+    for u in (task.coordinator, task.client.owner if task.client_id else None):
         if u is not None and u.is_active and not permissions.is_client(u):
             return u
     return None
@@ -189,7 +237,7 @@ def is_editor_of(user, task) -> bool:
 
 
 def is_client_of(user, task) -> bool:
-    return bool(user and user.is_authenticated and permissions.is_client(user)
+    return bool(user and user.is_authenticated and permissions.is_client(user) and task.has_client_step
                 and ClientAccess.objects.filter(user=user, client_id=task.client_id).exists())
 
 
@@ -223,8 +271,68 @@ def tasks_for(user):
     qs = WorkTask.objects.filter(requirement__submitted_at__isnull=False)
     qs = permissions.scoped(qs, user, MODULE, 'view')
     if permissions.is_client(user):
-        qs = qs.filter(archived_at__isnull=True)
+        qs = qs.filter(archived_at__isnull=True, client__isnull=False).exclude(category='meeting')
     return qs
+
+
+# ---------------------------------------------------------------- my tasks: given to me, given out by me, waiting for my approval
+
+def my_tasks(user, tab: str):
+    """The open and finished tasks behind one tab of My tasks. Always inside what the person may see anyway."""
+    from django.db.models import Q
+    qs = tasks_for(user).filter(archived_at__isnull=True)
+    if tab == 'to_me':
+        return qs.filter(assignee=user)
+    if tab == 'by_me':
+        return qs.filter(Q(assigned_by=user) | Q(created_by=user))
+    if tab == 'approve':
+        return qs.exclude(status='cancelled').filter(Q(awaiting_ok=True) | Q(status='supervisor_review'))
+    return qs
+
+
+def mark_seen(user, task) -> None:
+    """Note that this person has looked at this task. The first time the person doing it opens it, that goes into the history."""
+    if user is None or not user.is_authenticated or permissions.is_client(user):
+        return
+    now = timezone.now()
+    with transaction.atomic():
+        row, created = WorkSeen.objects.select_for_update().get_or_create(task_id=task.pk, user=user, defaults={'opened_at': now, 'seen_at': now})
+        first = created
+        if not created:
+            first = task.assigned_at is not None and row.opened_at < task.assigned_at
+            if first:
+                row.opened_at = now
+            row.seen_at = now
+            row.save(update_fields=['opened_at', 'seen_at'])
+        if first and task.assignee_id == user.pk and task.assigned_by_id not in (None, user.pk):
+            # not an update to the task itself, so it must not light up as "Updated" for everyone else
+            _event(task.requirement, 'opened', user, f'{name_of(user)} opened the {noun(task)}.', task=task, bump=False)
+
+
+def annotate_seen(tasks, user) -> None:
+    """Puts on each task what its row in My tasks needs: is it new to this person, has it changed since they looked, and has the
+    person doing it opened it. Two queries, however many tasks."""
+    ids = [t.pk for t in tasks]
+    wanted = {user.pk} | {t.assignee_id for t in tasks if t.assignee_id}
+    seen = {(s.task_id, s.user_id): s for s in WorkSeen.objects.filter(task_id__in=ids, user_id__in=wanted)}
+    latest = {}
+    for e in WorkEvent.objects.filter(task_id__in=ids).exclude(kind='opened').order_by('created_at', 'id'):
+        latest[e.task_id] = e
+    for t in tasks:
+        mine = seen.get((t.pk, user.pk))
+        t.is_new = t.assignee_id == user.pk and t.status not in DONE and (mine is None or (t.assigned_at is not None and mine.seen_at < t.assigned_at))
+        t.is_updated = not t.is_new and mine is not None and t.last_activity_at > mine.seen_at
+        theirs = seen.get((t.pk, t.assignee_id)) if t.assignee_id else None
+        t.opened_at = theirs.opened_at if theirs is not None and (t.assigned_at is None or theirs.seen_at >= t.assigned_at) else None
+        t.last_event = latest.get(t.pk)
+
+
+def unseen_count(user) -> int:
+    """How many open tasks given to this person they have not opened yet. The number beside My tasks in the menu."""
+    from django.db.models import Exists, F, OuterRef, Q
+    looked = WorkSeen.objects.filter(task=OuterRef('pk'), user=user).filter(Q(task__assigned_at__isnull=True) | Q(seen_at__gte=F('task__assigned_at')))
+    return (WorkTask.objects.filter(assignee=user, archived_at__isnull=True, requirement__submitted_at__isnull=False, status__in=ACTIVE)
+            .exclude(Exists(looked)).count())
 
 
 def with_thumbs(qs, user):
@@ -274,12 +382,12 @@ def version_visible_to(user, version) -> bool:
 # ---------------------------------------------------------------- the timeline
 
 def _event(requirement, kind, actor, summary, *, task=None, client_summary='', visibility='internal', field='', old='',
-           new='', reason='', version=None, at=None, voice=None) -> WorkEvent:
+           new='', reason='', version=None, at=None, voice=None, bump: bool = True) -> WorkEvent:
     ev = WorkEvent.objects.create(
         requirement=requirement, task=task, version=version, voice=voice, kind=kind, actor=actor, actor_name=name_of(actor) if actor else 'The system',
         actor_role=role_of(actor), summary=summary, client_summary=client_summary, field=field, old_value=str(old)[:2000],
         new_value=str(new)[:2000], reason=reason[:2000], visibility=visibility, created_at=at or timezone.now())
-    if task is not None:
+    if task is not None and bump:
         WorkTask.objects.filter(pk=task.pk).update(last_activity_at=ev.created_at)
     return ev
 
@@ -304,14 +412,15 @@ def _lock(task) -> WorkTask:
 def _store(task, processed, *, kind, label, actor, client_visible, note='') -> WorkVersion:
     last = task.versions.order_by('-number').first()
     number = (last.number if last else 0) + 1
-    key = storage.new_key(task.pk, task.client_id, number, processed.ext)
-    thumb_key = storage.new_key(task.pk, task.client_id, number, 'jpg', thumb=True)
+    folder = task.client_id or 'internal'
+    key = storage.new_key(task.pk, folder, number, processed.ext)
+    thumb_key = storage.new_key(task.pk, folder, number, 'jpg', thumb=True)
     store = storage.get_storage()
     store.put(key, processed.data, processed.mime)
     store.put(thumb_key, processed.thumb, 'image/jpeg')
     preview_key = ''
     if processed.preview:
-        preview_key = storage.new_key(task.pk, task.client_id, number, 'jpg', preview=True)
+        preview_key = storage.new_key(task.pk, folder, number, 'jpg', preview=True)
         store.put(preview_key, processed.preview, 'image/jpeg')
     return WorkVersion.objects.create(
         task=task, kind=kind, number=number, label=label, storage_key=key, thumb_key=thumb_key, preview_key=preview_key, original_name=task_title(task),
@@ -360,7 +469,7 @@ def add_draft_file(*, client, actor, batch: str, upload, category: str = 'photo_
 
 def _store_voice(client, requirement, task, actor, voice, visibility) -> WorkVoice:
     data, mime, ext, seconds = voice
-    key = storage.voice_key(client.pk, ext)
+    key = storage.voice_key(client.pk if client is not None else 'internal', ext)
     storage.get_storage().put(key, data, mime)
     return WorkVoice.objects.create(requirement=requirement, task=task, author=actor, storage_key=key, mime_type=mime,
                                      size=len(data), seconds=seconds, visibility=visibility)
@@ -410,7 +519,7 @@ def submit(requirement, actor, note: str = '', *, auto: bool = False) -> Require
         by = requirement.submitted_by
         who = name_of(by)
         for task in tasks:
-            task.number = numbering.allocate_simple(task_series(task.category))
+            task.number = numbering.allocate_task_id()
             task.coordinator = owner
             task.instructions = requirement.note
             task.status_changed_at = now
@@ -454,14 +563,20 @@ def transition(task, to: str, actor, *, reason: str = '', note: str = '', _quiet
     with transaction.atomic():
         a = _lock(task)
         frm = a.status
-        allowed = FLOW.get(frm, {}).get(to)
+        allowed = moves_from(a).get(to)
         if not allowed:
             raise WorkError(f'A {noun(a)} that is "{STATUS_LABELS[frm]}" cannot be moved to "{STATUS_LABELS[to]}".')
         if a.archived_at:
             raise WorkError(f'This {noun(a)} was removed. Restore it first.')
+        if a.awaiting_ok and to in NEEDS_OK_FIRST:
+            raise WorkError(f'This {noun(a)} is waiting for a supervisor to approve it. You will be told as soon as they do.')
         kinds = actor_kinds(actor, a)
         if not (kinds & set(allowed)):
+            if allowed == 'S' and 'C' in kinds:
+                raise WorkError(f'This {noun(a)} needs a supervisor\'s approval. Send it to the supervisor.')
             permissions.denied(actor, MODULE, 'edit', detail=f'{a} {frm}->{to}')
+        if allowed == 'S' and to in ('client_review', 'approved') and a.assignee_id == actor.pk and not permissions.is_super_admin(actor):
+            raise WorkError('This is your own work, so someone else has to approve it.')
         acting_for_client = 'K' in allowed and 'K' not in kinds
         if to in REASON_NEEDED and len(reason) < 3:
             raise WorkError('Say why, in a few words, so everyone can see.')
@@ -471,7 +586,15 @@ def transition(task, to: str, actor, *, reason: str = '', note: str = '', _quiet
         shared = None
         if to == 'internal_review':
             if not a.versions.filter(kind='edit', uploaded_at__gte=a.status_changed_at).exists():
-                raise WorkError('Upload the edited photo before sending it for review.' if a.category == 'photo_edit' else 'Upload your work before sending it for review.')
+                if a.has_client_step:
+                    raise WorkError('Upload the edited photo before sending it for review.' if a.category == 'photo_edit' else 'Upload your work before sending it for review.')
+                if len((note or reason).strip()) < 5:
+                    raise WorkError('Write what happened in the meeting before sending it for review.' if a.is_meeting else 'Write what was done, or add a file, before sending it for review.')
+        if to == 'supervisor_review' and a.has_client_step:
+            from . import release
+            release.require_qa(a)                       # the supervisor is shown work that has already been checked
+            if a.latest_edit() is None:
+                raise WorkError('There is no finished work to send to the supervisor yet.')
         if to == 'client_review':
             from . import release
             release.require_qa(a)                       # the quality check is done on the latest version first
@@ -497,9 +620,12 @@ def transition(task, to: str, actor, *, reason: str = '', note: str = '', _quiet
         a.status = to
         a.status_changed_at = now
         a.save(update_fields=['status', 'status_changed_at', 'resume_status', 'revision_count', 'client_wait_since', 'updated_at'])
-        client_visible = to in CLIENT_SEES
+        client_visible = to in CLIENT_SEES and a.has_client_step
         who = name_of(actor)
-        text = f'{who} moved it from "{STATUS_LABELS[frm]}" to "{STATUS_LABELS[to]}".'
+        label_to = 'Completed' if to == 'approved' and not a.has_client_step else STATUS_LABELS[to]
+        text = f'{who} moved it from "{STATUS_LABELS[frm]}" to "{label_to}".'
+        if frm == 'supervisor_review' and to in ('client_review', 'approved'):
+            text = f'{who} approved it as supervisor. It is now "{label_to}".'
         if acting_for_client:
             text = f'{who} recorded for the client: "{STATUS_LABELS[to]}".'
         ev = _event(a.requirement, 'status', actor, text, task=a, visibility='client' if client_visible else 'internal',
@@ -603,7 +729,7 @@ def send_all_to_studio(d, actor, *, system: bool = False) -> list:
 def _notify_status(a, to, actor, ev, reason):
     coords = coordinators_for(a)
     editor = [a.assignee] if a.assignee_id else []
-    clients = list(client_users(a.client))
+    clients = clients_of(a)
     name = a.number
     photo, n = a.category == 'photo_edit', noun(a)
     if to == 'clarification':
@@ -613,8 +739,12 @@ def _notify_status(a, to, actor, ev, reason):
               'Our editor has started working on your photo.' if photo else f'We have started working on your {n}.', a, ev, 'work_editing')
     elif to == 'internal_review':
         _tell(coords, actor, f'{name} is ready for internal review', f'{name_of(a.assignee)} finished the {"edit" if photo else n}.', a, ev, 'work_review', level='warning')
+    elif to == 'supervisor_review':
+        _tell(supervisors_for(a), actor, f'{name} is waiting for your approval', f'{a.title}. {a.client_name}. Sent by {name_of(actor)}.', a, ev, 'work_supervisor', level='warning')
+    elif to == 'approved' and not a.has_client_step:
+        _tell(coords + editor, actor, f'{name} is completed', f'{a.title}. Approved by {name_of(actor)}.', a, ev, 'work_approved')
     elif to == 'changes_internal':
-        _tell(editor, actor, f'Changes needed on {name}', reason, a, ev, 'work_changes')
+        _tell(editor + (coords if ev.old_value == 'supervisor_review' else []), actor, f'Changes needed on {name}', reason, a, ev, 'work_changes')
     elif to == 'client_review':
         _tell(clients, actor, 'Your edited photo is ready' if photo else f'Your {n} is ready', f'{name} is ready for you to review. Approve it or ask for a change.', a, ev, 'work_ready')
     elif to == 'revision_requested':
@@ -658,8 +788,14 @@ def _changed(a, actor, kind, field, label, old, new, reason, *, visibility='inte
                   task=a, visibility=visibility, client_summary=client_text, field=field, old=old, new=new, reason=reason)
 
 
+def assignable(user, task):
+    """Who this person can give this task to. A supervisor is not held to the usual people for the kind of work."""
+    internal = task.client_id is None or is_supervisor(user, task)
+    return assignees_for(task.category, internal=internal)
+
+
 def assign(task, editor, actor, *, deadline=None, priority: str | None = None, reason: str = '') -> WorkTask:
-    """Give a photo to an editor (or move it to another). Priority and deadline can be set at the same time."""
+    """Give a task to someone (or move it to another person). Priority and deadline can be set at the same time."""
     with transaction.atomic():
         a = _lock(task)
         if not is_coordinator(actor, a):
@@ -668,8 +804,8 @@ def assign(task, editor, actor, *, deadline=None, priority: str | None = None, r
             permissions.denied(actor, MODULE, 'assign')
         if a.archived_at or a.status in DONE or a.status == 'on_hold':
             raise WorkError(f'This {noun(a)} cannot be assigned right now.')
-        if editor is None or not assignees_for(a.category).filter(pk=editor.pk).exists():
-            raise WorkError(f'Choose {assignee_label(a.category).lower()} for this kind of work.' if a.category != 'photo_edit' else 'Choose someone from the editing team.')
+        if editor is None or not assignable(actor, a).filter(pk=editor.pk).exists():
+            raise WorkError(f'Choose {assignee_label(a.category, internal=a.client_id is None).lower()} for this kind of work.' if a.category != 'photo_edit' else 'Choose someone from the editing team.')
         previous = a.assignee
         first = previous is None
         waiting = a.status in ('new', 'ready', 'clarification')          # assigning moves it on, even to the person who had it before
@@ -677,13 +813,17 @@ def assign(task, editor, actor, *, deadline=None, priority: str | None = None, r
             raise WorkError(f'{name_of(editor)} already has this {noun(a)}.')
         now = timezone.now()
         a.assignee = editor
+        if previous is None or previous.pk != editor.pk or waiting:
+            a.assigned_by, a.assigned_at = actor, now
         if a.status in ('new', 'ready', 'clarification'):
             frm = a.status
             a.status, a.status_changed_at = 'assigned', now
         else:
             frm = None
-        a.save(update_fields=['assignee', 'status', 'status_changed_at', 'updated_at'])
-        ev = _changed(a, actor, 'assignment', 'assignee', 'the specialist', name_of(previous) if previous else '', name_of(editor), reason)
+        a.save(update_fields=['assignee', 'assigned_by', 'assigned_at', 'status', 'status_changed_at', 'updated_at'])
+        ev = _changed(a, actor, 'assignment', 'assignee', 'who is doing it', name_of(previous) if previous else '', name_of(editor), reason)
+        if a.awaiting_ok and is_supervisor(actor, a):              # a supervisor who chooses who does it has accepted the task
+            _clear_ok(a, actor)
         if frm:
             _event(a.requirement, 'status', actor, f'{name_of(actor)} moved it from "{STATUS_LABELS[frm]}" to "Assigned".', task=a,
                    field='status', old=frm, new='assigned', reason=reason)
@@ -694,10 +834,103 @@ def assign(task, editor, actor, *, deadline=None, priority: str | None = None, r
         set_deadline(a, actor, deadline, reason=reason, _notify=False)
     a.refresh_from_db()
     title = f'New {noun(a)} assigned: {a.number}' if first else f'{a.number} was assigned to you'
-    body = f'{a.client.display_name}. Due {a.deadline:%d %b}.' if a.deadline else a.client.display_name
+    body = f'{a.client_name}. Due {a.deadline:%d %b}.' if a.deadline else a.client_name
+    if a.is_meeting and a.meeting_at:
+        body = f'{a.title}. {_when_text(a.meeting_at)}' + (f', {a.meeting_place}' if a.meeting_place else '') + '.'
     _tell([editor], actor, title, body, a, ev, 'work_assigned')
     if previous is not None and previous.pk != editor.pk:
         _tell([previous], actor, f'{a.number} was moved to {name_of(editor)}', reason, a, ev, 'work_reassigned')
+    return a
+
+
+def _clear_ok(a, actor):
+    a.awaiting_ok = False
+    a.save(update_fields=['awaiting_ok', 'updated_at'])
+    audit.log('work.creation_approved', a, actor=actor, changes={})
+    return _event(a.requirement, 'creation_approved', actor, f'{name_of(actor)} approved this {noun(a)}. Work can start.', task=a)
+
+
+def approve_creation(task, actor) -> WorkTask:
+    """A supervisor says yes, this is a task we want done. The person it was given to can start."""
+    with transaction.atomic():
+        a = _lock(task)
+        _need(actor, a, 'S', 'approve a new task')
+        if not a.awaiting_ok:
+            raise WorkError(f'This {noun(a)} is already approved.')
+        if a.archived_at or a.status == 'cancelled':
+            raise WorkError(f'This {noun(a)} is closed.')
+        ev = _clear_ok(a, actor)
+        people = {u.pk: u for u in [a.assignee, a.assigned_by, a.created_by, *coordinators_for(a)] if u is not None}
+    _tell(people.values(), actor, f'{a.number} is approved', f'{a.title}. Work can start.', a, ev, 'work_creation_approved')
+    return a
+
+
+def decline_creation(task, actor, reason: str) -> WorkTask:
+    """A supervisor says no. The task is cancelled with their reason; if it is ever reopened it asks for approval again."""
+    reason = (reason or '').strip()
+    with transaction.atomic():
+        a = _lock(task)
+        _need(actor, a, 'S', 'decline a new task')
+        if not a.awaiting_ok or a.status == 'cancelled':
+            raise WorkError(f'This {noun(a)} is not waiting for approval.')
+        if len(reason) < 3:
+            raise WorkError('Say why, in a few words, so everyone can see.')
+        frm = a.status
+        a.status, a.status_changed_at = 'cancelled', timezone.now()
+        a.save(update_fields=['status', 'status_changed_at', 'updated_at'])
+        ev = _event(a.requirement, 'status', actor, f'{name_of(actor)} declined this {noun(a)}.', task=a, field='status', old=frm, new='cancelled', reason=reason)
+        audit.log('work.creation_declined', a, actor=actor, changes={'reason': reason})
+        people = {u.pk: u for u in [a.assignee, a.assigned_by, a.created_by, *coordinators_for(a)] if u is not None}
+    _tell(people.values(), actor, f'{a.number} was declined', reason, a, ev, 'work_creation_declined', level='warning')
+    return a
+
+
+def _when_text(value) -> str:
+    return timezone.localtime(value).strftime('%d %b, %I:%M %p').replace(', 0', ', ')
+
+
+def set_needs_approval(task, actor, on: bool, *, reason: str = '') -> WorkTask:
+    """Switch the supervisor's approval on or off for one task. Only a supervisor or an administrator may, or it would be no check at all."""
+    with transaction.atomic():
+        a = _lock(task)
+        _need(actor, a, 'S', 'supervisor approval')
+        if a.needs_approval == on:
+            return a
+        if not on and a.status == 'supervisor_review':
+            raise WorkError('This is waiting for approval now. Approve it or send it back first.')
+        a.needs_approval = on
+        a.save(update_fields=['needs_approval', 'updated_at'])
+        ev = _event(a.requirement, 'approval_rule', actor, f'{name_of(actor)} {"turned on" if on else "turned off"} supervisor approval for this {noun(a)}.',
+                    task=a, field='needs_approval', new='on' if on else 'off', reason=reason)
+        audit.log('work.needs_approval', a, actor=actor, changes={'on': on})
+    _tell(coordinators_for(a), actor, f'Supervisor approval {"is now needed" if on else "is no longer needed"} on {a.number}', reason, a, ev, 'work_supervisor')
+    return a
+
+
+def set_meeting(task, actor, when, place: str) -> WorkTask:
+    """Move a meeting to another time or place. The deadline follows the day of the meeting."""
+    place = (place or '').strip()[:300]
+    with transaction.atomic():
+        a = _lock(task)
+        _need(actor, a, 'C', 'meeting time')
+        if not a.is_meeting:
+            raise WorkError('Only a meeting has a time and place.')
+        if a.status in DONE:
+            raise WorkError('This meeting is finished.')
+        if when is None:
+            raise WorkError('Choose the date and time of the meeting.')
+        if when == a.meeting_at and place == a.meeting_place:
+            return a
+        if when != a.meeting_at and timezone.localtime(when).date() < india.today():
+            raise WorkError('Choose a day that is today or later.')
+        old = _when_text(a.meeting_at) if a.meeting_at else ''
+        a.meeting_at, a.meeting_place, a.deadline = when, place, timezone.localtime(when).date()
+        a.save(update_fields=['meeting_at', 'meeting_place', 'deadline', 'updated_at'])
+        new = _when_text(when) + (f', {place}' if place else '')
+        ev = _changed(a, actor, 'meeting', 'meeting', 'the meeting', old, new, '')
+        audit.log('work.meeting', a, actor=actor, changes={'when': str(when), 'place': place})
+    if a.assignee_id:
+        _tell([a.assignee], actor, f'The meeting {a.number} has changed', f'{a.title}. {new}.', a, ev, 'work_deadline')
     return a
 
 
@@ -771,7 +1004,7 @@ def set_instructions(task, actor, text: str, *, internal: bool = False, reason: 
         audit.log('work.instructions', a, actor=actor, changes={'field': 'instructions', 'reason': reason})
     if a.assignee_id:
         _tell([a.assignee], actor, f'New instructions on {a.number}', text[:200], a, ev, 'work_instructions')
-    _tell(client_users(a.client), actor, f'Instructions updated for {a.number}', f'We updated what we will do for your {noun(a)}.', a, ev, 'work_instructions_client')
+    _tell(clients_of(a), actor, f'Instructions updated for {a.number}', f'We updated what we will do for your {noun(a)}.', a, ev, 'work_instructions_client')
     return a
 
 
@@ -785,8 +1018,31 @@ def set_coordinator(task, user, actor, reason: str = '') -> WorkTask:
         a.coordinator = user
         a.save(update_fields=['coordinator', 'updated_at'])
         ev = _changed(a, actor, 'coordinator', 'coordinator', 'the coordinator', name_of(old) if old else '', name_of(user) if user else '', reason)
-    _tell([user] if user else [], actor, f'{a.number} is now yours to coordinate', a.client.display_name, a, ev, 'work_coordinator')
+    _tell([user] if user else [], actor, f'{a.number} is now yours to coordinate', a.client_name, a, ev, 'work_coordinator')
     return a
+
+
+# ---------------------------------------------------------------- the message people paste into WhatsApp
+
+def share_message(task, link: str) -> str:
+    """The task as a few lines ready to paste into WhatsApp. Only what is on the task itself: no team notes, no comments.
+    The link still needs a CRM login."""
+    lines = [f'*{task.number}: {task.title}*', f'Type: {CATEGORY_LABELS.get(task.category, task.category)}']
+    lines.append(f'Client: {task.client.display_name}' if task.client_id else 'Internal task')
+    lines.append(f'Assigned to: {name_of(task.assignee) if task.assignee_id else "Not assigned yet"}')
+    if task.is_meeting and task.meeting_at:
+        lines.append(f'When: {_when_text(task.meeting_at)}')
+        if task.meeting_place:
+            lines.append(f'Where: {task.meeting_place}')
+    elif task.deadline:
+        lines.append(f'Due: {task.deadline:%d %b}')
+    lines.append(f'Priority: {task.get_priority_display()}')
+    lines.append(f'Status: {task.status_label}')
+    details = (task.instructions or '').strip()
+    if details:
+        lines += ['', 'Details:', details if len(details) <= 700 else details[:700].rstrip() + '…']
+    lines += ['', f'Open: {link}']
+    return '\n'.join(lines)
 
 
 # ---------------------------------------------------------------- comments
@@ -804,7 +1060,7 @@ def comment(task, actor, body: str = '', *, visibility: str = 'internal', voice=
         is_client = 'K' in kinds
         if is_client:
             visibility = 'client'
-        elif 'C' not in kinds:
+        elif 'C' not in kinds or not a.has_client_step:
             visibility = 'internal'          # editors and other staff speak to the team, not to the client
         v = _store_voice(a.client, a.requirement, a, actor, voice, visibility) if voice is not None else None
         spoken = f'{name_of(actor)} left a voice message ({v.seconds}s).' if v else ''
@@ -824,7 +1080,7 @@ def comment(task, actor, body: str = '', *, visibility: str = 'internal', voice=
     if is_client:
         _tell(coordinators_for(a) + ([a.assignee] if a.assignee_id else []), actor, f'{a.client.display_name} commented on {a.number}', preview, a, ev, 'work_comment', level='warning')
     elif visibility == 'client':
-        _tell(client_users(a.client), actor, f'A message about {a.number}', preview, a, ev, 'work_comment_client')
+        _tell(clients_of(a), actor, f'A message about {a.number}', preview, a, ev, 'work_comment_client')
     else:
         _tell(([a.assignee] if a.assignee_id else []) + coordinators_for(a), actor, f'Note on {a.number}', preview, a, ev, 'work_note')
     return ev
@@ -927,7 +1183,7 @@ def upload_big(task, actor, upload, *, kind: str = 'edit', note: str = '', send_
     with transaction.atomic():
         a = _lock(task)
         kinds = _upload_rights(a, actor, kind)
-        key = storage.big_key(a.pk, a.client_id, ext)
+        key = storage.big_key(a.pk, a.client_id or 'internal', ext)
         storage.get_storage().put(key, data, mime)
         v, label = _register_big(a, actor, kinds, kind=kind, key=key, name=name, mime=mime, size=len(data), note=note)
     _after_big(a, actor, kinds, v, label, kind, note, send_for_review)
@@ -948,7 +1204,7 @@ def begin_upload(task, actor, *, name: str, size, kind: str = 'edit') -> dict:
     mime, ext = storage.check_big(name, size, direct=direct)
     if not direct:
         return {'mode': 'server'}
-    key = storage.big_key(a.pk, a.client_id, ext)
+    key = storage.big_key(a.pk, a.client_id or 'internal', ext)
     post = store.presign_post(key, mime, storage.max_big_bytes(ext))
     token = signing.dumps({'t': a.pk, 'u': actor.pk, 'k': key, 'n': name[:255], 'e': ext, 'kind': kind}, salt=UPLOAD_SALT)
     return {'mode': 's3', 'url': post['url'], 'fields': post['fields'], 'token': token}
@@ -1034,7 +1290,7 @@ def add_task(requirement, actor, upload) -> WorkTask:
         now = timezone.now()
         task = WorkTask.objects.create(requirement=requirement, client=requirement.client, category=requirement.category,
                                           title=(getattr(upload, 'name', '') or 'photo')[:255],
-                                          number=numbering.allocate_simple(task_series(requirement.category)), created_by=actor,
+                                          number=numbering.allocate_task_id(), created_by=actor,
                                           coordinator=requirement.client.owner if requirement.client.owner.is_active else None,
                                           instructions=requirement.note, status_changed_at=now, last_activity_at=now)
         v = _store(task, processed, kind='original', label='Original', actor=actor, client_visible=True)
@@ -1111,7 +1367,7 @@ def progress(requirement) -> dict:
             'percent': round(100 * finished / live) if live else 0,
             'waiting_client': counts['client_review'], 'editing': sum(counts[s] for s in ('assigned', 'editing', 'revision_in_progress', 'changes_internal')),
             'new': counts['new'] + counts['coordinator_review'] + counts['ready'] + counts['clarification'], 'revision': counts['revision_requested'],
-            'review': counts['internal_review']}
+            'review': counts['internal_review'] + counts['supervisor_review']}
 
 
 def counts_for(user) -> dict:
@@ -1121,7 +1377,7 @@ def counts_for(user) -> dict:
     c = {
         'total': sum(by.values()), 'new': by.get('new', 0), 'coordinator_review': by.get('coordinator_review', 0), 'clarification': by.get('clarification', 0), 'ready': by.get('ready', 0),
         'assigned': by.get('assigned', 0), 'editing': by.get('editing', 0) + by.get('revision_in_progress', 0) + by.get('changes_internal', 0),
-        'internal_review': by.get('internal_review', 0), 'client_review': by.get('client_review', 0),
+        'internal_review': by.get('internal_review', 0), 'supervisor_review': by.get('supervisor_review', 0), 'client_review': by.get('client_review', 0),
         'revision': by.get('revision_requested', 0), 'approved': by.get('approved', 0), 'delivered': by.get('delivered', 0),
         'on_hold': by.get('on_hold', 0), 'overdue': qs.filter(status__in=ACTIVE, deadline__lt=today).count(),
         'unassigned': qs.filter(status__in=('new', 'ready'), assignee__isnull=True).count(),
@@ -1236,10 +1492,26 @@ def client_of_user(user):
 def create_requirement(*, client, actor, category: str, title: str, description: str = '', platforms=None, preferred_deadline=None,
                        priority: str = 'normal', links=None, brief=None, photos=None, voice=None, source: str = 'portal',
                        requested_by: str = '', coordinator=None, coordinator_note: str = '', supervisor_note: str = '',
-                       deliverable=None, skip_brief: bool = False, system: bool = False) -> Requirement:
-    """A request for any kind of work except photo editing (that has its own upload page). A client raises one for their own company.
-    A coordinator raises one for a client of theirs, a supervisor or administrator for any client, saying where it came from and who
-    asked. One task is created and the right people are told."""
+                       deliverable=None, skip_brief: bool = False, system: bool = False, needs_approval: bool = False,
+                       meeting_at=None, meeting_place: str = '', assignee=None, ask_ok: bool = False, quick: bool = False) -> Requirement:
+    """A task of any kind except photo editing (that has its own upload page). A client raises one for their own company. Staff raise
+    one for a client, saying where it came from and who asked, or with no client at all for the team's own work. One task is created,
+    given to `assignee` straight away when one is named, and the right people are told. All of it happens or none of it.
+    `ask_ok` holds the work until a supervisor approves the task itself. `quick` is the one-line form: the title is enough."""
+    with transaction.atomic():
+        requirement = _create_requirement(client=client, actor=actor, category=category, title=title, description=description, platforms=platforms,
+                                          preferred_deadline=preferred_deadline, priority=priority, links=links, brief=brief, photos=photos, voice=voice,
+                                          source=source, requested_by=requested_by, coordinator=coordinator, coordinator_note=coordinator_note,
+                                          supervisor_note=supervisor_note, deliverable=deliverable, skip_brief=skip_brief, system=system,
+                                          needs_approval=needs_approval, meeting_at=meeting_at, meeting_place=meeting_place, ask_ok=ask_ok, quick=quick)
+        if assignee is not None:
+            assign(requirement.tasks.get(), assignee, actor)
+    return requirement
+
+
+def _create_requirement(*, client, actor, category, title, description, platforms, preferred_deadline, priority, links, brief, photos, voice,
+                        source, requested_by, coordinator, coordinator_note, supervisor_note, deliverable, skip_brief, system, needs_approval,
+                        meeting_at, meeting_place, ask_ok, quick) -> Requirement:
     import secrets
     if category not in CATEGORY_LABELS or category == 'photo_edit':
         raise WorkError('Choose what kind of work you need.')
@@ -1248,9 +1520,23 @@ def create_requirement(*, client, actor, category: str, title: str, description:
         client = client_of_user(actor)                      # a client can only ever raise a request for their own company
         if client is None:
             permissions.denied(actor, MODULE, 'create', detail='no company linked to this login')
+        if category == 'meeting':
+            raise WorkError('Choose what kind of work you need.')
         source, requested_by, coordinator, coordinator_note, supervisor_note = 'portal', '', None, '', ''
-    if not system and not can_upload_for(actor, client):        # `system` is the monthly job making promised work, never a person's request
+    if client is None:                                      # the team's own task
+        if system or not permissions.has_perm(actor, MODULE, 'create'):
+            permissions.denied(actor, MODULE, 'create', detail='internal task')
+    elif not system and not can_upload_for(actor, client):        # `system` is the monthly job making promised work, never a person's request
         permissions.denied(actor, MODULE, 'create', detail=f'request for client {getattr(client, "pk", None)}')
+    is_meeting = category == 'meeting'
+    client_step = client is not None and not is_meeting
+    meeting_place = (meeting_place or '').strip()[:300] if is_meeting else ''
+    if not is_meeting:
+        meeting_at = None
+    elif meeting_at is None:
+        raise WorkError('Choose the date and time of the meeting.')
+    elif timezone.localtime(meeting_at).date() < india.today():
+        raise WorkError('Choose a day that is today or later.')
     can_direct = permissions.is_super_admin(actor) or permissions.has_perm(actor, MODULE, 'override')
     if supervisor_note.strip() and not can_direct:
         permissions.denied(actor, MODULE, 'override', detail='supervisor instruction on a new request')
@@ -1262,11 +1548,11 @@ def create_requirement(*, client, actor, category: str, title: str, description:
     if not title:
         raise WorkError('Give the request a short title.')
     description = (description or '').strip()
-    if len(description) < storage.MIN_NOTE and voice is None:
+    if len(description) < storage.MIN_NOTE and voice is None and not is_meeting and not (quick and client is None):
         raise WorkError(f'Tell us what you need: write at least {storage.MIN_NOTE} characters, or record a voice message.')
     if priority not in dict(PRIORITIES):
         raise WorkError('Choose a priority.')
-    clean, errors = ([], {}) if skip_brief else briefs.validate(category, briefs.answers_from_dict(category, brief or {}))
+    clean, errors = ([], {}) if skip_brief or not client_step else briefs.validate(category, briefs.answers_from_dict(category, brief or {}))
     if errors:
         raise WorkError(' '.join(errors.values()))
     links = _clean_links(links)
@@ -1287,9 +1573,16 @@ def create_requirement(*, client, actor, category: str, title: str, description:
         if not storage.looks_right(ext, data[:16]):
             raise storage.WorkFileError(f'{name} does not look like a {ext.upper()} file.')
         documents.append((name, mime, ext, data))
-    on_behalf = not is_client
+    on_behalf = not is_client and client is not None
+    if client is None:
+        source, requested_by = 'other', ''
+    deadline = deliverable.due_date if deliverable is not None else None
+    if is_meeting:
+        deadline = timezone.localtime(meeting_at).date()
+    elif client is None:
+        deadline = preferred_deadline                      # nobody else is asking for a date: theirs is ours
     with transaction.atomic():
-        owner = client.owner if client.owner.is_active else None
+        owner = (client.owner if client.owner.is_active else None) if client is not None else actor
         coord = coordinator if (coordinator is not None and coordinator.is_active and not permissions.is_client(coordinator)) else owner
         now = timezone.now()
         requirement = Requirement.objects.create(
@@ -1299,14 +1592,21 @@ def create_requirement(*, client, actor, category: str, title: str, description:
             batch_token=secrets.token_hex(16), note=description[:4000], submitted_at=now,
             number=numbering.allocate_simple(REQUIREMENT_SERIES))
         task = WorkTask.objects.create(
-            requirement=requirement, client=client, category=category, title=title[:255], number=numbering.allocate_simple(task_series(category)),
-            created_by=actor, coordinator=coord, instructions=description[:4000], priority=priority, client_deadline=preferred_deadline,
+            requirement=requirement, client=client, category=category, title=title[:255], number=numbering.allocate_task_id(),
+            created_by=actor, coordinator=coord, instructions=description[:4000], priority=priority,
+            client_deadline=preferred_deadline if client_step else None,
             supervisor=actor if supervisor_note.strip() else None, status_changed_at=now, last_activity_at=now,
-            deliverable=deliverable, deadline=deliverable.due_date if deliverable is not None else None)
+            deliverable=deliverable, deadline=deadline, needs_approval=bool(needs_approval), meeting_at=meeting_at, meeting_place=meeting_place,
+            awaiting_ok=bool(ask_ok) and not is_client and not system)
+        if not is_client and not tasks_for(actor).filter(pk=task.pk).exists():
+            # a manager raising work for a client outside their team looks after it themselves, or they could not open what they made
+            task.coordinator = requirement.coordinator = actor
+            task.save(update_fields=['coordinator'])
+            requirement.save(update_fields=['coordinator'])
         for p in processed:
             _store(task, p, kind='reference', label='Reference', actor=actor, client_visible=True)
         for name, mime, ext, data in documents:
-            key = storage.big_key(task.pk, client.pk, ext)
+            key = storage.big_key(task.pk, client.pk if client is not None else 'internal', ext)
             storage.get_storage().put(key, data, mime)
             last = task.versions.order_by('-number').first()
             WorkVersion.objects.create(task=task, kind='reference', number=(last.number if last else 0) + 1, label='Reference', storage_key=key,
@@ -1317,11 +1617,16 @@ def create_requirement(*, client, actor, category: str, title: str, description:
         how = ''
         if on_behalf:
             how = f' ({SOURCE_LABELS[source]}' + (f', asked by {requested_by.strip()}' if requested_by.strip() else '') + ')'
-        ev = _event(requirement, 'submitted', None if system else actor,
-                    f'Planned monthly work: {title} ({CATEGORY_LABELS[category]}, {requirement.number}).' if system else
-                    f'{who} {"entered a request for the client" if on_behalf else "sent a request"}{how}: {title} ({CATEGORY_LABELS[category]}, {requirement.number}).',
-                    task=task, visibility='client', client_summary=f'Planned work: "{title}".' if deliverable is not None else f'Your request "{title}" was received.')
-        audit.log('work.submitted', requirement, actor=actor, changes={'number': requirement.number, 'category': category, 'client': str(client),
+        if system:
+            line = f'Planned monthly work: {title} ({CATEGORY_LABELS[category]}, {requirement.number}).'
+        elif not client_step:
+            line = f'{who} created the {task.noun}: {title} ({requirement.number}).'
+        else:
+            line = f'{who} {"entered a request for the client" if on_behalf else "sent a request"}{how}: {title} ({CATEGORY_LABELS[category]}, {requirement.number}).'
+        ev = _event(requirement, 'submitted', None if system else actor, line,
+                    task=task, visibility='client' if client_step else 'internal',
+                    client_summary='' if not client_step else (f'Planned work: "{title}".' if deliverable is not None else f'Your request "{title}" was received.'))
+        audit.log('work.submitted', requirement, actor=actor, changes={'number': requirement.number, 'category': category, 'client': str(client or ''),
                                                                         'source': source, 'on_behalf': on_behalf})
     if coordinator_note.strip():
         add_note(task, actor, 'coordinator', coordinator_note)
@@ -1329,16 +1634,27 @@ def create_requirement(*, client, actor, category: str, title: str, description:
         add_note(task, actor, 'supervisor', supervisor_note)
     task = WorkTask.objects.select_related('client', 'client__owner', 'coordinator').get(pk=task.pk)
     link = url_for(task)
-    body = f'{title}. {CATEGORY_LABELS[category]} for {client.display_name}, from {"the monthly plan" if system else who}.'
     teller = None if system else actor
-    _tell(coordinators_for(task), teller, f'New request from {client.display_name}', body, task, ev, 'work_requirement', url=link)
-    extra = list(users_with_role(HR_ROLE)) + list(users_with_role('studio_supervisor')) + list(notify.owners())
+    if client is None:
+        headline = f'New {task.noun} from {who}'
+        body = f'{title}. {CATEGORY_LABELS[category]}, internal.'
+    else:
+        headline = f'New request from {client.display_name}' if client_step else f'New meeting with {client.display_name}'
+        body = f'{title}. {CATEGORY_LABELS[category]} for {client.display_name}, from {"the monthly plan" if system else who}.'
+    _tell(coordinators_for(task), teller, headline, body, task, ev, 'work_requirement', url=link)
     known = {c.pk for c in coordinators_for(task)}
+    if task.awaiting_ok:
+        approvers = supervisors_for(task)
+        _tell(approvers, actor, f'{task.number} needs your approval', f'{title}. Created by {who}.', task, ev, 'work_creation', level='warning', url=link)
+        known |= {u.pk for u in approvers}
+    extra = list(users_with_role(HR_ROLE)) if client_step else []
+    extra += list(users_with_role('studio_supervisor')) + list(notify.owners())
     if deliverable is None:                         # planned monthly work is not news to the owners or the client
-        _tell([u for u in extra if u.pk not in known], actor, f'New request from {client.display_name}', body, task, ev, 'work_requirement_admin', url=link)
-        _tell(client_users(client), actor, 'We received your request', f'"{title}" ({requirement.number}). We will keep you updated.', task, ev, 'work_received', url=link)
-    from . import packages
-    packages.check_new([task])
+        _tell([u for u in extra if u.pk not in known], actor, headline, body, task, ev, 'work_requirement_admin', url=link)
+        _tell(clients_of(task), actor, 'We received your request', f'"{title}" ({requirement.number}). We will keep you updated.', task, ev, 'work_received', url=link)
+    if client_step:
+        from . import packages
+        packages.check_new([task])
     return requirement
 
 
@@ -1384,7 +1700,7 @@ def add_note(task, actor, kind: str, body: str, *, share: bool = False, replaces
             permissions.denied(actor, MODULE, 'edit', detail=f'{kind} note on {a}')
         if not body:
             raise WorkError('Write the note first.')
-        shared = bool(share) and kind == 'coordinator'      # only a coordinator note can ever reach the client
+        shared = bool(share) and kind == 'coordinator' and a.has_client_step      # only a coordinator note can ever reach the client
         if replaces is not None and (replaces.task_id != a.pk or replaces.kind != kind):
             raise WorkError('That note belongs somewhere else.')
         note = WorkNote.objects.create(task=a, kind=kind, body=body[:4000], shared=shared, author=actor, author_name=name_of(actor),
@@ -1448,14 +1764,15 @@ def set_supervisor(task, user, actor, reason: str = '') -> WorkTask:
         a.supervisor = user
         a.save(update_fields=['supervisor', 'updated_at'])
         ev = _changed(a, actor, 'supervisor', 'supervisor', 'the supervisor', name_of(old) if old else '', name_of(user) if user else '', reason)
-    _tell([user] if user else [], actor, f'You are now supervising {a.number}', a.client.display_name, a, ev, 'work_coordinator')
+    _tell([user] if user else [], actor, f'You are now supervising {a.number}', a.client_name, a, ev, 'work_coordinator')
     return a
 
 
 # ---------------------------------------------------------------- the supervisor steps in
 
-NEEDS_ASSIGNEE = {'assigned', 'editing', 'changes_internal', 'revision_in_progress', 'internal_review', 'client_review'}
-NEEDS_EDIT = {'internal_review', 'client_review'}
+NEEDS_ASSIGNEE = {'assigned', 'editing', 'changes_internal', 'revision_in_progress', 'internal_review', 'supervisor_review', 'client_review'}
+NEEDS_EDIT = {'internal_review', 'supervisor_review', 'client_review'}
+CLIENT_ONLY_STAGES = {'clarification', 'client_review', 'revision_requested', 'revision_in_progress', 'scheduled', 'delivered'}
 
 
 def intervene(task, to: str, actor, *, reason: str) -> WorkTask:
@@ -1478,10 +1795,12 @@ def intervene(task, to: str, actor, *, reason: str) -> WorkTask:
             raise WorkError('It is already at that stage.')
         if frm == 'delivered' and not permissions.is_super_admin(actor):
             raise WorkError('A delivered task is closed. Only an administrator can reopen it.')
+        if to in CLIENT_ONLY_STAGES and not a.has_client_step:
+            raise WorkError(f'This {noun(a)} does not go to a client, so it has no "{STATUS_LABELS[to]}" stage.')
         if to in NEEDS_ASSIGNEE and not a.assignee_id:
             raise WorkError('Give it to someone first.')
         edit = a.latest_edit()
-        if to in NEEDS_EDIT and edit is None:
+        if to in NEEDS_EDIT and edit is None and a.has_client_step:
             raise WorkError('Nothing has been made yet, so there is nothing to send for review.')
         now = timezone.now()
         if to == 'client_review':
@@ -1493,11 +1812,13 @@ def intervene(task, to: str, actor, *, reason: str) -> WorkTask:
             a.resume_status = frm
         elif frm == 'on_hold':
             a.resume_status = ''
+        if a.awaiting_ok and to != 'cancelled':
+            _clear_ok(a, actor)                                 # a supervisor moving it on has accepted it
         if a.supervisor_id is None:
             a.supervisor = actor
         a.status, a.status_changed_at = to, now
         a.save(update_fields=['status', 'status_changed_at', 'resume_status', 'client_wait_since', 'supervisor', 'updated_at'])
-        client_visible = to in CLIENT_SEES
+        client_visible = to in CLIENT_SEES and a.has_client_step
         ev = _event(a.requirement, 'intervention', actor,
                     f'{name_of(actor)} stepped in and moved it from "{STATUS_LABELS[frm]}" to "{STATUS_LABELS[to]}". Reason: {reason}',
                     task=a, visibility='client' if client_visible else 'internal',

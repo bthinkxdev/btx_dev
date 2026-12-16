@@ -8,7 +8,7 @@
     <div class="overflow-x-auto"><table class="table-base w-full">
       <thead><tr><th class="th">Kind</th><th class="th">In progress</th><th class="th">Delivered</th><th class="th">Revisions</th></tr></thead>
       <tbody>{% for r in by_category %}<tr><td class="td td-strong" data-label="Kind">{{ r.label }}</td><td class="td" data-label="In progress">{{ r.active }}</td><td class="td" data-label="Delivered">{{ r.delivered }}</td><td class="td" data-label="Revisions">{{ r.revisions }}</td></tr>
-      {% empty %}<tr><td class="td muted" colspan="4">No studio work yet.</td></tr>{% endfor %}</tbody>
+      {% empty %}<tr><td class="td muted" colspan="4">No tasks yet.</td></tr>{% endfor %}</tbody>
     </table></div></div>
   <div class="card"><div class="card-header"><h2 class="card-title">Who has the work</h2><a class="link text-sm" href="{% url 'crm:studio_team' %}">Team load</a></div>
     <div class="overflow-x-auto"><table class="table-base w-full">

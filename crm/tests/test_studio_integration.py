@@ -149,7 +149,7 @@ class LinkPageTests(LinkBase):
         d = self.promise()
         self.login('owner')
         page = self.client.get(reverse('crm:deliverable_detail', args=[d.pk]))
-        self.assertContains(page, 'Studio work')
+        self.assertContains(page, 'Task Centre')
         self.assertContains(page, 'Send one to the studio')
         r = self.client.post(reverse('crm:deliverable_action', args=[d.pk, 'studio']))
         self.assertEqual(r.status_code, 302)

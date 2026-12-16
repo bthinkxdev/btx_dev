@@ -4,15 +4,15 @@
 <div class="mb-4">
   <a href="{% if is_client %}{% url 'crm:studio_list' %}{% else %}{% url 'crm:studio_requirement' task.requirement_id %}{% endif %}" class="btn-link text-sm">&larr; {% if is_client %}All my work{% else %}{{ task.requirement.number }}{% endif %}</a>
   <div class="mt-2 flex flex-wrap items-start justify-between gap-3">
-    <div class="order-last">{% include "crm/studio/_share.html" with share_title=task.number %}</div>
+    <div class="order-last flex flex-wrap gap-2">{% if not is_client %}<a href="#timeline" class="btn btn-secondary btn-sm">History</a>{% include "crm/studio/_copy_message.html" %}{% endif %}{% include "crm/studio/_share.html" with share_title=task.number %}</div>
     <div class="min-w-0">
       <h1 class="page-title break-words">{{ task.number }} <span class="font-normal text-gray-500">· {{ task.title }}</span></h1>
       <p class="mt-2 flex flex-wrap items-center gap-2">
-        {% badge task.status label tone %}
+        {% if task.awaiting_ok and not is_client and task.status != 'cancelled' %}<span class="badge badge-amber">Waiting for approval</span>{% else %}{% badge task.status label tone %}{% endif %}
         {% if not is_client %}{% if task.priority == 'urgent' %}<span class="badge badge-red">Urgent</span>{% elif task.priority == 'high' %}<span class="badge badge-amber">High priority</span>{% endif %}{% endif %}
         {% if task.is_overdue and not is_client %}<span class="badge badge-red">Overdue</span>{% endif %}
         {% if task.archived_at %}<span class="badge badge-grey">Removed</span>{% endif %}
-        {% if not is_client %}<span class="text-sm text-gray-600 dark:text-gray-400"><a class="inline-flex min-h-10 items-center hover:text-brand-500" href="{% url 'crm:client_detail' task.client_id %}">{{ task.client.display_name }}</a></span>{% endif %}
+        {% if not is_client %}<span class="text-sm text-gray-600 dark:text-gray-400">{% if task.client_id %}<a class="inline-flex min-h-10 items-center hover:text-brand-500" href="{% url 'crm:client_detail' task.client_id %}">{{ task.client.display_name }}</a>{% else %}Internal task{% endif %}</span>{% endif %}
       </p>
     </div>
   </div>
@@ -22,6 +22,12 @@
 {% block content %}
 {% if is_client and task.status == 'clarification' %}
 <div class="alert alert-warning mb-5" role="alert"><span class="text-warning-500">{% icon 'alert' 20 %}</span><p class="text-sm text-gray-700 dark:text-gray-300"><strong>We have a question.</strong> Please read the latest message below and reply in the box at the bottom.</p></div>
+{% endif %}
+{% if task.awaiting_ok and not is_client and not is_supervisor and task.status != 'cancelled' %}
+<div class="alert alert-info mb-5" role="status"><p class="text-sm">This {{ noun }} is waiting for a supervisor to approve it. Work can start as soon as they do, and you will be told.</p></div>
+{% endif %}
+{% if task.status == 'supervisor_review' and not is_client and not is_supervisor %}
+<div class="alert alert-info mb-5" role="status"><p class="text-sm">This is with the supervisor for approval. You will be told as soon as it is approved or sent back.</p></div>
 {% endif %}
 {% if task.archived_at and not is_client %}
 <div class="alert alert-info mb-5"><p class="text-sm">Removed {{ task.archived_at|d }} by {{ task.archived_by|uname }}. {{ task.archive_reason }} Nothing was deleted: its files and history are kept.</p></div>
@@ -100,7 +106,7 @@
   <template x-if="!supported"><p class="text-theme-xs text-gray-500">This browser cannot record voice. Please type instead.</p></template>
 </div></div>
         <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
-          {% if can_coord %}
+          {% if can_coord and task.has_client_step %}
           <fieldset class="flex flex-wrap gap-4 text-sm"><legend class="sr-only">Who can read this</legend>
             <label class="flex items-center gap-2"><input type="radio" name="visibility" value="internal" checked class="form-checkbox-box"> Team only</label>
             <label class="flex items-center gap-2"><input type="radio" name="visibility" value="client" class="form-checkbox-box"> Visible to the client</label>
@@ -137,10 +143,15 @@
         {% if not is_client %}
         <div class="flex justify-between gap-3"><dt class="dl-label">Kind of work</dt><dd class="dl-value">{{ task.get_category_display }}</dd></div>
         <div class="flex justify-between gap-3"><dt class="dl-label">{{ assignee_label }}</dt><dd class="dl-value">{% if task.assignee %}{{ task.assignee|uname }}{% else %}<span class="text-error-600">Not assigned</span>{% endif %}</dd></div>
-        <div class="flex justify-between gap-3"><dt class="dl-label">Coordinator</dt><dd class="dl-value">{% if task.coordinator %}{{ task.coordinator|uname }}{% else %}{{ task.client.owner|uname }}{% endif %}</dd></div>
+        {% if task.assignee %}{% if task.assigned_by %}<div class="flex justify-between gap-3"><dt class="dl-label">Given by</dt><dd class="dl-value">{{ task.assigned_by|uname }}</dd></div>{% endif %}
+        <div class="flex justify-between gap-3"><dt class="dl-label">Opened</dt><dd class="dl-value">{% if opened_at %}{{ opened_at|dt }}{% else %}<span class="text-warning-600">Not opened yet</span>{% endif %}</dd></div>{% endif %}
+        <div class="flex justify-between gap-3"><dt class="dl-label">Coordinator</dt><dd class="dl-value">{% if task.coordinator %}{{ task.coordinator|uname }}{% elif task.client_id %}{{ task.client.owner|uname }}{% endif %}</dd></div>
+        {% if task.is_meeting and task.meeting_at %}<div class="flex justify-between gap-3"><dt class="dl-label">When</dt><dd class="dl-value">{{ task.meeting_at|dt }}</dd></div>
+        {% if task.meeting_place %}<div class="flex justify-between gap-3"><dt class="dl-label">Where</dt><dd class="dl-value break-all">{{ task.meeting_place }}</dd></div>{% endif %}{% endif %}
+        <div class="flex justify-between gap-3"><dt class="dl-label">Supervisor approval</dt><dd class="dl-value">{% if task.needs_approval %}Needed{% else %}Not needed{% endif %}</dd></div>
         {% if task.supervisor %}<div class="flex justify-between gap-3"><dt class="dl-label">Supervisor</dt><dd class="dl-value">{{ task.supervisor|uname }}</dd></div>{% endif %}
         {% if deliverable %}<div class="flex justify-between gap-3"><dt class="dl-label">Monthly item</dt><dd class="dl-value"><a class="btn-link" href="{% url 'crm:deliverable_detail' deliverable.pk %}">{{ deliverable.title|truncatechars:40 }}</a></dd></div>{% endif %}
-        {% if task.requirement.on_behalf %}<div class="flex justify-between gap-3"><dt class="dl-label">Came from</dt><dd class="dl-value">{{ source_label }}{% if task.requirement.requested_by_name %} · {{ task.requirement.requested_by_name }}{% endif %}</dd></div>{% endif %}
+        {% if task.requirement.on_behalf and task.has_client_step %}<div class="flex justify-between gap-3"><dt class="dl-label">Came from</dt><dd class="dl-value">{{ source_label }}{% if task.requirement.requested_by_name %} · {{ task.requirement.requested_by_name }}{% endif %}</dd></div>{% endif %}
         <div class="flex justify-between gap-3"><dt class="dl-label">Priority</dt><dd class="dl-value">{{ task.get_priority_display }}</dd></div>
         {% endif %}
         {% if task.client_deadline and not is_client %}<div class="flex justify-between gap-3"><dt class="dl-label">Client asked for</dt><dd class="dl-value">{{ task.client_deadline|d }}</dd></div>{% endif %}
@@ -156,7 +167,7 @@
       <div class="card-header"><h2 class="card-title">{% if is_client %}What you asked for{% elif task.category == 'photo_edit' %}Editing instructions{% else %}What was asked for{% endif %}</h2>{% if can_coord and not task.archived_at %}<button type="button" class="btn-link text-sm" @click="$store.modal.show('instructions')">Edit</button>{% endif %}</div>
       <div class="card-body space-y-3 text-sm">
         <p class="whitespace-pre-line text-gray-800 dark:text-gray-200">{% if task.instructions %}{{ task.instructions }}{% elif not brief_voices %}<span class="text-gray-500">Nothing yet.</span>{% endif %}</p>
-        {% for v in brief_voices %}<div><p class="text-theme-xs text-gray-500">{% if is_client %}Your voice message{% else %}Client voice message{% endif %} · {{ v.seconds }}s</p><audio controls preload="none" class="mt-1 h-10 w-full" src="{% url 'crm:studio_voice' v.pk %}"></audio></div>{% endfor %}
+        {% for v in brief_voices %}<div><p class="text-theme-xs text-gray-500">{% if is_client %}Your voice message{% elif task.has_client_step %}Client voice message{% else %}Voice message{% endif %} · {{ v.seconds }}s</p><audio controls preload="none" class="mt-1 h-10 w-full" src="{% url 'crm:studio_voice' v.pk %}"></audio></div>{% endfor %}
         {% if task.requirement.platforms %}<p class="text-theme-xs text-gray-500">For: {{ task.requirement.platforms }}</p>{% endif %}
         {% if task.requirement.reference_links %}<ul class="space-y-1 text-theme-xs">{% for l in task.requirement.reference_links %}<li><a href="{{ l }}" rel="noopener noreferrer" target="_blank" class="break-all text-brand-600 hover:underline">{{ l }}</a></li>{% endfor %}</ul>{% endif %}
       </div>
@@ -313,12 +324,15 @@
         <button type="button" class="btn btn-secondary btn-sm justify-center" @click="$store.modal.show('upload')">Add reference</button>
         {% if task.category == 'photo_edit' %}<button type="button" class="btn btn-secondary btn-sm justify-center" @click="$store.modal.show('replace')">Replace photo</button>{% endif %}
         {% if is_supervisor and task.status != 'cancelled' %}<button type="button" class="btn btn-sm btn-primary justify-center" @click="$store.modal.show('intervene')">Step in</button>{% endif %}
-        {% if task.status in 'new,coordinator_review,ready,assigned,editing,internal_review,changes_internal,revision_in_progress' %}<button type="button" class="btn btn-secondary btn-sm justify-center" @click="rv = 'clarify'; rt = 'Ask the client a question'; $store.modal.show('reason')">Ask the client</button>{% endif %}
+        {% if task.has_client_step and task.status in 'new,coordinator_review,ready,assigned,editing,internal_review,changes_internal,revision_in_progress' %}<button type="button" class="btn btn-secondary btn-sm justify-center" @click="rv = 'clarify'; rt = 'Ask the client a question'; $store.modal.show('reason')">Ask the client</button>{% endif %}
+        {% if task.is_meeting and task.status != 'approved' and task.status != 'cancelled' %}<button type="button" class="btn btn-secondary btn-sm justify-center" @click="$store.modal.show('meeting')">Change time or place</button>{% endif %}
+        {% if is_supervisor and task.status != 'supervisor_review' and task.status != 'delivered' and task.status != 'cancelled' %}<button type="submit" form="approval-rule" class="btn btn-secondary btn-sm justify-center">{% if task.needs_approval %}Skip supervisor approval{% else %}Require supervisor approval{% endif %}</button>{% endif %}
         {% if task.status != 'on_hold' and task.status != 'delivered' and task.status != 'cancelled' %}<button type="button" class="btn btn-secondary btn-sm justify-center" @click="rv = 'hold'; rt = 'Put on hold'; $store.modal.show('reason')">Put on hold</button>
         <button type="button" class="btn btn-secondary btn-sm justify-center" @click="rv = 'cancel'; rt = 'Cancel this {{ noun }}'; $store.modal.show('reason')">Cancel</button>{% endif %}
         {% if task.status == 'cancelled' %}<button type="button" class="btn btn-secondary btn-sm justify-center" @click="rv = 'reopen'; rt = 'Reopen this {{ noun }}'; $store.modal.show('reason')">Reopen</button>{% endif %}
         {% if task.status != 'delivered' %}<button type="button" class="btn btn-secondary btn-sm justify-center text-error-600" @click="rv = 'archive'; rt = 'Remove this {{ noun }}'; $store.modal.show('reason')">Remove {{ noun }}</button>{% endif %}
       </div>
+      {% if is_supervisor %}<form id="approval-rule" method="post" action="{% if task.needs_approval %}{% url 'crm:studio_action' task.pk 'approval_off' %}{% else %}{% url 'crm:studio_action' task.pk 'approval_on' %}{% endif %}">{% csrf_token %}{% idem %}</form>{% endif %}
     </section>
     {% endif %}
     {% if task.archived_at and can_coord %}
@@ -381,6 +395,14 @@
     {% include "crm/components/modal_actions.html" with label="Send back" loading="Sending…" %}</form>
 {% include "crm/components/modal_end.html" %}
 
+{% if is_supervisor and task.awaiting_ok %}
+{% include "crm/components/modal_start.html" with id="decline" title="Decline this task" subtitle="It is cancelled, and whoever created it and whoever was given it are told why." %}
+  <form method="post" action="{% url 'crm:studio_action' task.pk 'decline_task' %}" novalidate>{% csrf_token %}{% idem %}
+    <label class="form-label" for="de-r">Why not?</label><textarea id="de-r" name="reason" rows="3" class="form-textarea" required></textarea>
+    {% include "crm/components/modal_actions.html" with label="Decline" loading="Saving…" %}</form>
+{% include "crm/components/modal_end.html" %}
+{% endif %}
+
 {% include "crm/components/modal_start.html" with id="client_for" title="Record the client's decision" subtitle="Use this when the client told you by phone or WhatsApp. It is written to the timeline as recorded by you." %}
   <form method="post" action="{% url 'crm:studio_action' task.pk 'client_for' %}" enctype="multipart/form-data" novalidate>{% csrf_token %}{% idem %}
     <fieldset class="mb-4 space-y-2 text-sm"><legend class="form-label">What did the client decide?</legend>
@@ -394,6 +416,17 @@
     <div class="mt-4"><label class="form-label" for="cf-e">Proof (optional)</label><input id="cf-e" type="file" name="evidence" accept="image/jpeg,image/png,image/webp,.pdf,.doc,.docx" class="form-input"><p class="mt-1 text-theme-xs text-gray-500">A screenshot of the WhatsApp message or email, or a document. Only the team can open it.</p></div>
     {% include "crm/components/modal_actions.html" with label="Record" loading="Saving…" %}</form>
 {% include "crm/components/modal_end.html" %}
+
+{% if task.is_meeting %}
+{% include "crm/components/modal_start.html" with id="meeting" title="Change time or place" subtitle="The person going to the meeting is told." %}
+  <form method="post" action="{% url 'crm:studio_action' task.pk 'meeting' %}" novalidate>{% csrf_token %}{% idem %}
+    <div class="space-y-4">
+      <div><label class="form-label" for="mt-at">Date and time</label><input id="mt-at" type="datetime-local" name="meeting_at" value="{{ task.meeting_at|date:'Y-m-d\TH:i' }}" class="form-input" required></div>
+      <div><label class="form-label" for="mt-pl">Place or link</label><input id="mt-pl" name="meeting_place" value="{{ task.meeting_place }}" class="form-input" maxlength="300"></div>
+    </div>
+    {% include "crm/components/modal_actions.html" with label="Save" loading="Saving…" %}</form>
+{% include "crm/components/modal_end.html" %}
+{% endif %}
 
 {% if task.category == 'photo_edit' %}
 {% include "crm/components/modal_start.html" with id="replace" title="Replace the photo" subtitle="Use this when the client sent the wrong picture or a duplicate. The old file stays in the history." %}
@@ -423,6 +456,14 @@
 {% include "crm/components/modal_end.html" %}
 {% endif %}
 
+{% if not task.has_client_step and not is_client %}{% if is_editor or can_coord %}
+{% include "crm/components/modal_start.html" with id="finish" title="Send for review" subtitle="Say what was done. If there is a file to show, add it to the task first." %}
+  <form method="post" action="{% url 'crm:studio_action' task.pk 'finish' %}" novalidate>{% csrf_token %}{% idem %}
+    <label class="form-label" for="fn-note">{% if task.is_meeting %}What happened in the meeting?{% else %}What was done?{% endif %}</label><textarea id="fn-note" name="note" rows="4" class="form-textarea" placeholder="{% if task.is_meeting %}Who came, what was agreed, what happens next{% else %}A line or two is enough{% endif %}"></textarea>
+    {% include "crm/components/modal_actions.html" with label="Send for review" loading="Sending…" %}</form>
+{% include "crm/components/modal_end.html" %}
+{% endif %}{% endif %}
+
 {% if can_add_file %}
 {% include "crm/components/modal_start.html" with id="upload" title="Add a file" subtitle="A photo, a video, a PDF or an Office document. Edited work goes to internal review. The original is never touched." %}
   <form method="post" action="{% url 'crm:studio_action' task.pk 'upload' %}" enctype="multipart/form-data" novalidate x-data="bigUploader({ begin: '{% url 'crm:studio_upload_begin' task.pk %}', finish: '{% url 'crm:studio_upload_finish' task.pk %}' })" @submit.prevent="submit($event)">{% csrf_token %}{% idem %}
@@ -432,7 +473,7 @@
       {% if is_owner_client and not can_coord and not is_editor %}<input type="hidden" name="kind" value="reference">
       {% else %}<div><label class="form-label" for="up-k">What is it?</label><select id="up-k" name="kind" class="form-select"><option value="edit">The finished work</option>{% if can_coord %}<option value="reference">A reference or sample</option>{% endif %}</select></div>{% endif %}
       <div><label class="form-label" for="up-n">Note (optional)</label><input id="up-n" name="note" class="form-input" placeholder="What did you change?"></div>
-      {% if is_editor or can_coord %}<label class="flex items-center gap-2 text-sm"><input type="checkbox" name="send_for_review" value="1" class="form-checkbox-box" checked> Send for internal review now</label>{% endif %}
+      {% if is_editor or can_coord %}<label class="flex items-center gap-2 text-sm"><input type="checkbox" name="send_for_review" value="1" class="form-checkbox-box" {% if task.has_client_step %}checked{% endif %}> Send for internal review now</label>{% endif %}
       <div x-show="busy" x-cloak role="status" aria-live="polite"><p class="text-sm text-gray-700 dark:text-gray-300"><span x-text="name"></span> <span x-text="pct + '%'"></span></p><div class="mt-1 h-2 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-800"><div class="h-full bg-brand-500 transition-all" :style="'width:' + pct + '%'"></div></div><button type="button" class="btn-link mt-2 text-sm" @click="cancel()">Cancel</button></div>
       <p x-show="error" x-cloak class="text-sm text-error-600" role="alert" x-text="error"></p>
     </div>

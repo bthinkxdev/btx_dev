@@ -45,22 +45,22 @@ def reminders() -> int:
     for a in qs.filter(status__in=WORKING + ['internal_review'], deadline__isnull=False, deadline__lte=today + timedelta(days=1), deadline__gte=today):
         when = 'today' if a.deadline == today else 'tomorrow'
         people = [a.assignee] if a.assignee_id else []
-        made += notify.notify(people, f'{a.number} is due {when}', body=f'{a.client.display_name}. Due {a.deadline:%d %b}.', url=services.url_for(a),
+        made += notify.notify(people, f'{a.number} is due {when}', body=f'{a.client_name}. Due {a.deadline:%d %b}.', url=services.url_for(a),
                               event_type='work_deadline_soon', dedupe_key=f'imgdue:{a.pk}:{a.deadline:%Y%m%d}:{when}')
 
     late = list(qs.filter(status__in=ACTIVE, deadline__lt=today))
     for a in late:
         people = ([a.assignee] if a.assignee_id and a.status in WORKING + ['internal_review'] else []) + services.coordinators_for(a)
-        made += notify.notify(people, f'{a.number} is late', body=f'{a.client.display_name}. Was due {a.deadline:%d %b}.', url=services.url_for(a),
+        made += notify.notify(people, f'{a.number} is late', body=f'{a.client_name}. Was due {a.deadline:%d %b}.', url=services.url_for(a),
                               event_type='work_overdue', level='warning', dedupe_key=f'imglate:{a.pk}:{today:%Y%m%d}')
     if late:
-        made += notify.notify(list(services.users_with_role(services.HR_ROLE)) + list(notify.owners()), f'{len(late)} piece{"s" if len(late) != 1 else ""} of client work {"are" if len(late) != 1 else "is"} late',
+        made += notify.notify(list(services.users_with_role(services.HR_ROLE)) + list(notify.owners()), f'{len(late)} task{"s" if len(late) != 1 else ""} {"are" if len(late) != 1 else "is"} late',
                               body='Open the work list to see who holds them.', url='/crm/studio/list/?quick=overdue', event_type='work_overdue_digest',
                               dedupe_key=f'imglatedigest:{today:%Y%m%d}')
 
     cutoff = now - timedelta(hours=UNASSIGNED_HOURS)
     for a in qs.filter(status__in=('new', 'ready'), assignee__isnull=True, created_at__lt=cutoff):
-        made += notify.notify(services.coordinators_for(a), f'{a.number} has no {services.assignee_label(a.category).lower()} yet', body=f'{a.client.display_name} sent it more than {UNASSIGNED_HOURS} hours ago.',
+        made += notify.notify(services.coordinators_for(a), f'{a.number} has no {services.assignee_label(a.category).lower()} yet', body=f'{a.client.display_name} sent it more than {UNASSIGNED_HOURS} hours ago.' if a.has_client_step else f'{a.title}. Created more than {UNASSIGNED_HOURS} hours ago.',
                               url=services.url_for(a), event_type='work_unassigned', level='warning', dedupe_key=f'imgunassigned:{a.pk}:{today:%Y%m%d}')
 
     for a in qs.filter(status='client_review', client_wait_since__lt=now - timedelta(days=CLIENT_WAIT_DAYS)):
