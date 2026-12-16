@@ -1,15 +1,15 @@
 {% load crm_tags %}
-<li class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-  <div class="min-w-0">
-    <a href="{% url 'crm:lead_detail' fu.lead_id %}" class="text-sm font-medium text-gray-800 hover:text-brand-500 dark:text-white/90">{{ fu.lead.name }}{% if fu.lead.company %} · {{ fu.lead.company }}{% endif %}</a>
-    <p class="text-theme-xs {% if overdue %}text-error-600 dark:text-error-500{% else %}text-gray-500{% endif %}">{{ fu.get_kind_display }} · {{ fu.due_at|dt }}{% if overdue %} · {{ fu.due_at|timesince }} late{% endif %}{% if fu.purpose %} · {{ fu.purpose }}{% endif %}</p>
-  </div>
-  <div class="flex flex-wrap gap-2">
-    {% if fu.lead.phone %}<a href="tel:{{ fu.lead.phone }}" data-contact="call" data-lead="{{ fu.lead_id }}" data-page="my_day" class="btn btn-secondary btn-sm" aria-label="Call {{ fu.lead.name }}">{% icon 'phone' 16 %}</a>
-      <a href="https://wa.me/{{ fu.lead.phone|wa }}" data-contact="whatsapp" data-lead="{{ fu.lead_id }}" data-page="my_day" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" aria-label="WhatsApp {{ fu.lead.name }}">{% icon 'whatsapp' 16 %}</a>{% endif %}
-    <button type="button" class="btn btn-primary btn-sm"
-            @click="document.getElementById('complete-quick-form').action='{% url 'crm:follow_up_quick' fu.pk 'complete' %}'; $store.modal.show('complete_quick')">Complete</button>
-    <button type="button" class="btn btn-secondary btn-sm"
-            @click="document.getElementById('postpone-quick-form').action='{% url 'crm:follow_up_quick' fu.pk 'postpone' %}'; $store.modal.show('postpone_quick')">Postpone</button>
+<li class="md-row">
+  <a href="{% url 'crm:lead_detail' fu.lead_id %}" class="md-who">
+    <span class="md-name">{{ fu.lead.name }}{% if fu.lead.company %} · {{ fu.lead.company }}{% endif %}</span>
+    <span class="md-sub{% if overdue %} md-late{% endif %}">{{ fu.get_kind_display }} · {% if overdue %}{{ fu.due_at|timesince }} late{% else %}{{ fu.due_at|time:"g:i A" }}{% endif %}{% if fu.purpose %} · {{ fu.purpose }}{% endif %}</span>
+  </a>
+  <div class="md-acts">
+    {% if fu.lead.phone %}<a href="tel:{{ fu.lead.phone }}" data-contact="call" data-lead="{{ fu.lead_id }}" data-page="my_day" class="md-act md-icon" aria-label="Call {{ fu.lead.name }}">{% icon 'phone' 20 %}</a>
+    <a href="https://wa.me/{{ fu.lead.phone|wa }}" data-contact="whatsapp" data-lead="{{ fu.lead_id }}" data-page="my_day" target="_blank" rel="noopener" class="md-act md-icon md-wa" aria-label="WhatsApp {{ fu.lead.name }}">{% icon 'whatsapp' 20 %}</a>{% endif %}
+    <button type="button" class="md-act md-main"
+            @click="document.getElementById('complete-quick-form').action='{% url 'crm:follow_up_quick' fu.pk 'complete' %}'; $store.modal.show('complete_quick')">Done</button>
+    <button type="button" class="md-act"
+            @click="document.getElementById('postpone-quick-form').action='{% url 'crm:follow_up_quick' fu.pk 'postpone' %}'; $store.modal.show('postpone_quick')">Later</button>
   </div>
 </li>

@@ -16,9 +16,12 @@ from django.views.decorators.http import require_POST
 from crm.core import audit, india, permissions
 from crm.core.money import ZERO
 from crm.core.views import Filter, ListPage, back, form_error_text, get_scoped, staff_required
-from crm.models import (ApprovalRequest, Campaign, DuplicateCandidate, FollowUp, Lead, LeadInbox, LeadSource,
+from crm.models import (ApprovalRequest, Campaign, Contract, DuplicateCandidate, FollowUp, Invoice, Lead, LeadActivity, LeadInbox, LeadSource,
                         Payment, PaymentLink, Quotation, SalesTarget)
+from crm.models.billing import INV_OPEN
 from crm.models.leads import LOST_REASONS, OPEN_STAGES
+
+MY_DAY_ROWS = 5
 
 from . import services as svc
 from .forms import CampaignForm, CompleteFollowUpForm, PostponeForm, SourceForm
@@ -29,40 +32,60 @@ from .views import lead_scope_extra, scoped_leads
 
 @staff_required
 def my_day(request):
+    """A person's home screen: a few numbers that answer "how am I doing", then the next handful of things to do.
+    Every list shows MY_DAY_ROWS rows; every count is the real count, never the length of a shortened list."""
     u = request.user
     now = timezone.now()
     today = timezone.localdate()
     end_today = timezone.make_aware(datetime.combine(today, time.max))
+    month = today.replace(day=1)
+    month_from = timezone.make_aware(datetime.combine(month, time.min))
     ctx = {'now': now, 'today': today}
     if permissions.has_perm(u, 'leads', 'view'):
         fus = FollowUp.objects.filter(assignee=u, status='pending', lead__archived_at__isnull=True, lead__work_pool='active') \
             .select_related('lead', 'lead__owner').order_by('due_at')
-        ctx['overdue'] = list(fus.filter(due_at__lt=now)[:50])
-        ctx['today_list'] = list(fus.filter(due_at__gte=now, due_at__lte=end_today)[:50])
-        ctx['waiting'] = list(Lead.objects.filter(owner=u, stage='new', first_contacted_at__isnull=True,
-                                                  archived_at__isnull=True).order_by('assigned_at')[:20])
+        late, later = fus.filter(due_at__lt=now), fus.filter(due_at__gte=now, due_at__lte=end_today)
+        fresh = Lead.objects.filter(owner=u, stage='new', first_contacted_at__isnull=True, archived_at__isnull=True,
+                                    work_pool='active').select_related('source').order_by('assigned_at')
+        ctx['overdue'], ctx['overdue_count'] = list(late[:MY_DAY_ROWS]), late.count()
+        ctx['today_list'], ctx['today_count'] = list(later[:MY_DAY_ROWS]), later.count()
+        ctx['waiting'], ctx['waiting_count'] = list(fresh[:MY_DAY_ROWS]), fresh.count()
         for l in ctx['waiting']:
             due = svc.sla_due(l.assigned_at or l.created_at)
             l.sla_seconds = int((due - now).total_seconds())
         ctx['legacy_waiting'] = Lead.objects.filter(owner=u, work_pool='legacy', stage__in=OPEN_STAGES, archived_at__isnull=True).count()
+        ctx['calls_month'] = LeadActivity.objects.filter(actor=u, kind='call', occurred_at__gte=month_from).count()
+        ctx['won_month'] = Lead.objects.filter(stage='won', won_at__gte=month_from).filter(
+            Q(closed_by=u) | Q(closed_by__isnull=True, owner=u)).count()
         ctx['postpone_form'] = PostponeForm(prefix='postpone')
         ctx['complete_form'] = CompleteFollowUpForm(prefix='complete')
+    if permissions.has_perm(u, 'clients', 'view'):
+        owed = list(Invoice.objects.filter(client__owner=u, status__in=INV_OPEN, balance__gt=0)
+                    .values('client_id', 'client__display_name').annotate(total=Sum('balance'), n=Count('id')).order_by('-total'))
+        ctx['collect'], ctx['collect_count'] = owed[:MY_DAY_ROWS], len(owed)
+        ctx['collect_total'] = sum((r['total'] for r in owed), ZERO)
+        ctx['lapsed_contracts'] = list(Contract.objects.filter(client__owner=u, status='expired', amendment__isnull=True)
+                                       .exclude(client__contracts__status__in=['active', 'suspended'])
+                                       .select_related('client').order_by('-end_date')[:3])
+    if 'overdue' in ctx:
+        ctx['first_tab'] = 'today' if ctx['today_count'] else 'overdue' if ctx['overdue_count'] else 'new' if ctx['waiting_count'] else 'today'
+    elif 'collect' in ctx:
+        ctx['first_tab'] = 'collect'
     from crm.modules.closeday import services as closeday
     if closeday.applies_to(u) and closeday.mode() != 'off':
         ctx['closeday'] = closeday.gate(u)
         ctx['closeday_mode'] = closeday.mode()
     if permissions.has_perm(u, 'quotations', 'view'):
         ctx['quotes_to_chase'] = list(Quotation.objects.filter(owner=u, status__in=['sent', 'viewed'])
-                                      .select_related('client', 'lead').order_by('valid_until')[:20])
+                                      .select_related('client', 'lead').order_by('valid_until')[:MY_DAY_ROWS])
         ctx['soon'] = today + timedelta(days=3)
     if permissions.has_perm(u, 'payment_links', 'view'):
         links = PaymentLink.objects.filter(owner=u, status__in=['active', 'partially_paid']).filter(
             Q(open_count__gt=0) | Q(expires_at__lte=now + timedelta(hours=48))).select_related('client').order_by('expires_at')
-        ctx['links_to_nudge'] = list(links[:20])
+        ctx['links_to_nudge'] = list(links[:MY_DAY_ROWS])
     pending = ApprovalRequest.objects.filter(status='pending').exclude(requested_by=u)
     from crm.core import approvals as appr
-    ctx['approvals_waiting'] = [r for r in pending.select_related('requested_by')[:100] if appr.can_decide(u, r)[0]][:10]
-    month = today.replace(day=1)
+    ctx['approvals_waiting'] = [r for r in pending.select_related('requested_by')[:100] if appr.can_decide(u, r)[0]][:MY_DAY_ROWS]
     target = SalesTarget.objects.filter(user=u, month=month).first()
     from crm.core import attribution
     collected = attribution.collected_total([u.pk], month, today)
@@ -80,9 +103,14 @@ def my_day(request):
         for d in mine:
             d.step = primary_step(d, u)
         ctx['deliverables'] = mine
+    if permissions.has_perm(u, 'studio', 'view'):
+        from crm.models.work import DONE
+        from crm.modules.studio import services as studio
+        work = studio.my_tasks(u, 'to_me').exclude(status__in=DONE)
+        ctx['work_tasks'], ctx['work_task_count'] = list(work.select_related('client').order_by('deadline', 'pk')[:MY_DAY_ROWS]), work.count()
     from crm.models import Task
     ctx['my_tasks'] = list(Task.objects.filter(assignee=u, status__in=['todo', 'in_progress', 'blocked', 'in_review'])
-                           .select_related('project').order_by('due_date')[:15]) if permissions.has_perm(u, 'tasks', 'view') else []
+                           .select_related('project').order_by('due_date')[:MY_DAY_ROWS]) if permissions.has_perm(u, 'tasks', 'view') else []
     return render(request, 'crm/leads/my_day.html', ctx)
 
 

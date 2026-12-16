@@ -1,139 +1,236 @@
 {% extends "crm/base.html" %}{% load crm_tags %}
 {% block title %}My Day{% endblock %}
+{% block extra_head %}
+<style>
+  .md-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .md-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  @media (min-width: 1280px) { .md-grid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; } }
+  @media (max-width: 1279px) { .quick-create { display: none; } }
+  .md-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  .md-top h1 { font-size: 22px; line-height: 1.25; font-weight: 600; color: #1d2939; }
+  .md-top p { font-size: 13px; color: #667085; margin-top: 2px; }
+  .md-top .btn { min-height: 44px; flex-shrink: 0; }
+  .md-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  @media (min-width: 768px) { .md-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .md-tile { display: block; width: 100%; min-height: 84px; text-align: left; padding: 12px 14px; border-radius: 16px; background: #fff;
+             border: 1.5px solid #e4e7ec; transition: border-color .15s, background-color .15s; -webkit-tap-highlight-color: transparent; }
+  .md-tile[aria-selected="true"] { border-color: #465fff; background: #f0f4ff; }
+  .md-tile small { display: block; font-size: 12px; color: #667085; }
+  .md-tile b { display: block; font-size: 24px; line-height: 1.3; font-weight: 600; color: #1d2939; margin-top: 4px; white-space: nowrap; }
+  .md-tile b.md-money { font-size: 20px; line-height: 1.56; }
+  .md-tile b.md-red { color: #d92d20; }
+  .md-card { background: #fff; border: 1px solid #e4e7ec; border-radius: 16px; overflow: hidden; }
+  .md-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 16px; min-height: 48px; border-bottom: 1px solid #f2f4f7; }
+  .md-head h2 { font-size: 15px; font-weight: 600; color: #1d2939; }
+  .md-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 500; color: #465fff; }
+  .md-list > li + li { border-top: 1px solid #f2f4f7; }
+  .md-row { padding: 12px 16px; }
+  .md-who { display: block; min-height: 44px; }
+  .md-name { display: block; font-size: 15px; font-weight: 500; color: #1d2939; overflow-wrap: anywhere; }
+  .md-sub { display: block; font-size: 12.5px; color: #667085; margin-top: 2px; }
+  .md-sub.md-late { color: #d92d20; }
+  .md-acts { display: flex; gap: 8px; margin-top: 6px; }
+  .md-act { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: 1 1 0; min-width: 0; min-height: 44px; border-radius: 12px;
+            border: 1px solid #e4e7ec; background: #fff; font-size: 14px; font-weight: 500; color: #344054; -webkit-tap-highlight-color: transparent; }
+  .md-act.md-icon { flex: 0 0 48px; }
+  .md-act.md-wa { color: #039855; }
+  .md-act.md-main { background: #465fff; border-color: #465fff; color: #fff; }
+  .md-act:active { transform: scale(.98); }
+  .md-empty { padding: 28px 16px; text-align: center; font-size: 14px; color: #667085; }
+  .md-more { display: flex; align-items: center; justify-content: center; min-height: 48px; border-top: 1px solid #f2f4f7; font-size: 14px; font-weight: 500; color: #465fff; }
+  .md-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 10px 16px; }
+  .md-item > span:first-child { min-width: 0; }
+  .md-amt { font-size: 15px; font-weight: 600; color: #1d2939; white-space: nowrap; }
+  .md-alert { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 10px 14px; border-radius: 16px;
+              background: #fef3f2; border: 1px solid #fecdca; color: #b42318; }
+  .md-alert .md-name { font-size: 14px; color: #912018; }
+  .md-alert .md-sub { color: #b42318; }
+  .md-stats { display: grid; grid-template-columns: 1fr 1fr 1.4fr; padding: 14px 8px; text-align: center; }
+  .md-stats b { display: block; font-size: 20px; font-weight: 600; color: #1d2939; white-space: nowrap; }
+  .md-stats small { display: block; font-size: 12px; color: #667085; }
+  .md-bar { margin: 0 16px 16px; }
+  .md-bar i { display: block; height: 8px; border-radius: 99px; background: #f2f4f7; overflow: hidden; }
+  .md-bar i u { display: block; height: 100%; background: #465fff; }
+  .md-bar small { display: block; margin-top: 6px; font-size: 12px; color: #667085; }
+  .md-note { border-radius: 16px; background: #f9fafb; padding: 12px 16px; font-size: 13px; color: #475467; }
+  .dark .md-top h1, .dark .md-tile b, .dark .md-head h2, .dark .md-name, .dark .md-amt, .dark .md-stats b { color: rgba(255,255,255,.9); }
+  .dark .md-tile b.md-red, .dark .md-sub.md-late { color: #f97066; }
+  .dark .md-tile, .dark .md-card, .dark .md-act { background: rgba(255,255,255,.03); border-color: #1d2939; }
+  .dark .md-act { color: #d0d5dd; }
+  .dark .md-act.md-main { background: #465fff; border-color: #465fff; color: #fff; }
+  .dark .md-act.md-wa { color: #32d583; }
+  .dark .md-tile[aria-selected="true"] { border-color: #465fff; background: rgba(70,95,255,.14); }
+  .dark .md-head, .dark .md-list > li + li, .dark .md-more { border-color: #1d2939; }
+  .dark .md-alert { background: rgba(240,68,56,.12); border-color: rgba(240,68,56,.3); }
+  .dark .md-alert .md-name, .dark .md-alert .md-sub { color: #fda29b; }
+  .dark .md-bar i { background: #1d2939; }
+  .dark .md-note { background: rgba(255,255,255,.03); color: #98a2b3; }
+</style>
+{% endblock %}
 {% block page_header %}
-<div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+<div class="md-top">
   <div>
-    <h1 class="page-title">Good {% if now.hour < 12 %}morning{% elif now.hour < 17 %}afternoon{% else %}evening{% endif %}, {{ request.user.first_name|default:request.user.username }}</h1>
-    <p class="muted mt-1">What must you do right now? {{ today|d }}</p>
+    <h1>Good {% if now.hour < 12 %}morning{% elif now.hour < 17 %}afternoon{% else %}evening{% endif %}, {{ request.user.first_name|default:request.user.username }}</h1>
+    <p>{{ today|date:"l, j F" }}</p>
   </div>
   {% can 'leads' 'create' as can_create %}{% if can_create %}<a href="{% url 'crm:lead_create' %}" class="btn btn-primary">{% icon 'plus' 18 %} Add lead</a>{% endif %}
 </div>
 {% endblock %}
 {% block content %}
-{% if closeday %}
-<div class="card mb-6 p-5"><div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-  <div>
-    <p class="font-medium text-gray-800 dark:text-white/90">Today: {{ closeday.due_total }} follow-up(s) due, {{ closeday.done }} done, {{ closeday.moved }} moved{% if closeday.blockers %}, <span class="text-error-600">{{ closeday.blockers }} left before you can close the day</span>{% else %}. <span class="text-success-600">Nothing left. You can close the day.</span>{% endif %}</p>
-    <p class="muted">{% if closeday_mode == 'soft' %}Practice week: nothing blocks you yet, but it is recorded.{% else %}You need to close the day before you sign out.{% endif %}</p>
-  </div>
-  <a href="{% url 'crm:close_day' %}" class="btn {% if closeday.blockers %}btn-secondary{% else %}btn-primary{% endif %}">Close day</a>
-</div></div>
-{% endif %}
-{% if legacy_waiting %}
-<p class="mb-6 rounded-xl bg-gray-50 px-4 py-3 text-theme-sm text-gray-600 dark:bg-white/[0.03] dark:text-gray-400">{{ legacy_waiting }} older lead(s) wait in your backlog. A few are added to your day each morning, so you never have to clear them all at once. <a class="btn-link" href="{% url 'crm:lead_list' %}?quick=legacy">View backlog</a></p>
-{% endif %}
-{% if target %}
-<div class="card mb-6 p-5 sm:p-6">
-  <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-    <div>
-      <p class="muted">Collected this month against target</p>
-      <p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ collected|inr0 }} <span class="text-base font-normal text-gray-500">of {{ target.collected_value|inr0 }}</span></p>
-      <p class="text-theme-sm text-gray-500">Gap to target: {{ target_gap|inr0 }}</p>
-    </div>
-    <div class="w-full sm:w-80">
-      <div class="h-3 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800" role="progressbar" aria-valuenow="{{ target_pct }}" aria-valuemin="0" aria-valuemax="100">
-        <div class="bg-brand-500 h-full rounded-full" style="width: {{ target_pct }}%"></div>
+<div class="md-grid" x-data="{ tab: '{{ first_tab }}' }">
+  <div class="md-col">
+    {% if closeday %}
+    <div class="md-card">
+      <div class="md-row">
+        <p class="md-name">Today: {{ closeday.due_total }} follow-up(s) due, {{ closeday.done }} done, {{ closeday.moved }} moved{% if closeday.blockers %}, <span class="text-error-600">{{ closeday.blockers }} left before you can close the day</span>{% else %}. <span class="text-success-600">Nothing left. You can close the day.</span>{% endif %}</p>
+        <span class="md-sub">{% if closeday_mode == 'soft' %}Practice week: nothing blocks you yet, but it is recorded.{% else %}You need to close the day before you sign out.{% endif %}</span>
+        <div class="md-acts"><a href="{% url 'crm:close_day' %}" class="md-act{% if not closeday.blockers %} md-main{% endif %}">Close day</a></div>
       </div>
-      <p class="mt-1 text-right text-theme-sm text-gray-500">{{ target_pct }}%</p>
     </div>
-  </div>
-</div>
-{% endif %}
+    {% endif %}
 
-{% if deliverables is not None %}
-<section class="card mb-6" aria-labelledby="h-deliver">
-  <div class="card-header"><h2 id="h-deliver" class="card-title">Client deliverables due {% if deliverables %}{% badge 'overdue' deliverables|length %}{% endif %}</h2><a class="btn-link text-sm" href="{% url 'crm:deliverable_mine' %}">All my deliverables</a></div>
-  <div class="card-body">
-    {% if deliverables %}<ul class="grid grid-cols-1 gap-4 xl:grid-cols-2">{% for d in deliverables %}{% include "crm/deliverables/_card.html" with d=d now=now %}{% endfor %}</ul>
-    {% else %}<p class="text-sm text-gray-500">Nothing due for a client today. 👏</p>{% endif %}
-  </div>
-</section>
-{% include "crm/deliverables/_modals.html" %}
-{% endif %}
+    {% if first_tab %}
+    <div class="md-tiles" role="tablist" aria-label="Overview">
+      {% if overdue is not None %}
+      <button type="button" class="md-tile" role="tab" :aria-selected="tab == 'today'" @click="tab = 'today'"><small>Due today</small><b>{{ today_count }}</b></button>
+      <button type="button" class="md-tile" role="tab" :aria-selected="tab == 'overdue'" @click="tab = 'overdue'"><small>Overdue</small><b class="{% if overdue_count %}md-red{% endif %}">{{ overdue_count }}</b></button>
+      <button type="button" class="md-tile" role="tab" :aria-selected="tab == 'new'" @click="tab = 'new'"><small>New leads</small><b>{{ waiting_count }}</b></button>
+      {% endif %}
+      {% if collect is not None %}
+      <button type="button" class="md-tile" role="tab" :aria-selected="tab == 'collect'" @click="tab = 'collect'"><small>To collect</small><b class="md-money">{{ collect_total|inr0 }}</b></button>
+      {% endif %}
+    </div>
+    {% endif %}
 
-<div class="grid grid-cols-1 gap-6 xl:grid-cols-2">
-  {% if overdue is not None %}
-  <section class="card" aria-labelledby="h-overdue">
-    <div class="card-header"><h2 id="h-overdue" class="card-title">Overdue {% if overdue %}{% badge 'overdue' overdue|length %}{% endif %}</h2><a class="btn-link text-sm" href="{% url 'crm:lead_list' %}?quick=overdue">See all</a></div>
-    <ul class="divide-y divide-gray-100 border-t border-gray-100 dark:divide-gray-800 dark:border-gray-800">
-      {% for fu in overdue %}{% include "crm/leads/_follow_up_row.html" with overdue=True %}{% empty %}<li class="px-5 py-6 text-sm text-gray-500">Nothing overdue. 👏</li>{% endfor %}
-    </ul>
-  </section>
+    {% for c in lapsed_contracts %}
+    <a class="md-alert" href="{% url 'crm:client_detail' c.client_id %}?tab=contracts">
+      <span><span class="md-name">{{ c.client.display_name }}: contract expired, not renewed</span><span class="md-sub">Ended {{ c.end_date|date:"j M" }}</span></span>
+      {% icon 'chevron_right' 18 %}
+    </a>
+    {% endfor %}
 
-  <section class="card" aria-labelledby="h-today">
-    <div class="card-header"><h2 id="h-today" class="card-title">Today</h2><a class="btn-link text-sm" href="{% url 'crm:followup_calendar' %}">Calendar</a></div>
-    <ul class="divide-y divide-gray-100 border-t border-gray-100 dark:divide-gray-800 dark:border-gray-800">
-      {% for fu in today_list %}{% include "crm/leads/_follow_up_row.html" %}{% empty %}<li class="px-5 py-6 text-sm text-gray-500">No more follow-ups due today.</li>{% endfor %}
-    </ul>
-  </section>
+    {% if overdue is not None %}
+    <section class="md-card" role="tabpanel" x-show="tab == 'today'"{% if first_tab != 'today' %} x-cloak{% endif %} aria-labelledby="h-today">
+      <div class="md-head"><h2 id="h-today">Do today</h2><a class="md-link" href="{% url 'crm:followup_calendar' %}">Calendar</a></div>
+      <ul class="md-list">{% for fu in today_list %}{% include "crm/leads/_follow_up_row.html" %}{% empty %}<li class="md-empty">No more follow-ups due today.</li>{% endfor %}</ul>
+      {% if today_count > today_list|length %}<a class="md-more" href="{% url 'crm:followup_calendar' %}">See all {{ today_count }}</a>{% endif %}
+    </section>
 
-  <section class="card" aria-labelledby="h-new">
-    <div class="card-header"><h2 id="h-new" class="card-title">New leads waiting</h2></div>
-    <ul class="divide-y divide-gray-100 border-t border-gray-100 dark:divide-gray-800 dark:border-gray-800">
-      {% for l in waiting %}
-        <li class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div><a href="{% url 'crm:lead_detail' l.pk %}" class="text-sm font-medium text-gray-800 hover:text-brand-500 dark:text-white/90">{{ l.name }}</a>
-            <p class="text-theme-xs {% if l.sla_seconds < 0 %}text-error-600{% else %}text-gray-500{% endif %}">{% if l.sla_seconds < 0 %}SLA missed{% else %}Contact within {% widthratio l.sla_seconds 60 1 %} min{% endif %} · {{ l.source.name }}</p></div>
-          <div class="flex gap-2">
-            {% if l.phone %}<a href="tel:{{ l.phone }}" data-contact="call" data-lead="{{ l.pk }}" data-page="my_day" class="btn btn-primary btn-sm">{% icon 'phone' 16 %} Call now</a>{% endif %}
-            <a href="{% url 'crm:lead_detail' l.pk %}?modal=log_call" class="btn btn-secondary btn-sm">Log</a>
+    <section class="md-card" role="tabpanel" x-show="tab == 'overdue'"{% if first_tab != 'overdue' %} x-cloak{% endif %} aria-labelledby="h-overdue">
+      <div class="md-head"><h2 id="h-overdue">Overdue, oldest first</h2></div>
+      <ul class="md-list">{% for fu in overdue %}{% include "crm/leads/_follow_up_row.html" with overdue=True %}{% empty %}<li class="md-empty">Nothing overdue.</li>{% endfor %}</ul>
+      {% if overdue_count > overdue|length %}<a class="md-more" href="{% url 'crm:lead_list' %}?quick=overdue">See all {{ overdue_count }}</a>{% endif %}
+    </section>
+
+    <section class="md-card" role="tabpanel" x-show="tab == 'new'"{% if first_tab != 'new' %} x-cloak{% endif %} aria-labelledby="h-new">
+      <div class="md-head"><h2 id="h-new">New leads, not contacted yet</h2></div>
+      <ul class="md-list">
+        {% for l in waiting %}
+        <li class="md-row">
+          <a href="{% url 'crm:lead_detail' l.pk %}" class="md-who"><span class="md-name">{{ l.name }}</span>
+            <span class="md-sub{% if l.sla_seconds < 0 %} md-late{% endif %}">{% if l.sla_seconds < 0 %}Waiting too long{% else %}Contact within {% widthratio l.sla_seconds 60 1 %} min{% endif %}{% if l.source %} · {{ l.source.name }}{% endif %}</span></a>
+          <div class="md-acts">
+            {% if l.phone %}<a href="tel:{{ l.phone }}" data-contact="call" data-lead="{{ l.pk }}" data-page="my_day" class="md-act md-main">{% icon 'phone' 18 %} Call</a>
+            <a href="https://wa.me/{{ l.phone|wa }}" data-contact="whatsapp" data-lead="{{ l.pk }}" data-page="my_day" target="_blank" rel="noopener" class="md-act md-icon md-wa" aria-label="WhatsApp {{ l.name }}">{% icon 'whatsapp' 20 %}</a>{% endif %}
+            <a href="{% url 'crm:lead_detail' l.pk %}?modal=log_call" class="md-act">Log call</a>
           </div>
         </li>
-      {% empty %}<li class="px-5 py-6 text-sm text-gray-500">No new leads waiting for first contact.</li>{% endfor %}
-    </ul>
-  </section>
-  {% endif %}
+        {% empty %}<li class="md-empty">No new leads waiting.</li>{% endfor %}
+      </ul>
+      {% if waiting_count > waiting|length %}<a class="md-more" href="{% url 'crm:lead_list' %}?quick=unworked&amp;stage=new">See all {{ waiting_count }}</a>{% endif %}
+    </section>
+    {% endif %}
 
-  {% if quotes_to_chase is not None %}
-  <section class="card" aria-labelledby="h-quotes">
-    <div class="card-header"><h2 id="h-quotes" class="card-title">Quotations to chase</h2><a class="btn-link text-sm" href="{% url 'crm:quotation_list' %}">All quotations</a></div>
-    <ul class="divide-y divide-gray-100 border-t border-gray-100 dark:divide-gray-800 dark:border-gray-800">
-      {% for q in quotes_to_chase %}
-        <li class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div><a href="{% url 'crm:quotation_detail' q.pk %}" class="text-sm font-medium text-gray-800 hover:text-brand-500 dark:text-white/90">{{ q.display_number }} · {{ q.customer_display }}</a>
-            <p class="text-theme-xs text-gray-500">{{ q.grand_total|inr0 }} · valid until {{ q.valid_until|d }}{% if q.view_count %} · viewed {{ q.view_count }}×{% endif %}</p></div>
-          <div class="flex items-center gap-2">{% if q.valid_until <= soon %}{% badge 'expiring' 'Expiring soon' %}{% endif %}{% badge q.status q.get_status_display %}
-            {% if q.contact_phone %}<a href="tel:{{ q.contact_phone }}" class="btn btn-secondary btn-sm">Call</a>{% endif %}</div>
-        </li>
-      {% empty %}<li class="px-5 py-6 text-sm text-gray-500">No sent quotations waiting for a decision.</li>{% endfor %}
-    </ul>
-  </section>
-  {% endif %}
+    {% if collect is not None %}
+    <section class="md-card" role="tabpanel" x-show="tab == 'collect'"{% if first_tab != 'collect' %} x-cloak{% endif %} aria-labelledby="h-collect">
+      <div class="md-head"><h2 id="h-collect">Money to collect</h2></div>
+      <ul class="md-list">
+        {% for r in collect %}
+        <li><a class="md-item" href="{% url 'crm:client_detail' r.client_id %}?tab=invoices">
+          <span><span class="md-name">{{ r.client__display_name }}</span><span class="md-sub">{{ r.n }} unpaid invoice{{ r.n|pluralize }}</span></span>
+          <span class="md-amt">{{ r.total|inr0 }}</span></a></li>
+        {% empty %}<li class="md-empty">Nobody owes you anything right now.</li>{% endfor %}
+      </ul>
+      {% if collect_count > collect|length %}<a class="md-more" href="{% url 'crm:client_list' %}">See all {{ collect_count }} clients</a>{% endif %}
+    </section>
+    {% endif %}
 
-  {% if links_to_nudge is not None %}
-  <section class="card" aria-labelledby="h-links">
-    <div class="card-header"><h2 id="h-links" class="card-title">Payment links to nudge</h2></div>
-    <ul class="divide-y divide-gray-100 border-t border-gray-100 dark:divide-gray-800 dark:border-gray-800">
-      {% for pl in links_to_nudge %}
-        <li class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div><a href="{% url 'crm:link_detail' pl.pk %}" class="text-sm font-medium text-gray-800 hover:text-brand-500 dark:text-white/90">{{ pl.code }} · {{ pl.client }}</a>
-            <p class="text-theme-xs text-gray-500">{{ pl.balance|inr }} to collect · opened {{ pl.open_count }}× · expires {{ pl.expires_at|dt }}</p></div>
-          <div class="flex gap-2">{% if pl.expires_soon %}{% badge 'expiring' 'Expiring' %}{% endif %}<a href="{% url 'crm:link_detail' pl.pk %}?modal=send" class="btn btn-secondary btn-sm">Resend</a>{% if pl.contact_phone %}<a href="tel:{{ pl.contact_phone }}" class="btn btn-secondary btn-sm">Call</a>{% endif %}</div>
-        </li>
-      {% empty %}<li class="px-5 py-6 text-sm text-gray-500">No opened-but-unpaid links.</li>{% endfor %}
-    </ul>
-  </section>
-  {% endif %}
+    {% if legacy_waiting %}
+    <p class="md-note">{{ legacy_waiting }} older lead(s) wait in your backlog. A few are added to your day each morning, so you never have to clear them all at once. <a class="btn-link" href="{% url 'crm:lead_list' %}?quick=legacy">View backlog</a></p>
+    {% endif %}
+  </div>
 
-  {% if approvals_waiting %}
-  <section class="card" aria-labelledby="h-approvals">
-    <div class="card-header"><h2 id="h-approvals" class="card-title">Approvals waiting {% badge 'pending' approvals_waiting|length %}</h2><a class="btn-link text-sm" href="{% url 'crm:approval_list' %}">All</a></div>
-    <ul class="divide-y divide-gray-100 border-t border-gray-100 dark:divide-gray-800 dark:border-gray-800">
-      {% for r in approvals_waiting %}<li class="flex items-center justify-between gap-3 px-5 py-4"><div><p class="text-sm font-medium text-gray-800 dark:text-white/90">{{ r.title }}</p><p class="text-theme-xs text-gray-500">{{ r.requested_by|uname }} · {{ r.requested_at|ago }}</p></div><a href="{% url 'crm:approval_detail' r.pk %}" class="btn btn-primary btn-sm">Review</a></li>{% endfor %}
-    </ul>
-  </section>
-  {% endif %}
+  <div class="md-col">
+    {% if approvals_waiting %}
+    <section class="md-card" aria-labelledby="h-approvals">
+      <div class="md-head"><h2 id="h-approvals">Waiting for your approval</h2><a class="md-link" href="{% url 'crm:approval_list' %}">All</a></div>
+      <ul class="md-list">{% for r in approvals_waiting %}<li><a class="md-item" href="{% url 'crm:approval_detail' r.pk %}">
+        <span><span class="md-name">{{ r.title }}</span><span class="md-sub">{{ r.requested_by|uname }} · {{ r.requested_at|ago }}</span></span>{% icon 'chevron_right' 18 %}</a></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
 
-  {% if my_tasks %}
-  <section class="card" aria-labelledby="h-tasks">
-    <div class="card-header"><h2 id="h-tasks" class="card-title">My tasks</h2><a class="btn-link text-sm" href="{% url 'crm:task_list' %}">All tasks</a></div>
-    <ul class="divide-y divide-gray-100 border-t border-gray-100 dark:divide-gray-800 dark:border-gray-800">
-      {% for t in my_tasks %}<li class="flex items-center justify-between gap-3 px-5 py-4"><div><a href="{% url 'crm:task_detail' t.pk %}" class="text-sm font-medium text-gray-800 hover:text-brand-500 dark:text-white/90">{{ t.title }}</a><p class="text-theme-xs {% if t.is_overdue %}text-error-600{% else %}text-gray-500{% endif %}">{{ t.project.name }} · due {{ t.due_date|d }}</p></div>{% badge t.status t.get_status_display %}</li>{% endfor %}
-    </ul>
-  </section>
-  {% endif %}
+    {% if work_task_count %}
+    <section class="md-card" aria-labelledby="h-work">
+      <div class="md-head"><h2 id="h-work">My tasks · {{ work_task_count }}</h2><a class="md-link" href="{% url 'crm:studio_mine' %}">All</a></div>
+      <ul class="md-list">{% for t in work_tasks %}<li><a class="md-item" href="{% url 'crm:studio_detail' t.pk %}">
+        <span><span class="md-name">{{ t }} · {{ t.title }}</span><span class="md-sub">{% if t.client %}{{ t.client.display_name }}{% endif %}{% if t.deadline %}{% if t.client %} · {% endif %}due {{ t.deadline|date:"j M" }}{% endif %}</span></span>
+        {% badge t.status t.get_status_display t.tone %}</a></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+
+    {% if deliverables %}
+    <section class="card" aria-labelledby="h-deliver">
+      <div class="card-header"><h2 id="h-deliver" class="card-title">Client deliverables due {% badge 'overdue' deliverables|length %}</h2><a class="btn-link text-sm" href="{% url 'crm:deliverable_mine' %}">All</a></div>
+      <div class="card-body"><ul class="grid grid-cols-1 gap-4">{% for d in deliverables %}{% include "crm/deliverables/_card.html" with d=d now=now %}{% endfor %}</ul></div>
+    </section>
+    {% include "crm/deliverables/_modals.html" %}
+    {% endif %}
+
+    {% if quotes_to_chase %}
+    <section class="md-card" aria-labelledby="h-quotes">
+      <div class="md-head"><h2 id="h-quotes">Quotations to chase</h2><a class="md-link" href="{% url 'crm:quotation_list' %}">All</a></div>
+      <ul class="md-list">{% for q in quotes_to_chase %}<li><a class="md-item" href="{% url 'crm:quotation_detail' q.pk %}">
+        <span><span class="md-name">{{ q.customer_display }}</span><span class="md-sub{% if q.valid_until <= soon %} md-late{% endif %}">{{ q.display_number }} · valid until {{ q.valid_until|date:"j M" }}{% if q.view_count %} · viewed {{ q.view_count }}×{% endif %}</span></span>
+        <span class="md-amt">{{ q.grand_total|inr0 }}</span></a></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+
+    {% if links_to_nudge %}
+    <section class="md-card" aria-labelledby="h-links">
+      <div class="md-head"><h2 id="h-links">Payment links to nudge</h2></div>
+      <ul class="md-list">{% for pl in links_to_nudge %}<li><a class="md-item" href="{% url 'crm:link_detail' pl.pk %}">
+        <span><span class="md-name">{{ pl.client }}</span><span class="md-sub{% if pl.expires_soon %} md-late{% endif %}">{{ pl.code }} · opened {{ pl.open_count }}× · expires {{ pl.expires_at|dt }}</span></span>
+        <span class="md-amt">{{ pl.balance|inr0 }}</span></a></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+
+    {% if my_tasks %}
+    <section class="md-card" aria-labelledby="h-tasks">
+      <div class="md-head"><h2 id="h-tasks">Project tasks</h2><a class="md-link" href="{% url 'crm:task_list' %}">All</a></div>
+      <ul class="md-list">{% for t in my_tasks %}<li><a class="md-item" href="{% url 'crm:task_detail' t.pk %}">
+        <span><span class="md-name">{{ t.title }}</span><span class="md-sub{% if t.is_overdue %} md-late{% endif %}">{{ t.project.name }} · due {{ t.due_date|d }}</span></span>
+        {% badge t.status t.get_status_display %}</a></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+
+    {% if overdue is not None or target %}
+    <section class="md-card" aria-labelledby="h-month">
+      <div class="md-head"><h2 id="h-month">This month</h2></div>
+      <div class="md-stats">
+        <span><b>{{ calls_month|default:0 }}</b><small>Calls</small></span>
+        <span><b>{{ won_month|default:0 }}</b><small>Won</small></span>
+        <span><b>{{ collected|inr0 }}</b><small>Collected</small></span>
+      </div>
+      {% if target and target.collected_value %}
+      <div class="md-bar"><i role="progressbar" aria-valuenow="{{ target_pct }}" aria-valuemin="0" aria-valuemax="100"><u style="width: {{ target_pct }}%"></u></i>
+        <small>{{ target_pct }}% of {{ target.collected_value|inr0 }} target · {{ target_gap|inr0 }} to go</small></div>
+      {% endif %}
+    </section>
+    {% endif %}
+  </div>
 </div>
 
+{% if overdue is not None %}
 {% include "crm/components/modal_start.html" with id="complete_quick" title="Complete follow-up" subtitle="Record the outcome and schedule the next one so the lead keeps a dated next action." %}
   <form method="post" id="complete-quick-form" action="" novalidate>{% csrf_token %}{% idem %}
     {% include "crm/components/modal_form.html" with form=complete_form %}
@@ -146,4 +243,5 @@
     {% include "crm/components/modal_actions.html" with label="Postpone" %}
   </form>
 {% include "crm/components/modal_end.html" %}
+{% endif %}
 {% endblock %}

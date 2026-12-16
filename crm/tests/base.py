@@ -18,7 +18,7 @@ ROLE_USERS = {
 }
 
 
-@override_settings(CRM_SYNC_EMAIL=True, EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
+@override_settings(CRM_SYNC_EMAIL=True, CRM_WORK_DAY_STARTS_HOUR=0, EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
                    ALLOWED_HOSTS=['testserver'])
 class CrmTestCase(TestCase):
     @classmethod

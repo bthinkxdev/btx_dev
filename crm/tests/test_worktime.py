@@ -5,6 +5,7 @@ from datetime import date, datetime, time, timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -590,3 +591,44 @@ class BreakLockTests(CrmTestCase):
         r = self.client.get(reverse('crm:my_day'))
         self.assertIn('/crm/login', r['Location'])
         self.assertEqual(BreakPeriod.objects.get().end_reason, 'idle')
+
+
+@override_settings(CRM_WORK_DAY_STARTS_HOUR=5)
+class NightTests(CrmTestCase):
+    """Opening the CRM late at night must not start a working day that then runs until morning."""
+    NEXT = DAY + timedelta(days=1)
+
+    def test_a_look_at_midnight_after_yesterday_was_closed_starts_nothing(self):
+        u = self.u['sales']
+        wt.on_login(u, at(11))
+        wt.heartbeat(u, at(21, 46))
+        wt.close_stale(at(0, 5, day=self.NEXT))
+        wt.heartbeat(u, at(0, 12, day=self.NEXT))
+        self.assertIsNone(wt.open_period(u))
+        self.assertFalse(WorkPeriod.objects.filter(day=self.NEXT).exists())
+
+    def test_the_morning_is_when_the_day_and_the_arrival_time_start(self):
+        u = self.u['sales']
+        wt.heartbeat(u, at(0, 12, day=self.NEXT))
+        wt.on_login(u, at(11, 5, day=self.NEXT))
+        s = wt.day_summary(u, self.NEXT, at(22, 5, day=self.NEXT))
+        self.assertEqual((s['first_in'], s['worked_text']), (at(11, 5, day=self.NEXT), wt.fmt_hm(11 * 3600)))
+
+    def test_a_day_left_open_is_still_closed_by_activity_after_midnight(self):
+        u = self.u['sales']
+        wt.on_login(u, at(11))
+        wt.heartbeat(u, at(21, 46))
+        wt.heartbeat(u, at(0, 12, day=self.NEXT))
+        p = WorkPeriod.objects.get()
+        self.assertEqual((p.ended_at, p.end_reason), (at(21, 46), 'day_end'))
+
+    def test_signing_in_before_five_starts_nothing_and_five_does(self):
+        u = self.u['sales']
+        wt.on_login(u, at(4, 59))
+        self.assertIsNone(wt.open_period(u))
+        wt.heartbeat(u, at(5))
+        self.assertEqual(wt.open_period(u).started_at, at(5))
+
+    def test_a_break_before_the_day_has_started_is_refused_politely(self):
+        with self.assertRaisesMessage(wt.WorkTimeError, 'It starts at 5 am'):
+            wt.start_break(self.u['sales'], at(1))

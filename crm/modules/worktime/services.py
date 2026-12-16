@@ -6,7 +6,8 @@ Rules, so nobody is surprised by a number:
 * Working time = from login to logout, minus breaks. Being idle is not subtracted: a person is signed out only after
   12 hours without any activity, and then their logout is recorded at their last activity, not 12 hours later.
 * A day never runs past midnight. A person still signed in at midnight is closed at their last activity and a new day
-  starts with their first activity after midnight.
+  starts with their first activity from 5 am. Before 5 am nothing opens a day: someone glancing at the CRM at
+  midnight would otherwise be counted as working until morning, and as having arrived at midnight.
 * Several devices share one running day. Logging out on one device does not end it while another was used recently.
 """
 from __future__ import annotations
@@ -15,6 +16,7 @@ import logging
 from datetime import date, datetime, time, timedelta
 from datetime import timezone as dt_tz
 
+from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
@@ -26,6 +28,7 @@ logger = logging.getLogger('crm.worktime')
 
 MCP_USERNAME = 'business_manager_ai'
 DEFAULT_IDLE_MINUTES = 720
+DAY_STARTS_HOUR = 5      # local time; settings.CRM_WORK_DAY_STARTS_HOUR overrides it
 
 
 NOTICE_VERSION = 1       # raise this when the wording changes and everyone is asked again
@@ -57,6 +60,10 @@ def idle_limit() -> timedelta:
 
 def local_day(moment: datetime | None = None) -> date:
     return timezone.localtime(moment or timezone.now()).date()
+
+
+def before_day_start(moment: datetime) -> bool:
+    return timezone.localtime(moment).hour < getattr(settings, 'CRM_WORK_DAY_STARTS_HOUR', DAY_STARTS_HOUR)
 
 
 def tracked(user) -> bool:
@@ -129,6 +136,8 @@ def on_login(user, now: datetime | None = None) -> None:
         return
     if period is not None:                    # left open from an earlier day
         _close(period, period.last_activity_at, 'day_end')
+    if before_day_start(now):
+        return
     _start(user, now, 'login')
 
 
@@ -166,11 +175,13 @@ def heartbeat(user, now: datetime | None = None) -> None:
     now = now or timezone.now()
     period = open_period(user)
     if period is None:
-        _start(user, now, 'resume')
+        if not before_day_start(now):
+            _start(user, now, 'resume')
         return
     if period.day != local_day(now):
         _close(period, period.last_activity_at, 'day_end')
-        _start(user, now, 'day_start')
+        if not before_day_start(now):
+            _start(user, now, 'day_start')
         return
     WorkPeriod.objects.filter(pk=period.pk).update(last_activity_at=now)
 
@@ -190,6 +201,8 @@ def start_break(user, now: datetime | None = None) -> BreakPeriod:
     if period is None or period.day != local_day(now):
         heartbeat(user, now)
         period = open_period(user)
+    if period is None:
+        raise WorkTimeError('Your working day has not started yet. It starts at 5 am.')
     if period.breaks.filter(ended_at__isnull=True).exists():
         raise WorkTimeError('You are already on a break.')
     WorkPeriod.objects.filter(pk=period.pk).update(last_activity_at=now)
