@@ -2051,16 +2051,14 @@ select.form-control{cursor:pointer}
   .whatsapp-tooltip{font-size:.78rem;padding:9px 14px}
   .whatsapp-float svg{width:26px;height:26px}
 }
-@media(max-width:400px){
-  .whatsapp-float-wrap{flex-direction:column-reverse;align-items:flex-end;gap:8px}
-  .whatsapp-tooltip{
-    order:0;
-    transform:translateY(10px) scale(.92);
-    text-align:center;
-    max-width:calc(100vw - 32px);
-  }
-  .wa-burst .whatsapp-tooltip{transform:translateY(0) scale(1)}
+/* The label always sits beside the button, never under it: stacked underneath, it took up room even while
+   invisible and pushed the button into the chat icon on narrow phones. During the Christmas season the switch in the
+   other corner needs that room. */
+@media(max-width:420px){
+  html[data-xmas] .whatsapp-tooltip{display:none}
 }
+/* The open phone menu covers the whole screen: nothing floats over its links and switches. */
+.mobile-nav-overlay.open ~ :is(.whatsapp-float-wrap,.btx-chat,.btx-bee-bubble,.btx-bee-fly,.xmas-switch){visibility:hidden}
 @media(prefers-reduced-motion:reduce){
   .wa-burst .whatsapp-float,
   .wa-burst .whatsapp-float::before,
