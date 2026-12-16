@@ -26,7 +26,7 @@
   {% block extra_head %}{% endblock %}
 </head>
 <body
-  x-data="{ sidebarToggle: false, darkMode: document.documentElement.classList.contains('dark') }"
+  x-data="{ sidebarToggle: false, appMenu: false, darkMode: document.documentElement.classList.contains('dark') }"
   x-init="$watch('darkMode', v => { document.documentElement.classList.toggle('dark', v); try { localStorage.setItem('darkMode', JSON.stringify(v)) } catch (e) {} })"
   class="bg-gray-50 dark:bg-gray-900"
   data-csrf="{{ csrf_token }}"
@@ -79,6 +79,7 @@
   </div>
 
   {% include "crm/partials/bottom_nav.html" %}
+  {% if app_menu %}{% include "crm/partials/app_menu.html" %}{% endif %}
   {% include "crm/partials/toasts.html" %}
   {% include "crm/partials/confirm.html" %}
   {% include "crm/partials/quick_create.html" %}

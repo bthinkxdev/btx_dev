@@ -4,7 +4,7 @@
     <div class="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 sm:gap-4 xl:px-0 xl:py-4">
       <button
         :class="sidebarToggle ? 'xl:bg-transparent dark:xl:bg-transparent bg-gray-100 dark:bg-gray-800' : ''"
-        class="z-99999 flex h-11 w-11 items-center justify-center rounded-lg border-gray-200 text-gray-500 xl:border dark:border-gray-800 dark:text-gray-400"
+        class="{% if app_menu %}app-burger {% endif %}z-99999 flex h-11 w-11 items-center justify-center rounded-lg border-gray-200 text-gray-500 xl:border dark:border-gray-800 dark:text-gray-400"
         @click.stop="sidebarToggle = !sidebarToggle" aria-label="Toggle sidebar">
         {% icon 'menu' 22 %}
       </button>

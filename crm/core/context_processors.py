@@ -17,14 +17,21 @@ def crm(request):
     if user is None or not user.is_authenticated:
         return ctx
     from crm.models import Notification
-    from .nav import build_nav, mobile_tabs
+    from . import nav
     match = getattr(request, 'resolver_match', None)
     url_name = match.url_name if match else ''
-    ctx['nav_groups'] = build_nav(user, url_name or '')
     ctx['nav_current'] = url_name
-    ctx['mobile_tabs'] = mobile_tabs(user, url_name or '')
     unread = Notification.objects.filter(user=user, read_at__isnull=True)
     ctx['unread_count'] = unread.count()
+    groups = nav.build_nav(user, url_name or '')
+    if nav.uses_app_menu(user):
+        tabs = nav.app_tabs(user, url_name or '', ctx['unread_count'])
+        ctx['app_menu'] = nav.app_menu(user, url_name or '', groups, tabs)
+        ctx['mobile_tabs'] = tabs
+        ctx['nav_groups'] = nav.app_sidebar(user, url_name or '', ctx['app_menu'], tabs)
+    else:
+        ctx['nav_groups'] = groups
+        ctx['mobile_tabs'] = nav.mobile_tabs(user, url_name or '')
     ctx['recent_notifications'] = list(unread.order_by('-id')[:8])
     try:
         from crm.modules.worktime import services as worktime

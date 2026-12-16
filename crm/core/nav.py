@@ -264,8 +264,8 @@ def build_nav(user, current_url_name: str) -> list:
                     href = reverse(url_name)
                 except NoReverseMatch:
                     continue
-                kids.append({'label': clabel, 'href': href, 'active': current_url_name == url_name.split(':', 1)[1],
-                             'badge': _nav_badge(url_name, user)})
+                kids.append({'label': clabel, 'href': href, 'name': url_name.split(':', 1)[1],
+                             'active': current_url_name == url_name.split(':', 1)[1], 'badge': _nav_badge(url_name, user)})
             if not kids:
                 continue
             prefixes = {c[1].split(':', 1)[1].rsplit('_', 1)[0] + '_' for c in children}
@@ -277,6 +277,123 @@ def build_nav(user, current_url_name: str) -> list:
             visible_items.append(_lead_finder_item(current_url_name))
         if visible_items:
             groups.append({'label': group_label, 'items': visible_items})
+    return groups
+
+
+# ------------------------------------------------------------------ the employee's menu
+# Staff who do the daily work use the app from a phone. They get the same pages as before, arranged by how often they need them:
+# four tabs at the bottom, the next most used as big buttons under More, and everything else folded inside a named drawer.
+# Owners, HR, supervisors and the other office roles keep the full sidebar above.
+
+EMPLOYEE_ROLES = ('sales_executive', 'sales_manager', 'telecaller', 'team_member', 'image_editor', 'creative_specialist', 'ads_expert')
+FULL_MENU_ROLES = ('owner', 'finance_executive', 'accountant', 'hr_manager', 'auditor', 'business_manager', 'project_manager', 'studio_supervisor')
+
+APP_TABS = [  # (label, url name, module, action, icon): the first four this person may open
+    ('My Day', 'my_day', None, None, 'sun'),
+    ('Leads', 'lead_list', 'leads', 'view', 'users'),
+    ('Follow-ups', 'followup_calendar', 'leads', 'view', 'calendar'),
+    ('Tasks', 'studio_mine', 'studio', 'view', 'tasks'),
+    ('My hours', 'my_time', None, None, 'clock'),
+    ('Alerts', 'notification_list', None, None, 'bell'),
+]
+
+APP_DASHBOARDS = ('dashboard_sales', 'dashboard_studio', 'dashboard_delivery')     # the first one they have is "Dashboard"
+APP_WORK = [('client_list', 'Clients', 'briefcase'), ('quotation_list', 'Quotations', 'document'), ('studio_new', 'New task', 'plus')]
+APP_TEAM = [('team_time', 'Team hours', 'clock'), ('live_board', 'Live board', 'eye'),
+            ('performance_board', 'Performance', 'trophy'), ('daily_board', 'Daily reports', 'note')]
+APP_ME = [('my_time', 'My hours', 'clock'), ('leave_list', 'Leave', 'leave'), ('expense_list', 'Expenses', 'receipt'), ('my_payslips', 'Payslips', 'payroll')]
+APP_DRAWERS = [  # (key, label, icon, url names in the order they are used)
+    ('leadtools', 'Lead tools', 'funnel', ('lead_import', 'inbox_list', 'stale_leads', 'duplicate_list', 'lost_analysis', 'source_list',
+                                           'chat_list', 'webinar_list', 'webinar_registrations')),
+    ('salestools', 'Sales tools', 'board', ('pipeline', 'targets', 'service_list')),
+    ('tasktools', 'Task tools', 'tasks', ('studio_list', 'studio_home', 'studio_team', 'studio_escalations', 'studio_ads', 'studio_packages',
+                                          'studio_brief_settings', 'studio_qa_settings', 'deliverable_mine', 'deliverable_list', 'deliverable_workload')),
+    ('projects', 'Projects and support', 'folder', ('project_list', 'task_list', 'timesheet', 'timesheet_approvals', 'blockers', 'ticket_list')),
+    ('reports', 'Reports', 'chart', ('dashboard_sales', 'dashboard_studio', 'dashboard_delivery', 'report_index', 'ai_analyst')),
+]
+APP_LABELS = {'dashboard_sales': 'Sales dashboard', 'dashboard_studio': 'Task dashboard', 'dashboard_delivery': 'Delivery dashboard',
+              'studio_home': 'Task overview', 'studio_team': 'Task team load', 'deliverable_workload': 'Deliverables team load',
+              'deliverable_list': 'Deliverables team board'}
+
+
+def uses_app_menu(user) -> bool:
+    if permissions.is_client(user) or permissions.is_super_admin(user):
+        return False
+    return bool(permissions.has_role(user, *EMPLOYEE_ROLES) and not permissions.has_role(user, *FULL_MENU_ROLES))
+
+
+def app_tabs(user, current_url_name: str, unread: int = 0) -> list:
+    tabs = []
+    for label, name, module, action, icon in APP_TABS:
+        if module and not permissions.has_perm(user, module, action):
+            continue
+        stem = name.rsplit('_', 1)[0]
+        badge = unread if name == 'notification_list' else _nav_badge(f'crm:{name}', user)
+        tabs.append({'label': label, 'name': name, 'href': reverse(f'crm:{name}'), 'icon': icon, 'badge': badge,
+                     'active': bool(current_url_name) and (current_url_name == name or (stem in ('lead', 'studio') and current_url_name.startswith(stem + '_')))})
+        if len(tabs) == 4:
+            break
+    return tabs
+
+
+def app_menu(user, current_url_name: str, groups: list, tabs: list) -> dict:
+    """The person's pages in priority order. Built from the same permission-checked links as the full sidebar, so it can
+    add nothing they may not open, and anything not given a place below still appears, under Other."""
+    links = {k['name']: k for g in groups for i in g['items'] for k in i['children']}
+    for name, label, allowed in (('leave_list', 'Leave', permissions.has_perm(user, 'leave', 'view')), ('my_payslips', 'Payslips', True)):
+        if allowed and name not in links:
+            links[name] = {'label': label, 'href': reverse(f'crm:{name}'), 'name': name, 'active': current_url_name == name, 'badge': 0}
+    placed = {t['name'] for t in tabs} | {'my_day', 'approval_list'}
+
+    def take(name, label=None, icon=None):
+        placed.add(name)
+        return {**links[name], 'label': label or APP_LABELS.get(name, links[name]['label']), 'icon': icon}
+
+    work = []
+    dash = next((n for n in APP_DASHBOARDS if n in links), None)
+    if dash:
+        work.append(take(dash, 'Dashboard', 'grid'))
+    work += [take(n, l, i) for n, l, i in APP_WORK if n in links]
+    sections = [{'label': 'Work', 'items': work}] if work else []
+    team = [take(n, l, i) for n, l, i in APP_TEAM if n in links]
+    if team:
+        sections.append({'label': 'My team', 'items': team})
+    sections.append({'label': 'Me', 'items': [take(n, l, i) for n, l, i in APP_ME if n in links]})
+    drawers = []
+    for key, label, icon, names in APP_DRAWERS:
+        inside = [take(n) for n in names if n in links and n not in placed]
+        if inside:
+            drawers.append({'key': key, 'label': label, 'icon': icon, 'items': inside})
+    rest = [take(n) for n in list(links) if n not in placed]
+    if rest:
+        drawers.append({'key': 'other', 'label': 'Other', 'icon': 'grid', 'items': rest})
+    return {'sections': sections, 'drawers': drawers, 'approvals': links.get('approval_list')}
+
+
+def app_sidebar(user, current_url_name: str, menu: dict, tabs: list) -> list:
+    """The same arrangement for the sidebar, when an employee opens the app on a computer."""
+    def single(link, icon):
+        return {'key': link['name'], 'label': link['label'], 'icon': icon, 'children': [link], 'single': True, 'active': link['active']}
+
+    first = [single(t, t['icon']) for t in tabs]
+    if not any(t['name'] == 'my_day' for t in tabs):
+        first.insert(0, single({'label': 'My Day', 'name': 'my_day', 'href': reverse('crm:my_day'), 'active': current_url_name == 'my_day', 'badge': 0}, 'sun'))
+    groups = []
+    for n, section in enumerate(menu['sections']):
+        items = [single(i, i['icon']) for i in section['items'] if not any(t['name'] == i['name'] for t in tabs)]
+        if n == 0 and section['label'] == 'Work':
+            items = first + items
+            first = []
+        if items:
+            groups.append({'label': 'MENU' if section['label'] == 'Work' else section['label'].upper(), 'items': items})
+    if first:
+        groups.insert(0, {'label': 'MENU', 'items': first})
+    more = [{'key': d['key'], 'label': d['label'], 'icon': d['icon'], 'children': d['items'], 'single': False,
+             'active': any(i['active'] for i in d['items'])} for d in menu['drawers']]
+    if menu['approvals']:
+        more.append(single(menu['approvals'], 'shield'))
+    if more:
+        groups.append({'label': 'MORE', 'items': more})
     return groups
 
 
