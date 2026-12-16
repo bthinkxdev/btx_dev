@@ -344,8 +344,12 @@ def with_thumbs(qs, user):
     if permissions.is_client(user):
         edits = edits.filter(client_visible=True)
     orig = WorkVersion.objects.filter(task=OuterRef('pk'), kind='original', superseded_at__isnull=True)
+    attached = WorkVersion.objects.filter(task=OuterRef('pk'), kind='reference', mime_type__startswith='image/')
+    if permissions.is_client(user):
+        attached = attached.filter(client_visible=True)
     return qs.annotate(thumb_id=Coalesce(Subquery(edits.order_by('-number').values('pk')[:1]),
-                                         Subquery(orig.order_by('-number').values('pk')[:1])))
+                                         Subquery(orig.order_by('-number').values('pk')[:1]),
+                                         Subquery(attached.order_by('number').values('pk')[:1])))
 
 
 def requirements_for(user):
@@ -789,9 +793,8 @@ def _changed(a, actor, kind, field, label, old, new, reason, *, visibility='inte
 
 
 def assignable(user, task):
-    """Who this person can give this task to. A supervisor is not held to the usual people for the kind of work."""
-    internal = task.client_id is None or is_supervisor(user, task)
-    return assignees_for(task.category, internal=internal)
+    """Who this person can give this task to: anyone on the team who works tasks, whatever kind of task it is."""
+    return assignees_for(task.category, internal=True)
 
 
 def assign(task, editor, actor, *, deadline=None, priority: str | None = None, reason: str = '') -> WorkTask:
@@ -805,7 +808,7 @@ def assign(task, editor, actor, *, deadline=None, priority: str | None = None, r
         if a.archived_at or a.status in DONE or a.status == 'on_hold':
             raise WorkError(f'This {noun(a)} cannot be assigned right now.')
         if editor is None or not assignable(actor, a).filter(pk=editor.pk).exists():
-            raise WorkError(f'Choose {assignee_label(a.category, internal=a.client_id is None).lower()} for this kind of work.' if a.category != 'photo_edit' else 'Choose someone from the editing team.')
+            raise WorkError('Choose someone on the team who works on tasks.')
         previous = a.assignee
         first = previous is None
         waiting = a.status in ('new', 'ready', 'clarification')          # assigning moves it on, even to the person who had it before
@@ -1155,6 +1158,35 @@ def upload_version(task, actor, upload, *, kind: str = 'edit', note: str = '', s
     return v
 
 
+def add_task_file(task, actor, upload) -> WorkVersion:
+    """One file for a task that was created a moment ago. The form sends its files one at a time, so a set of large photos never
+    becomes one request too big to arrive. Nobody is notified per file: they were already told about the task."""
+    name = getattr(upload, 'name', '') or 'file'
+    big = storage.is_big(name)
+    if big:
+        mime, ext = storage.check_big(name, getattr(upload, 'size', 0), direct=False)
+        data = upload.read()
+        if not storage.looks_right(ext, data[:16]):
+            raise storage.WorkFileError(f'{name} does not look like a {ext.upper()} file.')
+    else:
+        processed = storage.process(upload)
+    with transaction.atomic():
+        a = _lock(task)
+        if a.created_by_id != actor.pk and not is_coordinator(actor, a):
+            permissions.denied(actor, MODULE, 'edit', detail=f'add a file to {a}')
+        if a.archived_at or a.status in DONE:
+            raise WorkError(f'Files cannot be added to this {noun(a)} any more.')
+        if a.versions.filter(kind='reference').count() >= MAX_FILES_PER_REQUIREMENT:
+            raise WorkError(f'Add at most {MAX_FILES_PER_REQUIREMENT} files.')
+        if not big:
+            return _store(a, processed, kind='reference', label='Reference', actor=actor, client_visible=True)
+        key = storage.big_key(a.pk, a.client_id or 'internal', ext)
+        storage.get_storage().put(key, data, mime)
+        last = a.versions.order_by('-number').first()
+        return WorkVersion.objects.create(task=a, kind='reference', number=(last.number if last else 0) + 1, label='Reference', storage_key=key,
+                                          original_name=name[:255], mime_type=mime, size=len(data), sha256='', client_visible=True, uploaded_by=actor)
+
+
 def _register_big(a, actor, kinds, *, kind: str, key: str, name: str, mime: str, size: int, note: str):
     last = a.versions.order_by('-number').first()
     number = (last.number if last else 0) + 1
@@ -1494,10 +1526,10 @@ def create_requirement(*, client, actor, category: str, title: str, description:
                        requested_by: str = '', coordinator=None, coordinator_note: str = '', supervisor_note: str = '',
                        deliverable=None, skip_brief: bool = False, system: bool = False, needs_approval: bool = False,
                        meeting_at=None, meeting_place: str = '', assignee=None, ask_ok: bool = False, quick: bool = False) -> Requirement:
-    """A task of any kind except photo editing (that has its own upload page). A client raises one for their own company. Staff raise
+    """A task of any kind. A client raises one for their own company (their photo editing goes through the upload page). Staff raise
     one for a client, saying where it came from and who asked, or with no client at all for the team's own work. One task is created,
     given to `assignee` straight away when one is named, and the right people are told. All of it happens or none of it.
-    `ask_ok` holds the work until a supervisor approves the task itself. `quick` is the one-line form: the title is enough."""
+    `ask_ok` holds the work until a supervisor approves the task itself. `quick` is the team's own form: for staff, the title is enough."""
     with transaction.atomic():
         requirement = _create_requirement(client=client, actor=actor, category=category, title=title, description=description, platforms=platforms,
                                           preferred_deadline=preferred_deadline, priority=priority, links=links, brief=brief, photos=photos, voice=voice,
@@ -1513,9 +1545,9 @@ def _create_requirement(*, client, actor, category, title, description, platform
                         source, requested_by, coordinator, coordinator_note, supervisor_note, deliverable, skip_brief, system, needs_approval,
                         meeting_at, meeting_place, ask_ok, quick) -> Requirement:
     import secrets
-    if category not in CATEGORY_LABELS or category == 'photo_edit':
-        raise WorkError('Choose what kind of work you need.')
     is_client = permissions.is_client(actor)
+    if category not in CATEGORY_LABELS or (category == 'photo_edit' and is_client):
+        raise WorkError('Choose what kind of work you need.')
     if is_client:
         client = client_of_user(actor)                      # a client can only ever raise a request for their own company
         if client is None:
@@ -1548,7 +1580,7 @@ def _create_requirement(*, client, actor, category, title, description, platform
     if not title:
         raise WorkError('Give the request a short title.')
     description = (description or '').strip()
-    if len(description) < storage.MIN_NOTE and voice is None and not is_meeting and not (quick and client is None):
+    if len(description) < storage.MIN_NOTE and voice is None and not is_meeting and not (quick and not is_client):
         raise WorkError(f'Tell us what you need: write at least {storage.MIN_NOTE} characters, or record a voice message.')
     if priority not in dict(PRIORITIES):
         raise WorkError('Choose a priority.')
@@ -1579,8 +1611,8 @@ def _create_requirement(*, client, actor, category, title, description, platform
     deadline = deliverable.due_date if deliverable is not None else None
     if is_meeting:
         deadline = timezone.localtime(meeting_at).date()
-    elif client is None:
-        deadline = preferred_deadline                      # nobody else is asking for a date: theirs is ours
+    elif client is None or (quick and not is_client):
+        deadline = preferred_deadline                      # the date typed by the person giving the task is the date it is due
     with transaction.atomic():
         owner = (client.owner if client.owner.is_active else None) if client is not None else actor
         coord = coordinator if (coordinator is not None and coordinator.is_active and not permissions.is_client(coordinator)) else owner

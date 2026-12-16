@@ -225,13 +225,13 @@ class OnBehalfTests(RequirementCase):
 
     def test_the_staff_form_has_the_extra_fields(self):
         c = self.web(self.u['sales'])
-        html = c.get(reverse('crm:studio_new_form', args=['creative']) + f'?client={self.client_obj.pk}').content.decode()
-        for needle in ('Where did the request come from?', 'Who asked for it?', 'Internal note', 'Client'):
+        html = c.get(reverse('crm:studio_new') + f'?client={self.client_obj.pk}').content.decode()
+        for needle in ('Where did the request come from?', 'Who asked for it?', 'Internal note', 'Our own team'):
             self.assertIn(needle, html, needle)
         self.assertNotIn('Instructions for the team', html)                                  # only a supervisor sees that
-        sup = self.web(self.supervisor).get(reverse('crm:studio_new_form', args=['creative'])).content.decode()
+        sup = self.web(self.supervisor).get(reverse('crm:studio_new')).content.decode()
         self.assertIn('Instructions for the team', sup)
-        self.assertIn('Assigned coordinator', sup)
+        self.assertIn('Who looks after it', sup)
         r = c.post(reverse('crm:studio_new_form', args=['creative']), {
             'client': self.client_obj.pk, 'source': 'meeting', 'requested_by': 'Asha at the showroom', 'title': 'Showroom banner',
             'description': 'A banner for the showroom opening on Friday', 'priority': 'normal', 'b_creative_type': 'Banner or hoarding', 'coordinator_note': 'Print size to be confirmed'})
@@ -450,17 +450,16 @@ class SpecialistTests(RequirementCase):
         for cat in ('website', 'other'):
             self.assertTrue({'designer1', 'ads1'} <= names(cat))
 
-    def test_a_task_can_only_be_given_to_someone_who_does_that_kind_of_work(self):
+    def test_a_task_of_any_type_can_be_given_to_anyone_who_works_on_tasks(self):
         ad = self.request('advertisement', brief={'ad_objective': 'Sales', 'ad_platforms': ['Google Search'], 'promoted': 'Sarees', 'target_audience': 'Kerala'}).tasks.get()
         sales = self.fresh(self.u['sales'])
         with self.assertRaises(svc.WorkError):
-            svc.assign(ad, self.designer, sales)
+            svc.assign(ad, self.u['finance'], sales)
+        svc.assign(ad, self.designer, sales)
         svc.assign(ad, self.ads, sales)
         ad.refresh_from_db()
         self.assertEqual(ad.status, 'assigned')
         poster = self.request().tasks.get()
-        with self.assertRaises(svc.WorkError):
-            svc.assign(poster, self.ads, sales)
         svc.assign(poster, self.designer, sales)
 
     def test_the_specialists_see_only_their_own_work_and_the_queue_shows_it(self):
@@ -564,7 +563,7 @@ class AdminCoversPhaseTwoTests(RequirementCase):
         svc.acknowledge(note, owner, 'Done')
         task.refresh_from_db()
         self.assertEqual(task.status, 'delivered')
-        for page in (reverse('crm:studio_new'), reverse('crm:studio_new_form', args=['video']), reverse('crm:studio_brief_settings'), reverse('crm:studio_detail', args=[task.pk])):
+        for page in (reverse('crm:studio_new'), reverse('crm:studio_new') + '?type=video', reverse('crm:studio_brief_settings'), reverse('crm:studio_detail', args=[task.pk])):
             self.assertEqual(self.web(owner).get(page).status_code, 200, page)
 
     def test_a_superuser_with_no_role_can_use_the_new_pages_too(self):

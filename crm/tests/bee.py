@@ -78,12 +78,12 @@ class BeeTestCase(DeskBase):
             reply = self.work(data['reply'])
         return reply, script, data['chat']['id']
 
-    def submit(self, path, title, form_details=False, **values):
+    def submit(self, path, title, /, form_details=False, **values):
         """The two things a model does: open the page, then send one of its forms."""
         return (call('open_page', path=path),
                 lambda m: call('submit_form', page=path, form=form_ref(m, title), values=values))
 
-    def propose(self, text, path, title, chat=None, button='', **values):
+    def propose(self, text, path, title, /, chat=None, button='', **values):
         """A change prepared through the chat; returns the change card."""
         opened, send = self.submit(path, title, **values)
         if button:

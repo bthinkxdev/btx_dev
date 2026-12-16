@@ -21,7 +21,7 @@ from crm.core import audit
 from crm.core.middleware import audit_channel
 
 from . import browse, locks, pages
-from .browse import ROW, STUDIO_UPLOAD, Refused
+from .browse import ROW, Refused
 
 logger = logging.getLogger('crm.desk')
 
@@ -43,8 +43,6 @@ MAX_ROWS = 100
 
 
 def guard_change(action: str) -> None:
-    if action == STUDIO_UPLOAD:
-        return
     browse.check_path(action)
     for pattern, why in LOCKED_PAGES:
         if re.match(pattern, urlsplit(action).path):
@@ -285,15 +283,6 @@ def _outcome(request, response, said, path: str) -> str:
     return location
 
 
-def _upload_photos(request, data: dict) -> tuple[str, str]:
-    batch, client = uuid.uuid4().hex, (data.get('client') or [''])[0]
-    for upload in data.get('files') or []:
-        response, said = browse.call(request, 'POST', '/crm/studio/upload/file/', {'batch': batch, 'client': client, 'file': upload})
-        _outcome(request, response, said, '/crm/studio/upload/')
-    response, said = browse.call(request, 'POST', '/crm/studio/upload/send/', {'batch': batch, 'note': data.get('note', '')})
-    return _outcome(request, response, said, '/crm/studio/upload/'), 'The photos were sent to the studio.'
-
-
 def execute(request, form_spec: dict, title: str, record: str, files=None) -> dict:
     """Send the confirmed form. Either the whole change is saved or none of it."""
     action = form_spec['action']
@@ -307,13 +296,10 @@ def execute(request, form_spec: dict, title: str, record: str, files=None) -> di
                 raise Refused('That option is no longer on the page. Ask me again.')
             data = build_data(form, form_spec['values'], pick_button(form, form_spec.get('button', '')), files)
             with locks.locked_records():
-                if action == STUDIO_UPLOAD:
-                    location, said_text = _upload_photos(request, data)
-                else:
-                    target = urlsplit(action)
-                    response, said = browse.call(request, 'POST', target.path + (f'?{target.query}' if target.query else ''), data)
-                    location = _outcome(request, response, said, target.path)
-                    said_text = ' '.join(m.text for m in said)
+                target = urlsplit(action)
+                response, said = browse.call(request, 'POST', target.path + (f'?{target.query}' if target.query else ''), data)
+                location = _outcome(request, response, said, target.path)
+                said_text = ' '.join(m.text for m in said)
             audit.log('desk.acted', request.user, actor=request.user,
                       changes={'what': title, 'record': record, 'fields': sorted(form_spec['values'])})
     except locks.Locked as exc:

@@ -7,23 +7,7 @@
 </div>
 {% endblock %}
 {% block content %}
-{% if can_create %}
-<form method="post" action="{% url 'crm:studio_quick' %}" class="card mb-4 p-3">{% csrf_token %}{% idem %}
-  <div class="flex flex-col gap-2 lg:flex-row lg:items-center">
-    <div class="flex-1"><label class="sr-only" for="q-title">What needs doing?</label>
-      <input id="q-title" name="title" class="form-input" maxlength="200" required placeholder="What needs doing?" autocomplete="off"></div>
-    <div class="sm:w-44"><label class="sr-only" for="q-who">Assign to</label>
-      <select id="q-who" name="assignee" class="form-select" required>
-        <option value="">Assign to…</option>
-        {% for p in people %}<option value="{{ p.pk }}">{% if p.pk == request.user.pk %}Me{% else %}{{ p|uname }}{% endif %}</option>{% endfor %}
-      </select></div>
-    <div class="sm:w-44"><label class="sr-only" for="q-due">Due date (optional)</label>
-      <input id="q-due" type="date" name="due" min="{{ today|date:'Y-m-d' }}" class="form-input" title="Due date (optional)"></div>
-    <button class="btn btn-primary justify-center" data-loading-text="Creating…">{% icon 'plus' 18 %} Create task</button>
-  </div>
-  <p class="mt-2 text-theme-xs text-gray-500">For a client, a meeting, files or a voice note, <a class="btn-link" href="{% url 'crm:studio_new' %}">use the full form</a>.</p>
-</form>
-{% endif %}
+{% if tf %}{% include "crm/studio/_task_form.html" %}{% endif %}
 
 <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
   <nav class="flex flex-wrap gap-2" aria-label="Task lists">
@@ -93,12 +77,14 @@
 {% endif %}
 {% endblock %}
 {% block extra_js %}
+{% if tf %}<script src="{% asset 'crm/js/voice.js' %}"></script>{% endif %}
 <script>
 (function () {
   // A task given to you appears here within seconds. If you are in the middle of typing, you are offered it instead of losing your words.
   var stamp = '{{ stamp|escapejs }}', note = document.getElementById('live-note');
   function typing() {
-    var fields = document.querySelectorAll('main input:not([type=hidden]), main select, main textarea');
+    if (document.querySelector('.tf-file, .tf audio[src]')) return true;
+    var fields = document.querySelectorAll('main input:not([type=hidden]):not([type=checkbox]):not([type=file]), main textarea');
     for (var i = 0; i < fields.length; i++) { if (fields[i].value && fields[i].offsetParent !== null) return true; }
     var el = document.activeElement;
     return !!el && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName);

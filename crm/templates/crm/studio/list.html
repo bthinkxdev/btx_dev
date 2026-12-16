@@ -6,8 +6,8 @@
     <p class="muted mt-1">{% if is_client %}Tap any item to see how it is going.{% else %}Each item is tracked on its own.{% endif %}</p></div>
   <div class="flex flex-wrap gap-2">
     {% include "crm/studio/_share.html" with share_title="Work list" %}
-    {% if not is_client %}<a href="{% url 'crm:studio_home' %}" class="btn btn-secondary">Overview</a><a href="{% url 'crm:studio_requirements' %}" class="btn btn-secondary">Submissions</a>{% endif %}
-    {% if can_upload %}<a href="{% url 'crm:studio_upload' %}" class="btn btn-primary">{% icon 'plus' 18 %} Upload photos</a>{% endif %}
+    {% if not is_client %}<a href="{% url 'crm:studio_home' %}" class="btn btn-secondary">Overview</a>{% endif %}
+    {% if can_upload %}{% if is_client %}<a href="{% url 'crm:studio_upload' %}" class="btn btn-primary">{% icon 'plus' 18 %} Upload photos</a>{% else %}<a href="{% url 'crm:studio_new' %}" class="btn btn-primary">{% icon 'plus' 18 %} New task</a>{% endif %}{% endif %}
   </div>
 </div>
 {% endblock %}

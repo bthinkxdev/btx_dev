@@ -3,7 +3,7 @@
 {% block page_header %}
 <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
   <div><h1 class="page-title">{% if is_client %}My submissions{% else %}Submissions{% endif %}</h1><p class="muted mt-1">Each request or batch of photos, with how far along it is.</p></div>
-  <div class="flex flex-wrap gap-2">{% include "crm/studio/_share.html" with share_title="Submissions" %}<a href="{% url 'crm:studio_list' %}" class="btn btn-secondary">All work</a><a href="{% url 'crm:studio_upload' %}" class="btn btn-primary">{% icon 'plus' 18 %} Upload photos</a></div>
+  <div class="flex flex-wrap gap-2">{% include "crm/studio/_share.html" with share_title="Submissions" %}<a href="{% url 'crm:studio_list' %}" class="btn btn-secondary">All work</a>{% if is_client %}<a href="{% url 'crm:studio_upload' %}" class="btn btn-primary">{% icon 'plus' 18 %} Upload photos</a>{% else %}<a href="{% url 'crm:studio_new' %}" class="btn btn-primary">{% icon 'plus' 18 %} New task</a>{% endif %}</div>
 </div>
 {% endblock %}
 {% block content %}

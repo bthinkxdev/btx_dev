@@ -19,7 +19,7 @@ from .test_task_centre import TaskCentreBase
 class InboxBase(TaskCentreBase):
     def quick(self, actor=None, to=None, title='Change the banner', **extra):
         actor = actor or self.sales
-        r = self.web(actor).post(reverse('crm:studio_quick'), {'title': title, 'assignee': str((to or self.dev).pk), **extra})
+        r = self.web(actor).post(reverse('crm:studio_new'), {'from': 'mine', 'title': title, 'assignee': str((to or self.dev).pk), **extra})
         self.assertEqual(r.status_code, 302, r.content[:500])
         return WorkTask.objects.filter(title=title).first()
 
@@ -158,10 +158,11 @@ class ReassignTests(InboxBase):
         svc.assign(task, self.u['manager'], self.sales)
         self.assertTrue(self.fresh(task).awaiting_ok)
 
-    def test_a_supervisor_is_not_held_to_the_usual_people_for_client_work(self):
+    def test_any_task_can_go_to_anyone_on_the_team_whatever_its_type(self):
         task = self.website()
-        self.assertFalse(svc.assignable(self.sales, task).filter(pk=self.u['sales_b'].pk).exists())
-        svc.assign(task, self.u['sales_b'], self.supervisor)
+        self.assertTrue(svc.assignable(self.sales, task).filter(pk=self.u['sales_b'].pk).exists())
+        self.assertFalse(svc.assignable(self.sales, task).filter(pk=self.u['finance'].pk).exists())
+        svc.assign(task, self.u['sales_b'], self.sales)
         self.assertEqual(self.fresh(task).assignee_id, self.u['sales_b'].pk)
 
     def test_someone_who_only_does_the_work_cannot_hand_it_on(self):
@@ -284,7 +285,7 @@ class MyTasksPageTests(InboxBase):
         self.assertIsNotNone(self.quick(title='Call Ravi'))
 
     def test_the_quick_form_needs_a_person(self):
-        r = self.web(self.sales).post(reverse('crm:studio_quick'), {'title': 'For nobody', 'assignee': ''})
+        r = self.web(self.sales).post(reverse('crm:studio_new'), {'from': 'mine', 'title': 'For nobody', 'assignee': ''})
         self.assertEqual(r.status_code, 302)
         self.assertFalse(WorkTask.objects.filter(title='For nobody').exists())
 
@@ -294,8 +295,8 @@ class MyTasksPageTests(InboxBase):
 
     def test_people_who_cannot_create_get_no_quick_form(self):
         r = self.web(self.dev).get(reverse('crm:studio_mine'))
-        self.assertNotContains(r, reverse('crm:studio_quick'))
-        r = self.web(self.dev).post(reverse('crm:studio_quick'), {'title': 'Sneaky', 'assignee': str(self.sales.pk)})
+        self.assertNotContains(r, 'data-task-form')
+        r = self.web(self.dev).post(reverse('crm:studio_new'), {'from': 'mine', 'title': 'Sneaky', 'assignee': str(self.sales.pk)})
         self.assertEqual(r.status_code, 403)
         self.assertFalse(Requirement.objects.exists())
 

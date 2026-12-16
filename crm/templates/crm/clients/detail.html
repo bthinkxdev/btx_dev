@@ -146,7 +146,7 @@
       <p class="text-sm text-gray-600 dark:text-gray-400">{{ counts.photos|default:0 }} {{ work_noun|default:"photo" }}{{ counts.photos|default:0|pluralize }} in {{ photo_subs }} submission{{ photo_subs|pluralize }}. Everything is tracked on this client, so there is one history.</p>
       <div class="flex flex-wrap gap-2">
         <a href="{% url 'crm:studio_list' %}?client={{ client.pk }}" class="btn btn-secondary btn-sm">All work</a>
-        {% can 'studio' 'create' as cim %}{% if cim %}<a href="{% url 'crm:studio_upload' %}?client={{ client.pk }}" class="btn btn-secondary btn-sm">{% icon 'plus' 16 %} Upload for the client</a>{% endif %}
+        {% can 'studio' 'create' as cim %}{% if cim %}<a href="{% url 'crm:studio_new' %}?client={{ client.pk }}" class="btn btn-secondary btn-sm">{% icon 'plus' 16 %} New task for this client</a>{% endif %}
         {% if can_photo_logins %}<a href="{% url 'crm:studio_client_logins' client.pk %}" class="btn btn-secondary btn-sm">{% icon 'user' 16 %} Client logins ({{ photo_logins }})</a>{% endif %}
       </div>
     </div>

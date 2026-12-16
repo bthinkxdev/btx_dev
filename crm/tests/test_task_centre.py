@@ -76,8 +76,8 @@ class WhoCanCreateTests(TaskCentreBase):
 
     def test_each_of_them_is_shown_the_form(self):
         for user in (self.sales, self.u['manager'], self.supervisor, self.u['pm'], self.owner):
-            r = self.web(user).get(reverse('crm:studio_new_form', args=['website']))
-            self.assertContains(r, 'No client: an internal task', msg_prefix=str(user))
+            r = self.web(user).get(reverse('crm:studio_new'))
+            self.assertContains(r, 'Our own team', msg_prefix=str(user))
             self.assertContains(r, 'Assign to', msg_prefix=str(user))
 
     def test_people_who_only_do_or_watch_the_work_cannot_create(self):

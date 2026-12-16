@@ -488,10 +488,10 @@ class WorkflowTests(StudioBase):
         self.assertTrue(Notification.objects.filter(user=self.editor, event_type='work_reassigned').exists())
         self.assertTrue(Notification.objects.filter(user=self.editor2, event_type='work_assigned').exists())
 
-    def test_only_the_editing_team_can_be_assigned(self):
+    def test_only_people_who_work_on_tasks_can_be_assigned(self):
         a = self.tasks(self.submit(n=1))[0]
         with self.assertRaises(svc.WorkError):
-            svc.assign(a, self.u['sales_b'], self.u['sales'])
+            svc.assign(a, self.u['finance'], self.u['sales'])
         with self.assertRaises(svc.WorkError):
             svc.assign(a, self.client_user, self.u['sales'])
 
@@ -927,7 +927,9 @@ class AdminAndPageTests(StudioBase):
         for who in ('sales', 'manager', 'owner', 'hr', 'auditor'):
             c = self.web(self.u[who])
             for url in urls:
-                if who in ('hr', 'auditor') and url == reverse('crm:studio_upload'):
+                if url == reverse('crm:studio_upload'):          # the client's page; a colleague creates photo work from the task form
+                    if who not in ('hr', 'auditor'):
+                        self.assertRedirects(c.get(url), reverse('crm:studio_new') + '?type=photo_edit', fetch_redirect_response=False)
                     continue
                 self.assertEqual(c.get(url).status_code, 200, (who, url))
         for who in (self.client_user, self.editor):
@@ -1478,7 +1480,7 @@ class AdminDoesEverythingTests(StudioBase):
         c = self.web(owner)
         url = lambda t, verb: reverse('crm:studio_action', args=[t.pk, verb])
         for page in (reverse('crm:studio_home'), reverse('crm:studio_list'), reverse('crm:studio_requirements'), reverse('crm:studio_team'),
-                     reverse('crm:studio_upload'), reverse('crm:studio_detail', args=[a.pk]),
+                     reverse('crm:studio_new'), reverse('crm:studio_detail', args=[a.pk]),
                      reverse('crm:studio_requirement', args=[a.requirement_id]), reverse('crm:studio_client_logins', args=[self.other_client.pk])):
             self.assertEqual(c.get(page).status_code, 200, page)
         c.post(url(a, 'assign'), {'assignee': owner.pk, 'priority': 'high', 'deadline': (india.today() + timedelta(days=2)).isoformat()})

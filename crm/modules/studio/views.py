@@ -247,10 +247,10 @@ def mine(request):
     qs = qs.filter(status__in=DONE) if finished else qs.exclude(status__in=DONE)
     tasks = _rows_for(u, list(qs.order_by('-last_activity_at')[:100]))
     tasks.sort(key=lambda t: (not t.is_new, not t.is_updated))
-    can_create = permissions.has_perm(u, MODULE, 'create') and permissions.has_perm(u, MODULE, 'assign')
+    can_create = permissions.has_perm(u, MODULE, 'create')
     return render(request, 'crm/studio/mine.html', {
-        'tabs': [(k, label, counts[k]) for k, label in tabs], 'tab': tab, 'finished': finished, 'tasks': tasks, 'today': india.today(),
-        'can_create': can_create, 'people': svc.assignees_for('other', internal=True) if can_create else [],
+        'tabs': [(k, label, counts[k]) for k, label in tabs], 'tab': tab, 'finished': finished, 'tasks': tasks,
+        'tf': _task_form(request, on_list=True) if can_create else None,
         'back': reverse('crm:studio_mine') + f'?tab={tab}' + ('&show=done' if finished else ''), 'stamp': _stamp(u)})
 
 
@@ -277,31 +277,111 @@ def mine_live(request):
     return JsonResponse({'v': _stamp(u)})
 
 
-@staff_required
-@require_POST
-def quick_task(request):
-    """The one-line form: what, who, by when. Everything else can be added later on the task."""
+# ---------------------------------------------------------------- creating a task: one form, whatever the task is
+
+TASK_TYPES = [('other', 'General'), ('photo_edit', 'Photo editing'), ('creative', 'Design'), ('video', 'Video'),
+              ('advertisement', 'Ads'), ('website', 'Website'), ('campaign', 'Campaign'), ('meeting', 'Meeting')]
+
+
+def _task_form(request, *, category='other', values=None, error='', on_list=False) -> dict:
+    """Everything the task form needs to draw itself, empty or with what the person had already typed."""
     u = request.user
-    permissions.require(u, MODULE, 'create', request)
-    if _is_client(request) or not permissions.has_perm(u, MODULE, 'assign'):
-        permissions.denied(u, MODULE, 'assign', request)
-    title = request.POST.get('title', '').strip()
-    who = request.POST.get('assignee', '')
-    person = svc.assignees_for('other', internal=True).filter(pk=who).first() if who.isdigit() else None
-    direct = _can_approve_any(u)
-    back = reverse('crm:studio_mine')
+    can_direct = _can_approve_any(u)
+    can_assign = permissions.has_perm(u, MODULE, 'assign')
+    if values is None:
+        wanted = request.GET.get('client', '')
+        values = {'priority': 'normal', 'source': 'whatsapp', 'client': wanted if wanted.isdigit() else 'none', 'category': category}
+    return {
+        'values': values, 'error': error, 'on_list': on_list, 'open': not on_list, 'can_direct': can_direct, 'can_assign': can_assign,
+        'people': svc.assignees_for('other', internal=True) if can_assign else [], 'clients': list(_staff_pick_clients(u)[:500]),
+        'types': TASK_TYPES, 'priorities': PRIORITIES, 'sources': [s for s in SOURCES if s[0] != 'portal'], 'today': india.today(),
+        'coordinators': _coordinator_choices_for_form() if can_direct else [], 'voice_max': storage.max_voice_seconds()}
+
+
+def _create_task(request, category=None):
+    """The one place a colleague's task is made, from My tasks or from New task, for a client or not, with files or without."""
+    u, p = request.user, request.POST
+    on_list = p.get('from') == 'mine'
+    category = category or p.get('category') or 'other'
+    can_direct = _can_approve_any(u)
+    values = _form_values(request, category)
+    values['category'] = category
+    values['source'] = p.get('source') or 'other'
+    values['client'] = p.get('client') or 'none'
+    values['preferred_deadline'] = p.get('preferred_deadline') or p.get('due', '')
+    wants_json = request.headers.get('x-requested-with') == 'XMLHttpRequest'
     try:
-        if person is None:
-            raise svc.WorkError('Choose who this task is for.')
-        req = svc.create_requirement(client=None, actor=u, category='other', title=title, description=title, preferred_deadline=_date(request.POST.get('due')),
-                                     source='other', needs_approval=not direct, assignee=person, ask_ok=not direct, quick=True)
-    except svc.WorkError as exc:
-        messages.error(request, str(exc))
-        return redirect(back)
+        if category not in dict(CATEGORIES):
+            raise svc.WorkError('Choose the type of task.')
+        client = None
+        if values['client'] != 'none':
+            client = next((c for c in _staff_pick_clients(u)[:500] if str(c.pk) == values['client']), None)
+            if client is None:
+                raise svc.WorkError('Choose the client from the list, or "Our own team".')
+        assignee = None
+        if permissions.has_perm(u, MODULE, 'assign'):
+            who = p.get('assignee')
+            if who == '' or (who is None and on_list):
+                raise svc.WorkError('Choose who this task is for.')
+            if who and who != 'later':
+                assignee = svc.assignees_for(category, internal=True).filter(pk=who).first() if who.isdigit() else None
+                if assignee is None:
+                    raise svc.WorkError('Choose who to assign this to from the list.')
+        voice = None
+        if request.FILES.get('voice'):
+            voice = storage.check_voice(request.FILES['voice'], p.get('voice_seconds'))
+        coordinator = None
+        if can_direct and values['coordinator'].isdigit():
+            coordinator = _coordinator_choices_for_form().filter(pk=int(values['coordinator'])).first()
+        req = svc.create_requirement(
+            client=client, actor=u, category=category, title=values['title'], description=values['description'],
+            platforms=values['platforms'], preferred_deadline=_date(values['preferred_deadline']), priority=values['priority'],
+            links=values['links'].splitlines(), brief=values['answers'], skip_brief=not any(k.startswith('b_') for k in p),
+            photos=request.FILES.getlist('reference_photos'), voice=voice, source=values['source'], requested_by=values['requested_by'],
+            coordinator=coordinator, coordinator_note=values['coordinator_note'], supervisor_note=values['supervisor_note'] if can_direct else '',
+            needs_approval=values['needs_approval'] if can_direct else True,        # only a supervisor can raise work that skips them
+            ask_ok=not can_direct, quick=True,
+            meeting_at=_when(values['meeting_at']) if category == 'meeting' else None, meeting_place=values['meeting_place'], assignee=assignee)
+    except (svc.WorkError, storage.WorkFileError) as exc:
+        if wants_json:
+            return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+        if on_list:
+            messages.error(request, str(exc))
+            return redirect('crm:studio_mine')
+        return render(request, 'crm/studio/new_task.html', {'tf': _task_form(request, values=values, error=str(exc))})
     task = req.tasks.get()
     svc.mark_seen(u, task)
-    messages.success(request, f'{task.number} is with {svc.name_of(person)}.' + (' Waiting for a supervisor to approve it.' if task.awaiting_ok else ''))
-    return redirect(back + ('?tab=to_me' if person.pk == u.pk else '?tab=by_me'))
+    line = f'{task.number} is with {svc.name_of(assignee)}.' if assignee else f'{task.number} was created.'
+    messages.success(request, line + (' Waiting for a supervisor to approve it.' if task.awaiting_ok else ''))
+    if on_list:
+        url = reverse('crm:studio_mine') + ('?tab=to_me' if assignee is not None and assignee.pk == u.pk else '?tab=by_me')
+    else:
+        url = reverse('crm:studio_detail', args=[task.pk])
+    if wants_json:
+        return JsonResponse({'ok': True, 'url': url, 'number': task.number,
+                             'task_url': reverse('crm:studio_detail', args=[task.pk]), 'files_url': reverse('crm:studio_task_file', args=[task.pk])})
+    return redirect(url)
+
+
+@staff_required
+@require_POST
+def task_file(request, pk):
+    """One file for a task just created. The form sends them one after another."""
+    if _is_client(request):
+        raise Http404
+    task = _asset(request, pk)
+    if task is None:
+        return JsonResponse({'ok': False, 'error': 'That task is not available.'}, status=404)
+    upload_ = _upload_of(request)
+    if upload_ is None:
+        return JsonResponse({'ok': False, 'error': 'No file came through. Try again.'}, status=400)
+    try:
+        svc.add_task_file(task, request.user, upload_)
+    except (svc.WorkError, storage.WorkFileError) as exc:
+        return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
+    except PermissionDenied:
+        return JsonResponse({'ok': False, 'error': 'You cannot add files to this task.'}, status=403)
+    return JsonResponse({'ok': True})
 
 
 # ---------------------------------------------------------------- uploading
@@ -310,15 +390,13 @@ def quick_task(request):
 def upload(request):
     permissions.require(request.user, MODULE, 'create', request)
     u = request.user
-    if _is_client(request):
-        client = _my_client(u)
-        clients = [client] if client else []
-    else:
-        clients = list(_staff_pick_clients(u)[:500])
+    if not _is_client(request):
         wanted = request.GET.get('client', '')
-        client = next((c for c in clients if str(c.pk) == wanted), None) or (clients[0] if len(clients) == 1 else None)
+        return redirect(reverse('crm:studio_new') + '?type=photo_edit' + (f'&client={wanted}' if wanted.isdigit() else ''))
+    client = _my_client(u)
+    clients = [client] if client else []
     return render(request, 'crm/studio/upload.html', {
-        'is_client': _is_client(request), 'clients': clients, 'client': client,
+        'is_client': True, 'clients': clients, 'client': client,
         'max_mb': int(storage.settings.CRM_IMAGE_MAX_MB), 'voice_max': storage.max_voice_seconds(), 'min_note': storage.MIN_NOTE})
 
 
@@ -1062,13 +1140,17 @@ CATEGORY_HELP = {
 
 @staff_required
 def new_request(request):
-    """Choose what kind of work. Each kind then asks only its own questions."""
+    """A colleague gets the one task form. A client chooses what kind of request, and is asked that kind's questions."""
     permissions.require(request.user, MODULE, 'create', request)
-    wanted = request.GET.get('client', '')
+    if not _is_client(request):
+        if request.method == 'POST':
+            return _create_task(request)
+        kind = request.GET.get('type', '')
+        return render(request, 'crm/studio/new_task.html', {'tf': _task_form(request, category=kind if kind in dict(CATEGORIES) else 'other')})
     cards = [{'key': k, 'label': label, 'help': CATEGORY_HELP.get(k, ''),
-              'url': (reverse('crm:studio_upload') if k == 'photo_edit' else reverse('crm:studio_new_form', args=[k])) + (f'?client={wanted}' if wanted.isdigit() else '')}
-             for k, label in (CLIENT_CATEGORIES if _is_client(request) else CATEGORIES)]
-    return render(request, 'crm/studio/new.html', {'cards': cards, 'is_client': _is_client(request)})
+              'url': reverse('crm:studio_upload') if k == 'photo_edit' else reverse('crm:studio_new_form', args=[k])}
+             for k, label in CLIENT_CATEGORIES]
+    return render(request, 'crm/studio/new.html', {'cards': cards, 'is_client': True})
 
 
 def _form_values(request, category):
@@ -1095,58 +1177,36 @@ def _coordinator_choices_for_form():
 
 @staff_required
 def new_request_form(request, category):
+    """A client's request, with the questions for that kind of work. A colleague who comes here is given the one task form."""
     permissions.require(request.user, MODULE, 'create', request)
-    if category == 'photo_edit':
+    u = request.user
+    if not _is_client(request):
+        if category not in dict(CATEGORIES):
+            raise Http404
+        if request.method == 'POST':
+            return _create_task(request, category)
         wanted = request.GET.get('client', '')
-        return redirect(reverse('crm:studio_upload') + (f'?client={wanted}' if wanted.isdigit() else ''))
-    client_user = _is_client(request)
-    labels = dict(CLIENT_CATEGORIES if client_user else CATEGORIES)
+        return redirect(reverse('crm:studio_new') + f'?type={category}' + (f'&client={wanted}' if wanted.isdigit() else ''))
+    if category == 'photo_edit':
+        return redirect('crm:studio_upload')
+    labels = dict(CLIENT_CATEGORIES)
     if category not in labels:
         raise Http404
-    u = request.user
-    can_direct = not client_user and (permissions.is_super_admin(u) or permissions.has_perm(u, MODULE, 'override'))
-    can_assign = not client_user and permissions.has_perm(u, MODULE, 'assign')
-    clients = [] if client_user else list(_staff_pick_clients(u)[:500])
-    wanted = request.GET.get('client', '')
-    values = {'priority': 'normal', 'source': 'whatsapp' if not client_user else 'portal', 'answers': {}, 'platforms': [], 'needs_approval': True,
-              'client': wanted or ('none' if category == 'meeting' or not clients else '')}
+    values = {'priority': 'normal', 'answers': {}, 'platforms': []}
     error, field_errors = '', {}
     if request.method == 'POST':
         values = _form_values(request, category)
         try:
-            client = None
-            if not client_user and values['client'] != 'none':
-                client = next((c for c in clients if str(c.pk) == values['client']), None)
-                if client is None:
-                    raise svc.WorkError('Choose the client this is for, or "No client" for an internal task.')
-            assignee = None
-            if can_assign and values['assignee']:
-                pool = svc.assignees_for(category, internal=client is None)
-                assignee = pool.filter(pk=values['assignee']).first() if values['assignee'].isdigit() else None
-                if assignee is None:
-                    raise svc.WorkError('Choose who to assign this to from the list.')
             voice = None
             if request.FILES.get('voice'):
                 voice = storage.check_voice(request.FILES['voice'], request.POST.get('voice_seconds'))
-            coordinator = None
-            if can_direct and values['coordinator'].isdigit():
-                coordinator = _coordinator_choices_for_form().filter(pk=int(values['coordinator'])).first()
             req = svc.create_requirement(
-                client=client, actor=u, category=category, title=values['title'], description=values['description'],
+                client=None, actor=u, category=category, title=values['title'], description=values['description'],
                 platforms=values['platforms'], preferred_deadline=_date(values['preferred_deadline']), priority=values['priority'],
-                links=[l for l in values['links'].splitlines()], brief=values['answers'], photos=request.FILES.getlist('reference_photos'), voice=voice,
-                source='portal' if client_user else values['source'], requested_by=values['requested_by'], coordinator=coordinator,
-                coordinator_note=values['coordinator_note'], supervisor_note=values['supervisor_note'] if can_direct else '',
-                needs_approval=values['needs_approval'] if can_direct else True,        # only a supervisor can raise work that skips them
-                ask_ok=not client_user and not can_direct,
-                meeting_at=_when(values['meeting_at']) if category == 'meeting' else None, meeting_place=values['meeting_place'], assignee=assignee)
+                links=values['links'].splitlines(), brief=values['answers'], photos=request.FILES.getlist('reference_photos'), voice=voice,
+                source='portal', needs_approval=True)
             task = req.tasks.get()
-            if client_user:
-                messages.success(request, f'Request {req.number} was sent.')
-            elif req.client_id and category != 'meeting':
-                messages.success(request, f'Request {req.number} was recorded for {req.client.display_name}.')
-            else:
-                messages.success(request, f'{task.number} was created.' + (f' It is with {svc.name_of(assignee)}.' if assignee else ''))
+            messages.success(request, f'Request {req.number} was sent.')
             return redirect('crm:studio_detail', pk=task.pk)
         except (svc.WorkError, storage.WorkFileError) as exc:
             error = str(exc)
@@ -1158,11 +1218,7 @@ def new_request_form(request, category):
         q.error = field_errors.get(q.key, '')
     return render(request, 'crm/studio/new_form.html', {
         'category': category, 'category_label': labels[category], 'questions': questions, 'values': values, 'error': error,
-        'is_client': client_user, 'clients': clients, 'platforms': PLATFORMS, 'priorities': PRIORITIES, 'sources': SOURCES,
-        'can_direct': can_direct, 'coordinators': _coordinator_choices_for_form() if can_direct else [], 'today': india.today(),
-        'is_meeting': category == 'meeting', 'can_assign': can_assign,
-        'client_assignees': svc.assignees_for(category) if can_assign else [],
-        'internal_assignees': svc.assignees_for(category, internal=True) if can_assign else [],
+        'is_client': True, 'platforms': PLATFORMS, 'priorities': PRIORITIES, 'today': india.today(),
         'voice_max': storage.max_voice_seconds(), 'min_note': storage.MIN_NOTE, 'help': CATEGORY_HELP.get(category, '')})
 
 

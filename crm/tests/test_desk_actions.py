@@ -248,12 +248,13 @@ class OtherRecordTests(BeeTestCase):
         Image.new('RGB', (900, 900), 'orange').save(picture, 'PNG')
         stored = BeeFile.objects.create(user=self.u['owner'], name='mug.png', content_type='image/png',
                                         size=len(picture.getvalue()), data=picture.getvalue())
-        change = self.propose('Send this photo to the studio for Acme', '/crm/studio/upload/', 'Send photos', client='Acme',
-                              note='Please remove the background', files=f'A{stored.pk}')
-        self.assertIn('Photos: mug.png', change['lines'])
+        change = self.propose('Send this photo to the studio for Acme', '/crm/studio/new/', 'Create task', title='Mug photo',
+                              assignee='Decide later', client='Acme', category='Photo editing',
+                              description='Please remove the background', reference_photos=f'A{stored.pk}')
         self.done(change)
         task = WorkTask.objects.get()
-        self.assertEqual((task.client, task.requirement.note), (self.client_obj, 'Please remove the background'))
+        self.assertEqual((task.client, task.category, task.requirement.note), (self.client_obj, 'photo_edit', 'Please remove the background'))
+        self.assertEqual(task.versions.get().kind, 'reference')
         self.assertIsNotNone(task.requirement.submitted_at)
 
     def test_a_new_user_gets_a_password_only_the_person_sees(self):
@@ -435,8 +436,8 @@ class CoverageTests(BeeTestCase):
         'report_event': 'the screen reporting that a pop-up was seen',
         'push_subscribe': 'this device', 'push_unsubscribe': 'this device',
         'quotation_preview_totals': 'live preview', 'invoice_preview_totals': 'live preview', 'link_tax_preview': 'live preview',
-        'studio_upload_begin': 'large-file route of a normal upload form', 'studio_upload_finish': 'large-file route',
-        'studio_upload_file': 'offered as "Send photos to the studio"', 'studio_upload_send': 'offered as "Send photos to the studio"',
+        'studio_upload_begin': 'large-file route of a normal upload form', 'studio_upload_finish': 'large-file route', 'studio_task_file': 'a file attached from the task form',
+        'studio_upload_file': "one photo on the client's own upload page", 'studio_upload_send': "sending from the client's own upload page",
         'studio_upload_voice': 'a voice recording', 'studio_voice_post': 'a voice recording',
         'lead_move': 'drag and drop; the lead page has Change stage',
         'dashboard_configure': 'dragging dashboard cards',

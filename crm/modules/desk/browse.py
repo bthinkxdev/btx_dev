@@ -40,7 +40,6 @@ HIDE_WHILE_READING = ('crm_temp_password',)       # shown once to the person; BE
 TEXT_PART, FORMS_BUDGET, LINKS_BUDGET = 1800, 2400, 700
 MANAGEMENT = re.compile(r'-(TOTAL_FORMS|INITIAL_FORMS|MIN_NUM_FORMS|MAX_NUM_FORMS)$')
 ROW = re.compile(r'^([A-Za-z_]+)-(\d{1,3})-([A-Za-z_0-9]+)$')
-STUDIO_UPLOAD = 'bee:studio-upload'
 
 
 class Refused(Exception):
@@ -127,20 +126,6 @@ def html_of(response) -> str:
     return response.content.decode(response.charset or 'utf-8', 'replace')
 
 
-def _studio_upload_form(request) -> pages.Form:
-    """The photo upload screen works by script, so it is offered to BEE as an ordinary form."""
-    from crm.modules.studio.views import _is_client, _my_client, _staff_pick_clients
-    mine = _my_client(request.user) if _is_client(request) else None
-    clients = [mine] if mine else list(_staff_pick_clients(request.user)[:500])
-    return pages.Form(action=STUDIO_UPLOAD, method='post', title='Send photos to the studio', fields={
-        'client': pages.Field('client', 'select', label='Client', required=True,
-                              options=[['', 'Choose the client'], *[[str(c.pk), c.display_name] for c in clients]],
-                              chosen=[str(clients[0].pk) if len(clients) == 1 else '']),
-        'note': pages.Field('note', 'textarea', label='What should be done with the photos', required=True),
-        'files': pages.Field('files', 'file', label='Photos', multiple=True, required=True),
-    })
-
-
 def load(request, path: str, follow: int = 3) -> tuple[str, pages.Page]:
     path = check_path(path)
     response, _ = call(request, 'GET', path)
@@ -152,10 +137,7 @@ def load(request, path: str, follow: int = 3) -> tuple[str, pages.Page]:
         raise Refused('That address only receives forms. Open the page that has the form.')
     if response.status_code >= 400:
         raise Refused(f'That page could not be opened ({response.status_code}).')
-    page = pages.read(html_of(response), urlsplit(path).path)
-    if urlsplit(path).path == '/crm/studio/upload/':
-        page.forms.append(_studio_upload_form(request))
-    return path, page
+    return path, pages.read(html_of(response), urlsplit(path).path)
 
 
 # ------------------------------------------------------------------ what the AI is shown

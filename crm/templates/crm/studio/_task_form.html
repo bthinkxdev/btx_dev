@@ -1,0 +1,170 @@
+{% load crm_tags %}
+{# The one form that creates a task, whatever the task is: for a client or for us, with photos, files, a voice note or none. Needs `tf`. #}
+{% with v=tf.values %}
+<style>
+  .tf { padding: 14px; }
+  .tf-rows { display: flex; flex-direction: column; gap: 12px; }
+  .tf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .tf-grid > * { min-width: 0; }
+  .tf-grid .tf-wide { grid-column: 1 / -1; }
+  @media (min-width: 1024px) { .tf-grid.tf-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  .tf-attach { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .tf-attach .btn { cursor: pointer; }
+  .tf-files { display: flex; flex-direction: column; gap: 6px; }
+  .tf-file { display: flex; align-items: center; gap: 10px; border: 1px solid rgb(228 231 236); border-radius: 10px; padding: 4px 4px 4px 12px; font-size: 13px; }
+  .dark .tf-file { border-color: rgb(52 64 84); }
+  .tf-file span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tf-x { width: 36px; height: 36px; border-radius: 8px; font-size: 20px; line-height: 1; color: rgb(102 112 133); }
+  .tf-more summary { cursor: pointer; font-size: 14px; font-weight: 500; padding: 8px 0; color: rgb(71 84 103); }
+  .dark .tf-more summary { color: rgb(152 162 179); }
+  .tf-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+  .tf-foot .btn-primary { min-height: 44px; justify-content: center; }
+  @media (max-width: 639px) { .tf-foot .btn-primary { width: 100%; } }
+  .tf-hint { font-size: 12px; color: rgb(102 112 133); }
+</style>
+<script>
+  function taskForm(start) {
+    return {
+      open: start.open, client: start.client, kind: start.kind, files: [], voice: null, error: '', busy: '', made: '',
+      pick(e) { for (const f of e.target.files) this.files.push(f); e.target.value = ''; },
+      size(f) { return f.size < 1048576 ? Math.max(1, Math.round(f.size / 1024)) + ' KB' : (f.size / 1048576).toFixed(1) + ' MB'; },
+      setVoice(v) {
+        this.voice = v;
+        var type = (v.blob.type || '').toLowerCase(), ext = type.indexOf('mp4') >= 0 ? 'm4a' : (type.indexOf('ogg') >= 0 ? 'ogg' : 'webm');
+        var dt = new DataTransfer(); dt.items.add(new File([v.blob], 'voice.' + ext, { type: v.blob.type }));
+        this.$refs.voice.files = dt.files; this.$refs.vsec.value = v.seconds;
+      },
+      clearVoice() { this.voice = null; this.$refs.voice.value = ''; this.$refs.vsec.value = ''; },
+      async send(e) {
+        e.preventDefault();
+        if (this.busy || this.made) return;
+        var form = e.target, data = new FormData(form), head = { 'X-Requested-With': 'XMLHttpRequest' };
+        data.delete('reference_photos');
+        this.error = ''; this.busy = 'Creating…';
+        var out = null;
+        try {
+          var r = await fetch(form.action, { method: 'POST', body: data, headers: head, credentials: 'same-origin' });
+          out = await r.json();
+        } catch (x) {
+          this.busy = ''; this.error = 'That did not go through. Check your connection, then look at My tasks before trying again.'; return;
+        }
+        if (!out.ok) { this.busy = ''; this.error = out.error; return; }
+        var failed = [];
+        for (var i = 0; i < this.files.length; i++) {
+          this.busy = 'Adding file ' + (i + 1) + ' of ' + this.files.length + '…';
+          var one = new FormData();
+          one.append('csrfmiddlewaretoken', data.get('csrfmiddlewaretoken'));
+          one.append('file', this.files[i], this.files[i].name);
+          try {
+            var up = await fetch(out.files_url, { method: 'POST', body: one, headers: head, credentials: 'same-origin' });
+            var said = up.status === 413 ? { error: 'it is too large' } : await up.json();
+            if (!said.ok) failed.push(this.files[i].name + ' (' + said.error + ')');
+          } catch (x) { failed.push(this.files[i].name); }
+        }
+        if (!failed.length) { this.files = []; this.$refs.title.value = ''; window.location.assign(out.url); return; }
+        this.busy = ''; this.made = out.task_url; this.files = [];
+        this.error = out.number + ' was created, but these files did not upload: ' + failed.join(', ') + '. You can add them on the task.';
+      }
+    };
+  }
+</script>
+<form method="post" action="{% url 'crm:studio_new' %}" enctype="multipart/form-data" class="card tf mb-4" data-task-form novalidate
+      x-data="taskForm({ open: {{ tf.open|yesno:'true,false' }}, client: '{{ v.client|escapejs }}', kind: '{{ v.category|escapejs }}' })" @submit="send($event)">
+  {% csrf_token %}{% idem %}
+  {% if tf.on_list %}<input type="hidden" name="from" value="mine">{% endif %}
+  <div class="tf-rows">
+    {% if tf.error %}<div class="alert alert-error" role="alert" x-show="!error"><p class="text-sm">{{ tf.error }}</p></div>{% endif %}
+    <div><label class="sr-only" for="tf-title">What needs doing?</label>
+      <input id="tf-title" x-ref="title" name="title" value="{{ v.title }}" class="form-input" maxlength="200" required placeholder="What needs doing?" autocomplete="off"></div>
+    <div class="tf-grid tf-4">
+      {% if tf.can_assign %}
+      <div><label class="form-label" for="tf-who">Assign to</label>
+        <select id="tf-who" name="assignee" class="form-select" required>
+          <option value="">Choose</option>
+          {% for p in tf.people %}<option value="{{ p.pk }}" {% if v.assignee == p.pk|stringformat:"s" %}selected{% endif %}>{% if p.pk == request.user.pk %}Me{% else %}{{ p|uname }}{% endif %}</option>{% endfor %}
+          <option value="later" {% if v.assignee == 'later' %}selected{% endif %}>Decide later</option>
+        </select></div>
+      {% endif %}
+      <div x-show="kind !== 'meeting'"><label class="form-label" for="tf-due">Due date</label>
+        <input id="tf-due" type="date" name="preferred_deadline" value="{{ v.preferred_deadline }}" min="{{ tf.today|date:'Y-m-d' }}" class="form-input"></div>
+      <div x-show="open" {% if not tf.open %}x-cloak{% endif %}><label class="form-label" for="tf-client">For</label>
+        <select id="tf-client" name="client" class="form-select" x-model="client">
+          <option value="none">Our own team</option>
+          {% for c in tf.clients %}<option value="{{ c.pk }}" {% if v.client == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.display_name }}</option>{% endfor %}
+        </select></div>
+      <div x-show="open" {% if not tf.open %}x-cloak{% endif %}><label class="form-label" for="tf-type">Type</label>
+        <select id="tf-type" name="category" class="form-select" x-model="kind">
+          {% for k, l in tf.types %}<option value="{{ k }}" {% if v.category == k %}selected{% endif %}>{{ l }}</option>{% endfor %}
+        </select></div>
+    </div>
+
+    <div class="tf-grid" x-show="kind === 'meeting'" x-cloak>
+      <div class="tf-wide"><label class="form-label" for="tf-when">Date and time</label><input id="tf-when" type="datetime-local" name="meeting_at" value="{{ v.meeting_at }}" class="form-input"></div>
+      <div class="tf-wide"><label class="form-label" for="tf-where">Place or link</label><input id="tf-where" name="meeting_place" value="{{ v.meeting_place }}" class="form-input" maxlength="300" placeholder="Office, the client's shop, a Google Meet link"></div>
+    </div>
+
+    <div class="tf-rows" x-show="open" {% if not tf.open %}x-cloak{% endif %}>
+      <div><label class="sr-only" for="tf-details">Details (optional)</label>
+        <textarea id="tf-details" name="description" rows="3" class="form-textarea" placeholder="Details (optional)">{{ v.description }}</textarea></div>
+      <div class="tf-attach">
+        <label class="btn btn-secondary">{% icon 'image' 18 %} Photos or files
+          <input type="file" name="reference_photos" multiple class="sr-only" @change="pick($event)" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,.mp4,.mov,.m4v,.webm,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"></label>
+        <div x-data="voiceRecorder({{ tf.voice_max }})" @voice-ready="setVoice($event.detail)" @voice-cleared="clearVoice()">
+          <template x-if="supported">
+            <div>
+              <button type="button" class="btn btn-secondary" x-show="state === 'idle'" @click="start()">{% icon 'mic' 18 %} <span>Voice note</span></button>
+              <div class="tf-attach" x-show="state === 'recording'" x-cloak>
+                <span class="text-sm font-medium text-error-600">Recording <span x-text="clock()"></span></span>
+                <button type="button" class="btn btn-primary btn-sm" @click="stop()">Stop</button>
+              </div>
+              <div class="tf-attach" x-show="state === 'ready'" x-cloak>
+                <audio controls :src="url" class="h-10 w-full max-w-xs" preload="metadata"></audio>
+                <button type="button" class="btn-link text-sm" @click="discard()">Record again</button>
+              </div>
+            </div>
+          </template>
+          <p x-show="error" x-cloak class="mt-1 text-sm text-error-600" x-text="error"></p>
+        </div>
+        <input type="file" name="voice" x-ref="voice" class="hidden" tabindex="-1" aria-hidden="true"><input type="hidden" name="voice_seconds" x-ref="vsec">
+      </div>
+      <ul class="tf-files" x-show="files.length" x-cloak>
+        <template x-for="(f, i) in files" :key="i + f.name">
+          <li class="tf-file"><span x-text="f.name"></span><span class="tf-hint" x-text="size(f)"></span>
+            <button type="button" class="tf-x" @click="files.splice(i, 1)" :aria-label="'Remove ' + f.name" :disabled="!!busy">&times;</button></li>
+        </template>
+      </ul>
+      <details class="tf-more">
+        <summary>More options</summary>
+        <div class="tf-rows">
+          <div class="tf-grid">
+            <div class="tf-wide"><label class="form-label" for="tf-pr">Priority</label>
+              <select id="tf-pr" name="priority" class="form-select">{% for k, l in tf.priorities %}<option value="{{ k }}" {% if v.priority == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+            <div class="tf-wide" x-show="client !== 'none'" x-cloak><label class="form-label" for="tf-source">Where did the request come from?</label>
+              <select id="tf-source" name="source" class="form-select">{% for k, l in tf.sources %}<option value="{{ k }}" {% if v.source == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+            <div class="tf-wide" x-show="client !== 'none'" x-cloak><label class="form-label" for="tf-by">Who asked for it?</label>
+              <input id="tf-by" name="requested_by" value="{{ v.requested_by }}" class="form-input" placeholder="Name at the client"></div>
+          </div>
+          <div><label class="form-label" for="tf-links">Web addresses</label>
+            <textarea id="tf-links" name="links" rows="2" class="form-textarea" placeholder="One on each line">{{ v.links }}</textarea></div>
+          <div><label class="form-label" for="tf-note">Internal note</label>
+            <textarea id="tf-note" name="coordinator_note" rows="2" class="form-textarea" placeholder="Anything the team should know. A client never sees this.">{{ v.coordinator_note }}</textarea></div>
+          {% if tf.can_direct %}
+          <label class="flex items-start gap-2 text-sm"><input type="checkbox" name="needs_approval" value="1" class="form-checkbox-box mt-0.5" {% if v.needs_approval %}checked{% endif %}> <span>A supervisor must approve the finished work</span></label>
+          <div><label class="form-label" for="tf-sn">Instructions for the team</label>
+            <textarea id="tf-sn" name="supervisor_note" rows="2" class="form-textarea" placeholder="For example: do this first">{{ v.supervisor_note }}</textarea></div>
+          <div><label class="form-label" for="tf-co">Who looks after it</label>
+            <select id="tf-co" name="coordinator" class="form-select"><option value="">The usual person</option>{% for u in tf.coordinators %}<option value="{{ u.pk }}" {% if v.coordinator == u.pk|stringformat:"s" %}selected{% endif %}>{{ u|uname }}</option>{% endfor %}</select></div>
+          {% endif %}
+        </div>
+      </details>
+    </div>
+
+    <div class="alert alert-error" role="alert" x-show="error" x-cloak><p class="text-sm"><span x-text="error"></span> <a class="btn-link" x-show="made" :href="made">Open the task</a></p></div>
+    <div class="tf-foot">
+      {% if tf.on_list %}<button type="button" class="btn-link text-sm" style="min-height:40px" @click="open = !open" :aria-expanded="open" x-text="open ? 'Fewer options' : 'Add client, photos, files or a voice note'">Add client, photos, files or a voice note</button>
+      {% elif tf.can_direct %}<span></span>{% else %}<span class="tf-hint">A supervisor approves a new task before work starts.</span>{% endif %}
+      <button class="btn btn-primary" :disabled="!!(busy || made)" x-text="busy || 'Create task'">Create task</button>
+    </div>
+  </div>
+</form>
+{% endwith %}

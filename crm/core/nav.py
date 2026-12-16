@@ -54,11 +54,9 @@ NAV = [
         ]),
         ('studio', 'Task Centre', 'tasks', [
             ('My tasks', 'crm:studio_mine', 'studio', 'view'),
-            ('Overview', 'crm:studio_home', 'studio', 'view'),
             ('New task', 'crm:studio_new', 'studio', 'create'),
             ('All tasks', 'crm:studio_list', 'studio', 'view'),
-            ('Submissions', 'crm:studio_requirements', 'studio', 'view'),
-            ('Upload photos', 'crm:studio_upload', 'studio', 'create'),
+            ('Overview', 'crm:studio_home', 'studio', 'view'),
             ('Team load', 'crm:studio_team', 'studio', 'assign'),
             ('Request questions', 'crm:studio_brief_settings', 'studio', 'configure'),
             ('Escalations', 'crm:studio_escalations', 'studio', 'approve'),

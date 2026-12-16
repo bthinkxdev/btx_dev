@@ -5,8 +5,6 @@
   <div><h1 class="page-title">Task Centre</h1><p class="muted mt-1">Everything in progress, who has it, and what is next. Start with the red and amber ones.</p></div>
   <div class="flex flex-wrap gap-2">
     {% if can_team %}<a href="{% url 'crm:studio_team' %}" class="btn btn-secondary">Team load</a>{% endif %}
-    <a href="{% url 'crm:studio_requirements' %}" class="btn btn-secondary">Submissions</a>
-    {% if can_pick_clients %}<a href="{% url 'crm:studio_upload' %}" class="btn btn-secondary">{% icon 'image' 18 %} Upload photos</a>{% endif %}
     <a href="{% url 'crm:studio_mine' %}" class="btn btn-secondary">My tasks</a>
     {% if can_upload %}<a href="{% url 'crm:studio_new' %}" class="btn btn-primary">{% icon 'plus' 18 %} New task</a>{% endif %}
   </div>
