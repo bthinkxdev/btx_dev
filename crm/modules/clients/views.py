@@ -112,6 +112,8 @@ def client_detail(request, pk):
            'show_tax': permissions.can_see(u, 'tax_ids'), 'show_notes': permissions.can_see(u, 'internal_notes'),
            'archive_blockers': svc.archive_blockers(client),
            'next_renewal': client.contracts.filter(status='active', end_date__isnull=False).order_by('end_date').first()}
+    if not client.contracts.filter(status__in=('active', 'suspended')).exists():
+        ctx['lapsed_contract'] = client.contracts.filter(status='expired', amendment__isnull=True).order_by('-end_date').first()
     counts = {
         'deals': client.leads.count(), 'quotations': client.quotations.count(), 'projects': client.projects.count(),
         'contracts': client.contracts.count(), 'invoices': client.invoices.count(), 'payments': client.payments.count(),

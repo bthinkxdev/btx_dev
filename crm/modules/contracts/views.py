@@ -46,7 +46,7 @@ class ContractList(ListPage):
                       ('End', 'end_date'), ('Value', 'value'), ('Status', lambda c: c.get_status_display()), ('Owner', 'owner')]
 
     def base_queryset(self):
-        return super().base_queryset().prefetch_related('lines')
+        return super().base_queryset().select_related('amendment').prefetch_related('lines')
 
     def extra_context(self, qs):
         m = retainer.recurring_metrics() if permissions.has_scope(self.request.user, 'contracts', 'view', 'team') else None

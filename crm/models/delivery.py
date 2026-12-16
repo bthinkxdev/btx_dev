@@ -69,6 +69,19 @@ class Contract(TimeStamped, Versioned):
         return (self.end_date - today()).days if self.end_date else None
 
     @property
+    def lapsed(self) -> bool:
+        """Ran to its end date and nobody renewed it."""
+        return self.status == 'expired' and not hasattr(self, 'amendment')
+
+    @property
+    def state_label(self) -> str:
+        return 'Expired · not renewed' if self.lapsed else self.get_status_display()
+
+    @property
+    def state_tone(self) -> str:
+        return 'red' if self.lapsed else ''
+
+    @property
     def renewal_due(self) -> bool:
         d = self.days_to_end
         return self.status == 'active' and d is not None and d <= 60
