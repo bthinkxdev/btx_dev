@@ -3,11 +3,10 @@
 {% block page_header %}
 <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
   <h1 class="page-title">My tasks</h1>
-  <div class="flex flex-wrap gap-2"><a href="{% url 'crm:studio_list' %}" class="btn btn-secondary btn-sm">All tasks</a></div>
+  <div class="flex flex-wrap gap-2"><a href="{% url 'crm:studio_list' %}" class="btn btn-secondary">All tasks</a>{% if can_create %}<a href="{% url 'crm:studio_new' %}" class="btn btn-primary">{% icon 'plus' 18 %} New task</a>{% endif %}</div>
 </div>
 {% endblock %}
 {% block content %}
-{% if tf %}{% include "crm/studio/_task_form.html" %}{% endif %}
 
 <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
   <nav class="flex flex-wrap gap-2" aria-label="Task lists">
@@ -77,13 +76,13 @@
 {% endif %}
 {% endblock %}
 {% block extra_js %}
-{% if tf %}<script src="{% asset 'crm/js/voice.js' %}"></script>{% endif %}
 <script>
 (function () {
   // A task given to you appears here within seconds. If you are in the middle of typing, you are offered it instead of losing your words.
   var stamp = '{{ stamp|escapejs }}', note = document.getElementById('live-note');
   function typing() {
-    if (document.querySelector('.tf-file, .tf audio[src]')) return true;
+    var draft = document.getElementById('tf-title');
+    if (draft && (draft.value || document.querySelector('#task-popup:not([hidden])'))) return true;
     var fields = document.querySelectorAll('main input:not([type=hidden]):not([type=checkbox]):not([type=file]), main textarea');
     for (var i = 0; i < fields.length; i++) { if (fields[i].value && fields[i].offsetParent !== null) return true; }
     var el = document.activeElement;

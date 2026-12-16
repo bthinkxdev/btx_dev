@@ -295,7 +295,7 @@ class MyTasksPageTests(InboxBase):
 
     def test_people_who_cannot_create_get_no_quick_form(self):
         r = self.web(self.dev).get(reverse('crm:studio_mine'))
-        self.assertNotContains(r, 'data-task-form')
+        self.assertNotContains(r, 'id="task-popup"')
         r = self.web(self.dev).post(reverse('crm:studio_new'), {'from': 'mine', 'title': 'Sneaky', 'assignee': str(self.sales.pk)})
         self.assertEqual(r.status_code, 403)
         self.assertFalse(Requirement.objects.exists())

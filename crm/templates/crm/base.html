@@ -84,7 +84,9 @@
   {% include "crm/partials/confirm.html" %}
   {% include "crm/partials/quick_create.html" %}
 
+  {% if can_new_task %}{% include "crm/partials/task_popup.html" %}{% endif %}
   <script src="{% asset 'crm/js/ui.js' %}"></script>
+  {% if can_new_task %}<script src="{% asset 'crm/js/voice.js' %}"></script><script src="{% asset 'crm/js/taskform.js' %}"></script>{% endif %}
   <script src="{% asset 'crm/js/pwa.js' %}"></script>
   {% if pending_report and not work_notice %}{% include "crm/partials/daily_report_modal.html" with report=pending_report report_token=pending_report_token %}{% endif %}
   {% if work_notice %}

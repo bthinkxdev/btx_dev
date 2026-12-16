@@ -33,9 +33,34 @@ class OneFormTests(TaskCentreBase):
         for needle in ('Assign to', 'Our own team', 'Photo editing', 'Meeting', 'Due date', 'Photos or files', 'Voice note', 'More options'):
             self.assertContains(r, needle)
 
-    def test_my_tasks_carries_the_same_form(self):
+    def test_my_tasks_has_a_button_and_no_form_of_its_own(self):
         r = self.web(self.sales).get(reverse('crm:studio_mine'))
-        self.assertTemplateUsed(r, 'crm/studio/_task_form.html')
+        self.assertTemplateNotUsed(r, 'crm/studio/_task_form.html')
+        self.assertContains(r, f'href="{reverse("crm:studio_new")}" class="btn btn-primary"')
+
+    def test_the_popup_is_on_every_page_for_someone_who_can_create(self):
+        c = self.web(self.sales)
+        for name in ('my_day', 'studio_mine', 'studio_list', 'lead_list', 'client_list', 'notification_list'):
+            self.assertContains(c.get(reverse(f'crm:{name}')), 'id="task-popup"', count=1, msg_prefix=name)
+
+    def test_there_is_no_popup_for_someone_who_cannot_create_or_for_a_client(self):
+        self.assertNotContains(self.web(self.dev).get(reverse('crm:studio_mine')), 'id="task-popup"')
+        self.assertNotContains(self.web(self.client_user).get(reverse('crm:studio_home')), 'id="task-popup"')
+
+    def test_the_popup_is_given_the_form_alone(self):
+        r = self.web(self.sales).get(reverse('crm:studio_new'), {'popup': '1', 'client': self.client_obj.pk})
+        self.assertContains(r, 'data-task-form')
+        self.assertNotContains(r, '<html')
+        self.assertEqual(r.context['tf']['values']['client'], str(self.client_obj.pk))
+
+    def test_someone_who_cannot_create_is_not_given_the_form(self):
+        self.assertEqual(self.web(self.dev).get(reverse('crm:studio_new'), {'popup': '1'}).status_code, 403)
+
+    def test_staying_on_the_page_gets_the_message_in_the_answer_and_not_again_later(self):
+        c = self.web(self.sales)
+        out = c.post(reverse('crm:studio_new'), {'title': 'Stay here', 'assignee': str(self.dev.pk), 'stay': '1'}, **XHR).json()
+        self.assertIn('is with', out['message'])
+        self.assertNotContains(c.get(reverse('crm:my_day')), out['message'])
 
     def test_a_title_and_a_person_are_enough(self):
         self.assertEqual(self.create().status_code, 302)

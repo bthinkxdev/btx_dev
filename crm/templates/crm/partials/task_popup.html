@@ -1,0 +1,36 @@
+{% load crm_tags %}
+{# The New task popup, present once on every page for people who can create tasks. A sheet on a phone, a dialog on a computer. #}
+<style>
+  .tp { position: fixed; inset: 0; z-index: 99995; display: flex; flex-direction: column; justify-content: flex-end; }
+  .tp[hidden] { display: none; }
+  .tp-shade { position: absolute; inset: 0; background: rgba(16, 24, 40, .5); }
+  .tp-card { position: relative; width: 100%; max-width: 580px; margin: 0 auto; max-height: 94vh; max-height: 94dvh; display: flex; flex-direction: column; background: #fff; border-radius: 24px 24px 0 0; box-shadow: 0 -8px 30px rgba(16, 24, 40, .16); }
+  .tp-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 8px 18px; }
+  .tp-head h2 { font-size: 18px; font-weight: 600; color: #1d2939; }
+  .tp-close { width: 40px; height: 40px; border-radius: 999px; display: flex; align-items: center; justify-content: center; background: #f2f4f7; color: #475467; }
+  .tp-body { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; min-height: 140px; }
+  .tp-wait { padding: 48px 18px; text-align: center; font-size: 14px; color: #667085; }
+  .tp-body .tf { border: 0; box-shadow: none; margin: 0; border-radius: 0; background: transparent; padding: 4px 18px 0; }
+  .tp-body .tf-grid.tf-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tp-body .tf-foot { position: sticky; bottom: 0; z-index: 2; background: #fff; margin: 0 -18px; padding: 12px 18px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid #f2f4f7; }
+  @media (min-width: 640px) {
+    .tp { justify-content: center; padding: 24px; }
+    .tp-card { border-radius: 24px; max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px); }
+    .tp-body .tf-foot { border-radius: 0 0 24px 24px; }
+  }
+  .dark .tp-card, .dark .tp-body .tf-foot { background: #1a2231; }
+  .dark .tp-body .tf-foot { border-color: #1d2939; }
+  .dark .tp-head h2 { color: #f2f4f7; }
+  .dark .tp-close { background: #1d2939; color: #98a2b3; }
+</style>
+<div class="tp" id="task-popup" hidden role="dialog" aria-modal="true" aria-labelledby="task-popup-title"
+     data-url="{% url 'crm:studio_new' %}" data-mine="{% url 'crm:studio_mine' %}" data-list="{% url 'crm:studio_list' %}" data-home="{% url 'crm:studio_home' %}">
+  <div class="tp-shade" data-task-popup-close></div>
+  <div class="tp-card">
+    <div class="tp-head">
+      <h2 id="task-popup-title">New task</h2>
+      <button type="button" class="tp-close" data-task-popup-close aria-label="Close">{% icon 'x' 20 %}</button>
+    </div>
+    <div class="tp-body" data-task-popup-body></div>
+  </div>
+</div>

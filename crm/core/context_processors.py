@@ -21,6 +21,8 @@ def crm(request):
     match = getattr(request, 'resolver_match', None)
     url_name = match.url_name if match else ''
     ctx['nav_current'] = url_name
+    from . import permissions
+    ctx['can_new_task'] = not permissions.is_client(user) and permissions.has_perm(user, 'studio', 'create')
     unread = Notification.objects.filter(user=user, read_at__isnull=True)
     ctx['unread_count'] = unread.count()
     groups = nav.build_nav(user, url_name or '')

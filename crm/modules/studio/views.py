@@ -250,7 +250,7 @@ def mine(request):
     can_create = permissions.has_perm(u, MODULE, 'create')
     return render(request, 'crm/studio/mine.html', {
         'tabs': [(k, label, counts[k]) for k, label in tabs], 'tab': tab, 'finished': finished, 'tasks': tasks,
-        'tf': _task_form(request, on_list=True) if can_create else None,
+        'can_create': can_create,
         'back': reverse('crm:studio_mine') + f'?tab={tab}' + ('&show=done' if finished else ''), 'stamp': _stamp(u)})
 
 
@@ -283,7 +283,7 @@ TASK_TYPES = [('other', 'General'), ('photo_edit', 'Photo editing'), ('creative'
               ('advertisement', 'Ads'), ('website', 'Website'), ('campaign', 'Campaign'), ('meeting', 'Meeting')]
 
 
-def _task_form(request, *, category='other', values=None, error='', on_list=False) -> dict:
+def _task_form(request, *, category='other', values=None, error='') -> dict:
     """Everything the task form needs to draw itself, empty or with what the person had already typed."""
     u = request.user
     can_direct = _can_approve_any(u)
@@ -292,14 +292,14 @@ def _task_form(request, *, category='other', values=None, error='', on_list=Fals
         wanted = request.GET.get('client', '')
         values = {'priority': 'normal', 'source': 'whatsapp', 'client': wanted if wanted.isdigit() else 'none', 'category': category}
     return {
-        'values': values, 'error': error, 'on_list': on_list, 'open': not on_list, 'can_direct': can_direct, 'can_assign': can_assign,
+        'values': values, 'error': error, 'can_direct': can_direct, 'can_assign': can_assign,
         'people': svc.assignees_for('other', internal=True) if can_assign else [], 'clients': list(_staff_pick_clients(u)[:500]),
         'types': TASK_TYPES, 'priorities': PRIORITIES, 'sources': [s for s in SOURCES if s[0] != 'portal'], 'today': india.today(),
         'coordinators': _coordinator_choices_for_form() if can_direct else [], 'voice_max': storage.max_voice_seconds()}
 
 
 def _create_task(request, category=None):
-    """The one place a colleague's task is made, from My tasks or from New task, for a client or not, with files or without."""
+    """The one place a colleague's task is made, from the New task popup (or its page), for a client or not, with files or without."""
     u, p = request.user, request.POST
     on_list = p.get('from') == 'mine'
     category = category or p.get('category') or 'other'
@@ -352,13 +352,17 @@ def _create_task(request, category=None):
     task = req.tasks.get()
     svc.mark_seen(u, task)
     line = f'{task.number} is with {svc.name_of(assignee)}.' if assignee else f'{task.number} was created.'
-    messages.success(request, line + (' Waiting for a supervisor to approve it.' if task.awaiting_ok else ''))
+    if task.awaiting_ok:
+        line += ' Waiting for a supervisor to approve it.'
+    stay = wants_json and p.get('stay') == '1'              # the popup stays on the page it was opened from and says it there
+    if not stay:
+        messages.success(request, line)
     if on_list:
         url = reverse('crm:studio_mine') + ('?tab=to_me' if assignee is not None and assignee.pk == u.pk else '?tab=by_me')
     else:
         url = reverse('crm:studio_detail', args=[task.pk])
     if wants_json:
-        return JsonResponse({'ok': True, 'url': url, 'number': task.number,
+        return JsonResponse({'ok': True, 'url': url, 'number': task.number, 'message': line,
                              'task_url': reverse('crm:studio_detail', args=[task.pk]), 'files_url': reverse('crm:studio_task_file', args=[task.pk])})
     return redirect(url)
 
@@ -1146,7 +1150,8 @@ def new_request(request):
         if request.method == 'POST':
             return _create_task(request)
         kind = request.GET.get('type', '')
-        return render(request, 'crm/studio/new_task.html', {'tf': _task_form(request, category=kind if kind in dict(CATEGORIES) else 'other')})
+        template = 'crm/studio/_task_form.html' if request.GET.get('popup') else 'crm/studio/new_task.html'
+        return render(request, template, {'tf': _task_form(request, category=kind if kind in dict(CATEGORIES) else 'other')})
     cards = [{'key': k, 'label': label, 'help': CATEGORY_HELP.get(k, ''),
               'url': reverse('crm:studio_upload') if k == 'photo_edit' else reverse('crm:studio_new_form', args=[k])}
              for k, label in CLIENT_CATEGORIES]
