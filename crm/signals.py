@@ -14,7 +14,7 @@ def seed_after_migrate(sender, **kwargs):
 
 @receiver(post_save, sender=settings.AUTH_USER_MODEL)
 def ensure_profile(sender, instance, created, **kwargs):
-    if created:
+    if created and not kwargs.get('raw'):          # raw = loading a fixture or copying a database: the rows come with it
         from crm.models import UserProfile
         UserProfile.objects.get_or_create(user=instance)
 
@@ -22,6 +22,6 @@ def ensure_profile(sender, instance, created, **kwargs):
 @receiver(post_save, sender='pages.WebinarRegistration')
 def ensure_webinar_lead(sender, instance, created, **kwargs):
     """Every webinar registration, however it was created, gets its follow-up record in the Webinar section."""
-    if created:
+    if created and not kwargs.get('raw'):
         from crm.models import WebinarLead
         WebinarLead.objects.get_or_create(registration=instance)

@@ -126,7 +126,7 @@ else:
       'default': {
           # Waits for its turn to write instead of failing with "database is locked" (see config/sqlite_backend).
           'ENGINE': 'config.sqlite_backend',
-          'NAME': BASE_DIR / 'db.sqlite3',
+          'NAME': os.environ.get('SQLITE_PATH') or BASE_DIR / 'db.sqlite3',
           'OPTIONS': {'timeout': 30},
       }
   }
