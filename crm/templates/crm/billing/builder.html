@@ -86,6 +86,12 @@
   var catalog = JSON.parse(document.getElementById('service-catalog').textContent);
   var previewUrl = "{% url 'crm:invoice_preview_totals' %}";
   var timer = null;
+  // The due date starts as the issue date and follows it, until someone sets a different due date by hand.
+  var issued = form.querySelector('[name="invoice_date"]'), due = form.querySelector('[name="due_date"]');
+  if (issued && due) {
+    var lastIssued = issued.value;
+    issued.addEventListener('change', function () { if (due.value === lastIssued) due.value = issued.value; lastIssued = issued.value; });
+  }
   function rows() { return Array.prototype.slice.call(document.querySelectorAll('#line-rows [data-line-row]')); }
   function renumber() { var n = 0; rows().forEach(function (r) { if (r.style.display !== 'none') { n++; r.querySelector('[data-line-no]').textContent = n; } }); }
   function lockTax(row) {

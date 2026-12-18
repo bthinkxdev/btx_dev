@@ -309,3 +309,17 @@ class AccessTests(PackageCase):
     def test_the_supervisor_role_sees_and_manages_every_checklist(self):
         grants = Role.objects.get(code='studio_supervisor').grants['deliverables']
         self.assertEqual((grants['view'], grants['assign'], grants['edit']), ('company', 'company', 'company'))
+
+
+class InvoiceDueDateTests(PackageCase):
+    def test_a_new_invoice_is_due_on_the_day_it_is_issued(self):
+        from crm.modules.billing import services as bs
+        self.client_obj.payment_terms_days = 30
+        inv = bs.prefill(client=self.client_obj, owner=self.u['sales'])
+        self.assertEqual((inv.invoice_date, inv.due_date), (self.today, self.today))
+
+    def test_the_invoice_page_opens_with_that_date(self):
+        self.login('finance')
+        resp = self.client.get(reverse('crm:invoice_create') + f'?client={self.client_obj.pk}')
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context['form'].initial.get('due_date') or resp.context['form'].instance.due_date, self.today)

@@ -79,7 +79,7 @@ def prefill(*, client, owner, quotation=None) -> Invoice:
     c = CompanySettings.get()
     today = india.today()
     inv = Invoice(client=client, owner=owner, quotation=quotation, invoice_date=today,
-                  due_date=today + timedelta(days=client.payment_terms_days or c.invoice_due_days),
+                  due_date=today,           # due on the day it is issued; change it on the invoice if a client has agreed later terms
                   customer_name=client.legal_name, customer_gstin=client.gstin, customer_state=client.billing_state,
                   customer_type=client.customer_type, billing_address=client.billing_address,
                   shipping_address=client.shipping_address, place_of_supply=client.billing_state,
