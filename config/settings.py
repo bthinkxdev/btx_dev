@@ -124,9 +124,10 @@ if os.environ.get('DB_ENGINE', '').strip().lower() in ('postgres', 'postgresql')
 else:
   DATABASES = {
       'default': {
-          'ENGINE': 'django.db.backends.sqlite3',
+          # Waits for its turn to write instead of failing with "database is locked" (see config/sqlite_backend).
+          'ENGINE': 'config.sqlite_backend',
           'NAME': BASE_DIR / 'db.sqlite3',
-          'OPTIONS': {'timeout': 20},
+          'OPTIONS': {'timeout': 30},
       }
   }
 

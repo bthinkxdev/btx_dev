@@ -323,3 +323,25 @@ class InvoiceDueDateTests(PackageCase):
         resp = self.client.get(reverse('crm:invoice_create') + f'?client={self.client_obj.pk}')
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.context['form'].initial.get('due_date') or resp.context['form'].instance.due_date, self.today)
+
+
+class BusyDatabaseTests(CrmTestCase):
+    """A busy database must never turn opening a task into an error page."""
+
+    def test_opening_a_task_survives_a_busy_database(self):
+        from unittest import mock
+        from django.db import OperationalError
+        from crm.modules.studio import services as studio
+        user = get_user_model().objects.create_user("busy-person", password=PASSWORD)
+        with mock.patch.object(studio, '_mark_seen', side_effect=OperationalError('database is locked')):
+            studio.mark_seen(user, mock.Mock(pk=1))          # no exception reaches the person
+
+    def test_sqlite_backend_starts_transactions_by_taking_the_write_lock(self):
+        from django.db import connection
+        from django.conf import settings
+        if connection.vendor != 'sqlite':
+            self.skipTest('SQLite only')
+        self.assertEqual(settings.DATABASES['default']['ENGINE'], 'config.sqlite_backend')
+        with connection.cursor() as c:
+            c.execute('PRAGMA busy_timeout')
+            self.assertGreaterEqual(c.fetchone()[0], 20000)

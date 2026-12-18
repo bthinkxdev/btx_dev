@@ -10,7 +10,7 @@ from typing import Iterable
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.db import OperationalError, transaction
 from django.db.models import Count, Q
 from django.urls import reverse
 from django.utils import timezone
@@ -291,6 +291,14 @@ def my_tasks(user, tab: str):
 
 
 def mark_seen(user, task) -> None:
+    """Looking at a task must never fail because the bookkeeping behind it could not be saved this second."""
+    try:
+        _mark_seen(user, task)
+    except OperationalError:
+        logger.warning('Could not record that %s opened task %s; the page still opens.', user, getattr(task, 'pk', task))
+
+
+def _mark_seen(user, task) -> None:
     """Note that this person has looked at this task. The first time the person doing it opens it, that goes into the history."""
     if user is None or not user.is_authenticated or permissions.is_client(user):
         return
