@@ -21,6 +21,9 @@ SALES_VIEW = {'view': 'own'}
 # Monthly deliverables. Executives work their own and their clients' items; managers see the team, review, reassign
 # and set the standard plans; project managers can see everything to plan capacity.
 DELIVERABLES_EXECUTIVE = {'view': 'own', 'create': 'own', 'edit': 'own'}
+# The supervisor sees every executive's monthly checklist, may reassign it and step in.
+DELIVERABLES_SUPERVISOR = {'view': 'company', 'create': 'company', 'edit': 'company', 'assign': 'company', 'approve': 'company',
+                           'export': 'company'}
 DELIVERABLES_MANAGER = {'view': 'team', 'create': 'team', 'edit': 'team', 'assign': 'team', 'approve': 'team',
                         'configure': 'team', 'export': 'team'}
 
@@ -236,6 +239,7 @@ ROLE_TEMPLATES = [
                        'reassign anyone and step in at any stage with a reason.',
         'grants': _grant(
             studio=STUDIO_SUPERVISOR,
+            deliverables=DELIVERABLES_SUPERVISOR,
             clients={'view': 'company'},
             leave={'view': 'own', 'create': 'own'},
             attendance={'view': 'own', 'create': 'own'},

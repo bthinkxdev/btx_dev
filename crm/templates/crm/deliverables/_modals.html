@@ -97,3 +97,30 @@ function dlOpen(store, modal, url, data) {
     {% include "crm/components/modal_actions.html" with label="Skip it" %}
   </form>
 {% include "crm/components/modal_end.html" %}
+
+{% include "crm/components/modal_start.html" with id="dl_edit" title="Change this month's item" subtitle="Only this month changes. The plan, and every other month, stay exactly as the contract says." %}
+  <form method="post" id="form-dl_edit" action="" novalidate>{% csrf_token %}{% idem %}
+    <div class="space-y-4">
+      <div><label class="form-label" for="dl-edit-title">What is promised <span class="text-error-500">*</span></label>
+        <input id="dl-edit-title" name="title" class="form-input" maxlength="200" required></div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="form-label" for="dl-edit-qty">How many</label>
+          <input id="dl-edit-qty" name="quantity" type="number" min="1" max="200" class="form-input" inputmode="numeric" required></div>
+        <div><label class="form-label" for="dl-edit-cat">Type</label>
+          <input id="dl-edit-cat" name="category" class="form-input" maxlength="60" list="dl-categories"></div>
+      </div>
+      <div><label class="form-label" for="dl-edit-team">Handled by (team)</label>
+        <input id="dl-edit-team" name="handled_by" class="form-input" maxlength="60" list="dl-teams"></div>
+      <p class="form-help">To change the date use Reschedule. To change who does it use Reassign.</p>
+    </div>
+    {% include "crm/components/modal_actions.html" with label="Save for this month" %}
+  </form>
+{% include "crm/components/modal_end.html" %}
+
+{% include "crm/components/modal_start.html" with id="dl_cancel" title="Remove for this month" subtitle="Takes this item off the list for this month only. The plan is not changed, so next month it comes back as usual." %}
+  <form method="post" id="form-dl_cancel" action="" novalidate>{% csrf_token %}{% idem %}
+    <label class="form-label" for="dl-cancel-reason">Why <span class="text-error-500">*</span></label>
+    <input id="dl-cancel-reason" name="reason" class="form-input" maxlength="300" required placeholder="e.g. Not needed this month">
+    {% include "crm/components/modal_actions.html" with label="Remove for this month" %}
+  </form>
+{% include "crm/components/modal_end.html" %}

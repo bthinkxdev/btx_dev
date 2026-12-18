@@ -26,10 +26,41 @@
 </form>
 {% endblock %}
 {% block extra_js %}
+{{ service_data|json_script:"service-data" }}
+<style>
+  .gst-sw { display: inline-flex; align-items: center; gap: .5rem; cursor: pointer; font-size: .8125rem; }
+  .gst-sw input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .gst-track { position: relative; width: 2.25rem; height: 1.25rem; border-radius: 9999px; background: #d0d5dd; transition: background .15s; flex: none; }
+  .gst-track::after { content: ""; position: absolute; top: .125rem; left: .125rem; width: 1rem; height: 1rem; border-radius: 9999px; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(16,24,40,.3); }
+  .gst-sw input:checked + .gst-track { background: #12b76a; }
+  .gst-sw input:checked + .gst-track::after { transform: translateX(1rem); }
+  .gst-sw input:focus-visible + .gst-track { outline: 2px solid #465fff; outline-offset: 2px; }
+</style>
 <script>
 (function () {
   var form = document.getElementById('ct-form'), body = document.getElementById('line-rows');
+  var services = JSON.parse(document.getElementById('service-data').textContent);
   function wire(r) { var d = r.querySelector('[data-delete]'); if (d) d.addEventListener('change', function () { r.style.display = this.checked ? 'none' : ''; }); }
+  function gst(row) {
+    var on = row.querySelector('[data-gst-toggle]').checked, rate = row.querySelector('[data-gst-rate]'), txt = row.querySelector('[data-gst-text]');
+    rate.style.display = on ? '' : 'none'; txt.textContent = on ? 'on' : 'off';
+  }
+  // Picking a service fills in the line, so a package is added with one choice. Everything stays editable afterwards.
+  body.addEventListener('change', function (e) {
+    var t = e.target, row = t.closest('[data-line-row]');
+    if (!row) return;
+    if (t.matches('[data-gst-toggle]')) { gst(row); return; }
+    if (!t.name || !/-service$/.test(t.name)) return;
+    var s = services[t.value];
+    if (!s) return;
+    function f(n) { return row.querySelector('[name$="-' + n + '"]'); }
+    function set(n, v) { var el = f(n); if (el) el.value = v; }
+    set('description', s.name); set('unit_price', s.price); set('billing_model', s.billing_model); set('sac_code', s.sac);
+    var q = f('quantity'); if (q && !q.value) q.value = 1;
+    var sd = f('start_date'), cs = form.querySelector('[name="start_date"]'); if (sd && !sd.value && cs) sd.value = cs.value;
+    var tg = row.querySelector('[data-gst-toggle]'); tg.checked = s.gst; set('taxability', s.taxability); if (s.gst) set('tax_rate', s.tax_rate);
+    gst(row); form.dataset.dirty = '1';
+  });
   body.querySelectorAll('[data-line-row]').forEach(wire);
   form.querySelector('[data-add-line]').addEventListener('click', function () {
     var total = form.querySelector('[name="lines-TOTAL_FORMS"]'), idx = parseInt(total.value, 10);

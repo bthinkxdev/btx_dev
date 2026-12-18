@@ -33,19 +33,7 @@
     {% if d.preferences and not d.instructions %}<p class="mt-3 text-theme-xs text-gray-500 dark:text-gray-400"><span class="font-medium">Preferences:</span> {{ d.preferences|truncatechars:110 }}</p>{% endif %}
 
     <div class="mt-4 flex flex-wrap items-center gap-2">
-      {% if d.step %}
-        {% if d.step.verb == 'start' %}
-          <form method="post" action="{% url 'crm:deliverable_action' d.pk 'start' %}">{% csrf_token %}{% idem %}<button class="btn btn-primary" data-loading-text="Starting…">Start</button></form>
-        {% elif d.step.verb == 'open' %}
-          <a href="{% url 'crm:deliverable_detail' d.pk %}" class="btn btn-primary">{{ d.step.label }}</a>
-        {% elif d.step.verb == 'deliver' %}
-          <button type="button" class="btn btn-primary" @click="dlOpen($store, 'dl_deliver', '{% url 'crm:deliverable_action' d.pk 'deliver' %}', {qty: {{ d.quantity }}, max: {{ d.quantity }}})">{% icon 'check' 16 %} {{ d.step.label }}</button>
-        {% elif d.step.verb == 'submit_review' %}
-          <button type="button" class="btn btn-primary" @click="dlOpen($store, 'dl_review_submit', '{% url 'crm:deliverable_action' d.pk 'submit_review' %}', {})">{{ d.step.label }}</button>
-        {% elif d.step.verb == 'send_client' %}
-          <button type="button" class="btn btn-primary" @click="dlOpen($store, 'dl_send_client', '{% url 'crm:deliverable_action' d.pk 'send_client' %}', {})">{{ d.step.label }}</button>
-        {% endif %}
-      {% endif %}
+      {% include "crm/deliverables/_step.html" %}
       {% if d.is_open and d.quantity > 1 and d.status != 'in_review' and d.status != 'awaiting_client' %}
         <button type="button" class="btn btn-secondary" @click="dlOpen($store, 'dl_progress', '{% url 'crm:deliverable_action' d.pk 'progress' %}', {done: {{ d.quantity_done }}, qty: {{ d.quantity }}, max: {{ d.quantity }}})">Update progress</button>
       {% endif %}

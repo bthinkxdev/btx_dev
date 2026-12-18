@@ -6,7 +6,11 @@
   <td class="px-2 py-3 w-32">{{ lf.unit_price }}</td>
   <td class="px-2 py-3 w-36">{{ lf.billing_model }}</td>
   <td class="px-2 py-3 w-40">{{ lf.start_date }}<div class="mt-2">{{ lf.end_date }}</div></td>
-  <td class="px-2 py-3 w-36">{{ lf.taxability }}<div class="mt-2">{{ lf.tax_rate }}</div></td>
+  <td class="px-2 py-3 w-36" data-gst-cell>
+    <input type="hidden" name="{{ lf.prefix }}-gst_set" value="1">
+    <label class="gst-sw"><input type="checkbox" name="{{ lf.gst_on.html_name }}" {% if lf.gst_on.value %}checked{% endif %} data-gst-toggle><span class="gst-track" aria-hidden="true"></span><span class="gst-text">GST <b data-gst-text>{% if lf.gst_on.value %}on{% else %}off{% endif %}</b></span></label>
+    <div class="mt-2" data-gst-rate {% if not lf.gst_on.value %}style="display:none"{% endif %}>{{ lf.tax_rate }}</div>
+    <div style="display:none">{{ lf.taxability }}</div></td>
   <td class="px-2 py-3 w-24">{{ lf.sac_code }}<label class="mt-2 flex items-center gap-1 text-theme-xs">{{ lf.is_paused }} Paused</label></td>
   <td class="px-2 py-3"><label class="btn-icon-sm cursor-pointer" title="Remove line"><input type="checkbox" name="{{ lf.DELETE.html_name }}" class="sr-only" data-delete {% if lf.DELETE.value %}checked{% endif %}>{% icon 'trash' 16 %}<span class="sr-only">Remove</span></label></td>
 </tr>

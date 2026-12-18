@@ -22,7 +22,7 @@ from crm.models import (CalendarFeedToken, Client, Contract, Deliverable, Delive
 from crm.models.deliverables import CATEGORIES, DELIVERABLE_STATUSES, OPEN_STATUSES, TEAMS
 
 from . import services as svc
-from .forms import (AdhocForm, PlanItemForm, PreferencesForm, ReassignForm, TemplateItemForm, staff_users)
+from .forms import (AdhocForm, MonthEditForm, PlanItemForm, PreferencesForm, ReassignForm, TemplateItemForm, staff_users)
 
 MODULE = 'deliverables'
 
@@ -116,6 +116,79 @@ def mine(request):
         'can_add': permissions.has_perm(user, MODULE, 'create'), 'categories': CATEGORIES, 'teams': TEAMS})
 
 
+# ---------------------------------------------------------------- the month checklist
+
+def _units(rows) -> tuple[int, int]:
+    """Units promised and units done across some deliverables. Skipped and cancelled ones are not promises any more."""
+    promised = done = 0
+    for d in rows:
+        if d.status in ('skipped', 'cancelled'):
+            continue
+        promised += d.quantity
+        done += d.quantity if d.status == 'delivered' else d.quantity_done
+    return promised, done
+
+
+def _items(rows) -> tuple[int, int]:
+    """Checklist lines that count, and how many of them are delivered."""
+    live = [d for d in rows if d.status not in ('skipped', 'cancelled')]
+    return len(live), sum(1 for d in live if d.status == 'delivered')
+
+
+@staff_required
+def checklist(request):
+    """Everything promised for one month, as a checklist: an executive sees their own, a supervisor or admin sees every executive."""
+    permissions.require(request.user, MODULE, 'view', request)
+    user, today = request.user, india.today()
+    people = _assignable(user)
+    period = today.replace(day=1)
+    try:
+        if request.GET.get('month'):
+            period = date.fromisoformat(request.GET['month']).replace(day=1)
+    except ValueError:
+        pass
+    who = request.GET.get('who', '')
+    base = (permissions.scoped(Deliverable.objects.all(), user, MODULE, 'view')
+            .filter(period=period, auto_cancelled=False).exclude(status='cancelled')
+            .select_related('client', 'plan', 'plan__account_owner', 'reviewer', 'assignee'))
+    team_view = people.exists()
+    if who.isdigit() and people.filter(pk=int(who)).exists():
+        base = base.filter(assignee_id=int(who))
+    elif who == 'me' or not team_view:
+        base = base.filter(assignee=user)
+        who = 'me'
+    else:
+        who = ''
+    rows = _decorate(base.order_by('assignee__first_name', 'assignee__username', 'client__display_name', 'due_date', 'id')[:600], user)
+    can_edit = set(permissions.scoped(Deliverable.objects.filter(pk__in=[d.pk for d in rows]), user, MODULE, 'edit').values_list('pk', flat=True))
+    for d in rows:
+        if d.pk not in can_edit:
+            d.step = None
+    groups: dict = {}
+    for d in rows:
+        g = groups.setdefault(d.assignee_id, {'person': d.assignee, 'clients': {}, 'rows': []})
+        g['rows'].append(d)
+        g['clients'].setdefault(d.client_id, {'client': d.client, 'rows': []})['rows'].append(d)
+    out = []
+    for g in groups.values():
+        promised, done = _units(g['rows'])
+        out.append({'person': g['person'], 'promised': promised, 'done': done, 'percent': int(done * 100 / promised) if promised else 0,
+                    'items': _items(g['rows'])[0], 'items_done': _items(g['rows'])[1],
+                    'overdue': sum(1 for d in g['rows'] if d.is_overdue), 'open': sum(1 for d in g['rows'] if d.is_open),
+                    'clients': [{'client': c['client'], 'rows': c['rows'], 'items': _items(c['rows'])[0], 'items_done': _items(c['rows'])[1]}
+                                for c in g['clients'].values()]})
+    promised, done = _units(rows)
+    return render(request, 'crm/deliverables/checklist.html', {
+        'groups': out, 'period': period, 'prev_month': india.add_months(period, -1), 'next_month': india.add_months(period, 1),
+        'is_this_month': period == today.replace(day=1), 'who': who, 'people': people, 'team_view': team_view, 'now': timezone.now(), 'today': today,
+        'total': {'promised': promised, 'done': done, 'percent': int(done * 100 / promised) if promised else 0,
+                  'items_total': _items(rows)[0], 'items_done': _items(rows)[1],
+                  'overdue': sum(1 for d in rows if d.is_overdue), 'open': sum(1 for d in rows if d.is_open), 'items': len(rows)},
+        'unassigned': permissions.scoped(Deliverable.objects.all(), user, MODULE, 'view').filter(
+            period=period, assignee__isnull=True, status__in=OPEN_STATUSES).count() if team_view else 0,
+        'can_add': permissions.has_perm(user, MODULE, 'create'), 'categories': CATEGORIES, 'teams': TEAMS})
+
+
 # ---------------------------------------------------------------- the board (everyone I can see)
 
 def _client_choices(request):
@@ -194,7 +267,7 @@ def detail(request, pk):
         'events': d.events.select_related('actor')[:80], 'assets': d.assets.select_related('added_by'),
         'can_edit': can_edit, 'open': d.is_open, 'can_review': d.status == 'in_review' and svc.can_review(user, d),
         'can_assign': permissions.has_perm(user, MODULE, 'assign') and d.is_open, 'people': list(_assignable(user)) or list(staff_users()),
-        'is_owner': d.plan.account_owner_id == user.pk, **_studio_context(user, d)})
+        'is_owner': d.plan.account_owner_id == user.pk, 'categories': CATEGORIES, 'teams': TEAMS, **_studio_context(user, d)})
 
 
 def _studio_context(user, d) -> dict:
@@ -275,9 +348,16 @@ def action(request, pk, verb):
         elif verb == 'reschedule':
             svc.reschedule(d.pk, user, new_date=_date(post, 'new_date'), reason=post.get('reason', ''), new_time=_time(post, 'new_time'))
             messages.success(request, 'Rescheduled. The promised date is kept on record.')
+        elif verb == 'edit':
+            form = MonthEditForm(post)
+            if not form.is_valid():
+                raise ValidationError(form_error_text(form))
+            c = form.cleaned_data
+            svc.edit_instance(d.pk, user, title=c['title'], quantity=c['quantity'], category=c['category'], handled_by=c['handled_by'])
+            messages.success(request, 'Changed for this month only. Next month still follows the plan.')
         elif verb in ('skip', 'cancel'):
             svc.close_out(d.pk, user, skip=verb == 'skip', reason=post.get('reason', ''))
-            messages.success(request, 'Skipped.' if verb == 'skip' else 'Cancelled.')
+            messages.success(request, 'Skipped.' if verb == 'skip' else 'Removed for this month. The plan is unchanged.')
         elif verb == 'reassign':
             to = get_object_or_404(get_user_model().objects.filter(is_active=True), pk=_int(post, 'to', 0))
             if not _assignable(user).filter(pk=to.pk).exists():

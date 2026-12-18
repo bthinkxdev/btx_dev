@@ -89,7 +89,7 @@ def _builder(request, c, is_new, initial_lines=None):
                 form.add_error(None, ' '.join(exc.messages))
         else:
             messages.error(request, 'Please fix the highlighted problems. Nothing was saved.')
-    return render(request, 'crm/contracts/form.html', {'form': form, 'lines': lines, 'c': c, 'is_new': is_new})
+    return render(request, 'crm/contracts/form.html', {'form': form, 'lines': lines, 'c': c, 'is_new': is_new, 'service_data': svc.service_defaults()})
 
 
 @staff_required

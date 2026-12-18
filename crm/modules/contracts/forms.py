@@ -38,6 +38,8 @@ class ContractForm(VersionedModelFormMixin, CrmModelForm):
 
 class ContractLineForm(StyledFormMixin, forms.ModelForm):
     tax_rate = forms.TypedChoiceField(choices=GST_RATE_CHOICES, coerce=Decimal, initial='18')
+    gst_on = forms.BooleanField(required=False, label='Charge GST', initial=True,
+                                help_text='Switch off for a line that carries no GST, such as an export or an exempt service.')
 
     class Meta:
         model = ContractLine
@@ -51,6 +53,8 @@ class ContractLineForm(StyledFormMixin, forms.ModelForm):
         self.fields['service'].required = False
         if self.instance.pk and not self.is_bound:
             self.initial['tax_rate'] = f'{self.instance.tax_rate.normalize():f}'
+        if not self.is_bound:
+            self.initial['gst_on'] = (self.initial.get('taxability') or self.instance.taxability or 'taxable') == 'taxable'
 
     def clean(self):
         c = super().clean()
@@ -62,6 +66,15 @@ class ContractLineForm(StyledFormMixin, forms.ModelForm):
             self.add_error('unit_price', 'Price must be more than 0.')
         if c.get('start_date') and c.get('end_date') and c['end_date'] < c['start_date']:
             self.add_error('end_date', 'Cannot end before it starts.')
+        # The GST switch decides between "taxable at the chosen rate" and "no GST". A line that was already exempt, nil-rated or
+        # zero-rated keeps that treatment unless the switch is turned on.
+        if self.add_prefix('gst_set') in self.data:          # the page sends this marker with the switch; other callers keep their tax settings
+            if c.get('gst_on'):
+                c['taxability'] = 'taxable'
+            elif c.get('taxability', 'taxable') == 'taxable':
+                c['taxability'] = 'out_of_scope'
+            if c.get('taxability') != 'taxable':
+                c['tax_rate'] = Decimal('0')
         s = c.get('service')
         if s is not None:
             c['description'] = c.get('description') or s.name

@@ -49,6 +49,23 @@ def prefill(*, client, owner, quotation=None) -> Contract:
     return c
 
 
+def service_defaults() -> dict:
+    """What picking a service fills in on a contract line, keyed by service id: the description, the price before GST, how it bills,
+    and whether GST applies. Lets someone build a contract from a package without typing the details again."""
+    from decimal import ROUND_HALF_UP, Decimal
+
+    from crm.models import Service
+    out = {}
+    for s in Service.objects.filter(is_active=True):
+        taxable = s.taxability == 'taxable'
+        price = s.default_price
+        if taxable and s.price_mode == 'inclusive' and s.tax_rate:
+            price = (price / (1 + s.tax_rate / Decimal('100'))).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        out[str(s.pk)] = {'name': s.name, 'price': f'{price:.2f}', 'billing_model': s.billing_model, 'sac': s.sac_code, 'gst': taxable,
+                          'taxability': s.taxability, 'tax_rate': f'{s.tax_rate.normalize():f}' if taxable else '0'}
+    return out
+
+
 def lines_from_quotation(quotation) -> list[dict]:
     out = []
     for ql in quotation.lines.select_related('service'):

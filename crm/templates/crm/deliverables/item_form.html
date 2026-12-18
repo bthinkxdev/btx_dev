@@ -1,18 +1,25 @@
 {% extends "crm/base.html" %}{% load crm_tags %}
 {% block title %}{{ title }}{% endblock %}
-{% block page_header %}{% include "crm/components/page_header.html" with title=title subtitle="Say what is promised and when it falls due. Dates for the next 30 days are created when you save." crumbs=crumbs %}{% endblock %}
+{% block page_header %}{% include "crm/components/page_header.html" with title=title subtitle="Say what is promised and when it falls due. Dates for the next 30 days are created when you save. Editing an item changes it for every month still to come; to change one month only, open that month's item." crumbs=crumbs %}{% endblock %}
 {% block content %}
-<form method="post" class="card max-w-4xl" novalidate data-dirty-check x-data="{ f: '{{ form.frequency.value|default:'monthly' }}' }">{% csrf_token %}{% idem %}
+<form method="post" class="card max-w-4xl" novalidate data-dirty-check x-data="{ f: '{{ form.frequency.value|default:'monthly' }}', scope: '{{ form.scope.value|default:'permanent' }}' }">{% csrf_token %}{% idem %}
   <div class="card-body grid grid-cols-1 gap-5 sm:grid-cols-2">
     {% include "crm/components/form_errors.html" %}
+    {% if form.scope %}
+    <fieldset class="sm:col-span-2 rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+      <legend class="px-1 text-sm font-medium text-gray-800 dark:text-white/90">Applies to</legend>
+      <div class="space-y-2">{% for r in form.scope %}<label class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300"><input type="radio" name="{{ r.data.name }}" value="{{ r.data.value }}" x-model="scope" {% if r.data.selected %}checked{% endif %} class="mt-0.5"> <span>{{ r.choice_label }}</span></label>{% endfor %}</div>
+      <div class="mt-3" x-show="scope === 'month'" x-cloak>{% field form.month %}<p class="form-help mt-1">It appears on the checklist for that month only and is not repeated afterwards.</p></div>
+      <p class="form-help mt-2" x-show="scope === 'permanent'">It repeats every month until the contract ends, or until you set an end date below.</p>
+    </fieldset>
+    {% endif %}
     {% field form.title wrapper_class="sm:col-span-2" %}
     {% field form.category %}
     {% field form.quantity %}
     {% include "crm/deliverables/_schedule_fields.html" %}
     {% field form.due_time %}
     {% field form.handled_by help="The media, marketing or design team that makes it. You coordinate; they produce." %}
-    {% field form.start_date %}
-    {% field form.end_date %}
+    <div x-show="scope !== 'month'" class="contents">{% field form.start_date %}{% field form.end_date %}</div>
     {% field form.assignee help="Leave as the plan default unless this item belongs to someone else." %}
     {% field form.reviewer %}
     <div class="sm:col-span-2 space-y-3">{% field form.requires_review %}{% field form.needs_client_approval %}{% field form.auto_studio %}</div>

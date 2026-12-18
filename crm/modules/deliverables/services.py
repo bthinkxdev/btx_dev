@@ -735,6 +735,29 @@ def reschedule(pk: int, actor, *, new_date: date, reason: str, new_time: time | 
 
 
 @transaction.atomic
+def edit_instance(pk: int, actor, *, title: str, quantity: int, category: str = '', handled_by: str = '') -> Deliverable:
+    """Change this one deliverable only. The plan is untouched, so next month is still what the contract says, and a later plan
+    edit will not overwrite this month's change."""
+    d = _lock(pk)
+    _guard_open(d)
+    title = _need(title, 'A name', 2)[:200]
+    if not 1 <= quantity <= 200:
+        raise DeliverableError('Choose a quantity from 1 to 200.')
+    if quantity < d.quantity_done:
+        raise DeliverableError(f'{d.quantity_done} are already done, so the quantity cannot go below that.')
+    category, handled_by = (category or '').strip()[:60], (handled_by or '').strip()[:60]
+    before = (d.title, d.quantity, d.category, d.handled_by)
+    if before == (title, quantity, category, handled_by):
+        raise DeliverableError('Nothing was changed.')
+    d.title, d.quantity, d.category, d.handled_by, d.locked = title, quantity, category, handled_by, True
+    _save(d, actor, 'title', 'quantity', 'category', 'handled_by', 'locked')
+    _event(d, 'edited', f'Changed for this month only: {before[0]} x{before[1]} to {title} x{quantity}.', actor)
+    _tell_studio('sync_links', deliverable=d)
+    audit.log('deliverables.edited_for_month', d, actor=actor, changes={'client': str(d.client), 'from': list(before), 'to': [title, quantity]})
+    return d
+
+
+@transaction.atomic
 def close_out(pk: int, actor, *, skip: bool, reason: str) -> Deliverable:
     """Skip (the client agreed to drop it this month) or cancel (it should never have been scheduled)."""
     d = _lock(pk)

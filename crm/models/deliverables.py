@@ -140,6 +140,11 @@ class PlanItem(TimeStamped):
         return not self.is_removed and not self.is_paused
 
     @property
+    def one_month_only(self) -> bool:
+        """Added for a single month: it starts and ends inside the same calendar month."""
+        return bool(self.frequency != 'once' and self.end_date and (self.start_date.year, self.start_date.month) == (self.end_date.year, self.end_date.month))
+
+    @property
     def schedule_text(self) -> str:
         names = dict(WEEKDAYS)
         if self.frequency == 'weekly':

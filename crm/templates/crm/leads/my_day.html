@@ -180,7 +180,7 @@
 
     {% if deliverables %}
     <section class="card" aria-labelledby="h-deliver">
-      <div class="card-header"><h2 id="h-deliver" class="card-title">Client deliverables due {% badge 'overdue' deliverables|length %}</h2><a class="btn-link text-sm" href="{% url 'crm:deliverable_mine' %}">All</a></div>
+      <div class="card-header"><h2 id="h-deliver" class="card-title">Client deliverables due {% badge 'overdue' deliverables|length %}</h2><a class="btn-link text-sm" href="{% url 'crm:deliverable_checklist' %}">Month checklist</a></div>
       <div class="card-body"><ul class="grid grid-cols-1 gap-4">{% for d in deliverables %}{% include "crm/deliverables/_card.html" with d=d now=now %}{% endfor %}</ul></div>
     </section>
     {% include "crm/deliverables/_modals.html" %}

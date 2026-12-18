@@ -1,0 +1,15 @@
+{% load crm_tags %}
+{# The one next step for a deliverable, as a single button. Needs d (with d.step). #}
+{% if d.step %}
+  {% if d.step.verb == 'start' %}
+    <form method="post" action="{% url 'crm:deliverable_action' d.pk 'start' %}">{% csrf_token %}{% idem %}<button class="btn btn-primary" data-loading-text="Starting…">Start</button></form>
+  {% elif d.step.verb == 'open' %}
+    <a href="{% url 'crm:deliverable_detail' d.pk %}" class="btn btn-primary">{{ d.step.label }}</a>
+  {% elif d.step.verb == 'deliver' %}
+    <button type="button" class="btn btn-primary" @click="dlOpen($store, 'dl_deliver', '{% url 'crm:deliverable_action' d.pk 'deliver' %}', {qty: {{ d.quantity }}, max: {{ d.quantity }}})">{% icon 'check' 16 %} {{ d.step.label }}</button>
+  {% elif d.step.verb == 'submit_review' %}
+    <button type="button" class="btn btn-primary" @click="dlOpen($store, 'dl_review_submit', '{% url 'crm:deliverable_action' d.pk 'submit_review' %}', {})">{{ d.step.label }}</button>
+  {% elif d.step.verb == 'send_client' %}
+    <button type="button" class="btn btn-primary" @click="dlOpen($store, 'dl_send_client', '{% url 'crm:deliverable_action' d.pk 'send_client' %}', {})">{{ d.step.label }}</button>
+  {% endif %}
+{% endif %}

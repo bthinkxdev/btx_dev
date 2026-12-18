@@ -77,7 +77,9 @@
           {% endif %}
           <button type="button" class="btn btn-secondary" @click="dlOpen($store, 'dl_reschedule', '{% url 'crm:deliverable_action' d.pk 'reschedule' %}', {new_date: '{{ d.due_date|date:'Y-m-d' }}'})">Reschedule</button>
           {% if can_assign %}<button type="button" class="btn btn-secondary" @click="$store.modal.show('dl_reassign')">Reassign</button>{% endif %}
+          <button type="button" class="btn btn-secondary" @click="dlOpen($store, 'dl_edit', '{% url 'crm:deliverable_action' d.pk 'edit' %}', {title: '{{ d.title|escapejs }}', quantity: {{ d.quantity }}, category: '{{ d.category|escapejs }}', handled_by: '{{ d.handled_by|escapejs }}'})">Edit this month</button>
           <button type="button" class="btn btn-secondary" @click="dlOpen($store, 'dl_skip', '{% url 'crm:deliverable_action' d.pk 'skip' %}', {})">Skip</button>
+          <button type="button" class="btn btn-secondary text-error-600" @click="dlOpen($store, 'dl_cancel', '{% url 'crm:deliverable_action' d.pk 'cancel' %}', {})">Remove this month</button>
         </div>
         {% if d.requires_review and d.review_state != 'approved' and d.status == 'in_progress' %}<p class="text-theme-xs text-gray-500 dark:text-gray-400">This item needs an internal review before it can be delivered.</p>{% endif %}
         {% if d.needs_client_approval and d.client_state != 'approved' and d.status == 'in_progress' and not d.requires_review or d.needs_client_approval and d.client_state != 'approved' and d.review_state == 'approved' and d.status == 'in_progress' %}<p class="text-theme-xs text-gray-500 dark:text-gray-400">The client has to approve this before it counts as delivered.</p>{% endif %}
@@ -157,6 +159,8 @@
 </div>
 
 {% include "crm/deliverables/_modals.html" %}
+<datalist id="dl-teams">{% for x in teams %}<option value="{{ x }}">{% endfor %}</datalist>
+<datalist id="dl-categories">{% for x in categories %}<option value="{{ x }}">{% endfor %}</datalist>
 {% if can_assign %}
 {% include "crm/components/modal_start.html" with id="dl_reassign" title="Reassign" subtitle="The new person is notified and it moves to their list and calendar." %}
   <form method="post" action="{% url 'crm:deliverable_action' d.pk 'reassign' %}" novalidate>{% csrf_token %}{% idem %}

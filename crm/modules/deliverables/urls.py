@@ -5,6 +5,7 @@ from . import views
 urlpatterns = [
     path('deliverables/', views.DeliverableList.as_view(), name='deliverable_list'),
     path('deliverables/mine/', views.mine, name='deliverable_mine'),
+    path('deliverables/checklist/', views.checklist, name='deliverable_checklist'),
     path('deliverables/workload/', views.workload, name='deliverable_workload'),
     path('deliverables/calendar-link/reset/', views.calendar_feed_reset, name='calendar_feed_reset'),
     path('deliverables/<int:pk>/', views.detail, name='deliverable_detail'),

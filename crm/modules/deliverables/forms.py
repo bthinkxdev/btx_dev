@@ -4,6 +4,9 @@ from __future__ import annotations
 from django import forms
 from django.contrib.auth import get_user_model
 
+import calendar
+from datetime import date
+
 from crm.core import india
 from crm.core.forms import CrmForm, CrmModelForm, DateInput
 from crm.models import PlanItem, ServiceDeliverable
@@ -62,10 +65,21 @@ class ScheduleMixin(forms.Form):
         return ','.join(str(d) for d in sorted(int(x) for x in self.cleaned_data.get('weekdays', [])))
 
 
+SCOPES = [('permanent', 'Every month, for the whole contract'), ('month', 'This month only')]
+
+
+def month_choices():
+    first = india.today().replace(day=1)
+    return [(m.isoformat(), m.strftime('%B %Y')) for m in (first, india.add_months(first, 1))]
+
+
 class PlanItemForm(ScheduleMixin, CrmModelForm):
     assignee = UserChoice(queryset=staff_users(), required=False, empty_label='Plan default')
     reviewer = UserChoice(queryset=staff_users(), required=False, empty_label="Assignee's manager")
-    field_order = ['title', 'category', 'frequency', 'weekdays', 'month_days', 'due_time', 'quantity', 'handled_by',
+    scope = forms.ChoiceField(choices=SCOPES, initial='permanent', widget=forms.RadioSelect, label='Applies to', required=False,
+                              help_text='Choose "This month only" for something extra that should not repeat next month.')
+    month = forms.ChoiceField(choices=[], required=False, label='Which month')
+    field_order = ['scope', 'month', 'title', 'category', 'frequency', 'weekdays', 'month_days', 'due_time', 'quantity', 'handled_by',
                    'start_date', 'end_date', 'assignee', 'reviewer', 'requires_review', 'needs_client_approval', 'auto_studio', 'preferences']
 
     class Meta:
@@ -85,19 +99,44 @@ class PlanItemForm(ScheduleMixin, CrmModelForm):
         self.fields['category'].required = False
         self.fields['handled_by'].required = False
         self.fields['handled_by'].widget.attrs['list'] = 'dl-teams'
+        self.fields['start_date'].required = False          # a "this month only" item gets its dates from the month
+        self.fields['month'].choices = month_choices()
+        if self.instance.pk:
+            del self.fields['scope'], self.fields['month']  # editing changes the promise for every month still to come
         if self.instance.pk and not self.is_bound:
             self.initial['weekdays'] = self.instance.weekday_list
         elif not self.instance.pk:
             self.initial.setdefault('start_date', india.today())
             self.initial.setdefault('due_time', '18:00')
             self.initial.setdefault('quantity', 1)
+            self.initial.setdefault('month', month_choices()[0][0])
 
     def clean(self):
         cleaned = super().clean()
+        cleaned['scope'] = cleaned.get('scope') or 'permanent'
+        if 'scope' in self.fields and cleaned.get('scope') == 'month':
+            try:
+                first = date.fromisoformat(cleaned.get('month') or '')
+            except ValueError:
+                self.add_error('month', 'Choose the month.')
+                return cleaned
+            cleaned['start_date'] = first
+            cleaned['end_date'] = first.replace(day=calendar.monthrange(first.year, first.month)[1])
+            if not [x for x in self._dates(cleaned) if x >= india.today()]:
+                self.add_error(None, 'Nothing would fall due in that month from today. Choose a later day, or the next month.')
+            return cleaned
+        if not cleaned.get('start_date'):
+            self.add_error('start_date', 'This field is required.')
         s, e = cleaned.get('start_date'), cleaned.get('end_date')
         if s and e and e < s:
             self.add_error('end_date', 'The end date is before the start date.')
         return cleaned
+
+    def _dates(self, cleaned):
+        from crm.modules.deliverables.services import due_dates
+        probe = PlanItem(frequency=cleaned.get('frequency') or 'monthly', start_date=cleaned['start_date'],
+                         weekdays=','.join(str(int(x)) for x in cleaned.get('weekdays') or []), month_days=cleaned.get('month_days') or '')
+        return due_dates(probe, cleaned['start_date'], cleaned['end_date'])
 
     def save(self, commit=True):
         inst = super().save(commit=False)
@@ -150,6 +189,14 @@ class AdhocForm(CrmForm):
     category = forms.CharField(required=False, max_length=60, widget=forms.TextInput(attrs={'list': 'dl-categories'}))
     assignee = UserChoice(queryset=staff_users(), required=False, empty_label='Plan default')
     instructions = forms.CharField(required=False, widget=forms.Textarea(attrs={'rows': 3}), label='What the client asked for')
+
+
+class MonthEditForm(CrmForm):
+    """Change one month's copy of a promise without touching the plan, so next month stays as the contract says."""
+    title = forms.CharField(max_length=200, label='What is promised')
+    quantity = forms.IntegerField(min_value=1, max_value=200, label='How many')
+    category = forms.CharField(required=False, max_length=60, widget=forms.TextInput(attrs={'list': 'dl-categories'}))
+    handled_by = forms.CharField(required=False, max_length=60, label='Handled by (team)', widget=forms.TextInput(attrs={'list': 'dl-teams'}))
 
 
 class PreferencesForm(CrmForm):

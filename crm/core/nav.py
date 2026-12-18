@@ -65,6 +65,7 @@ NAV = [
             ('Quality checks', 'crm:studio_qa_settings', 'studio', 'configure'),
         ]),
         ('deliverables', 'Deliverables', 'tasks', [
+            ('Month checklist', 'crm:deliverable_checklist', 'deliverables', 'view'),
             ('My deliverables', 'crm:deliverable_mine', 'deliverables', 'view'),
             ('Team board', 'crm:deliverable_list', 'deliverables', 'assign'),
             ('Team load', 'crm:deliverable_workload', 'deliverables', 'assign'),
@@ -174,7 +175,7 @@ MOBILE_TABS = [
     ('My Day', 'crm:my_day', None, None, 'sun'),
     ('Leads', 'crm:lead_list', 'leads', 'view', 'users'),
     ('Follow-ups', 'crm:followup_calendar', 'leads', 'view', 'calendar'),
-    ('Deliveries', 'crm:deliverable_mine', 'deliverables', 'view', 'tasks'),
+    ('Deliveries', 'crm:deliverable_checklist', 'deliverables', 'view', 'tasks'),
     ('Tasks', 'crm:studio_mine', 'studio', 'view', 'tasks'),
     ('Pipeline', 'crm:pipeline', 'deals', 'view', 'board'),
     ('Dashboard', 'crm:dashboard_finance', 'invoices', 'view', 'grid'),
@@ -307,12 +308,12 @@ APP_DRAWERS = [  # (key, label, icon, url names in the order they are used)
                                            'chat_list', 'webinar_list', 'webinar_registrations')),
     ('salestools', 'Sales tools', 'board', ('pipeline', 'targets', 'service_list')),
     ('tasktools', 'Task tools', 'tasks', ('studio_list', 'studio_home', 'studio_team', 'studio_escalations', 'studio_ads', 'studio_packages',
-                                          'studio_brief_settings', 'studio_qa_settings', 'deliverable_mine', 'deliverable_list', 'deliverable_workload')),
+                                          'studio_brief_settings', 'studio_qa_settings', 'deliverable_checklist', 'deliverable_mine', 'deliverable_list', 'deliverable_workload')),
     ('projects', 'Projects and support', 'folder', ('project_list', 'task_list', 'timesheet', 'timesheet_approvals', 'blockers', 'ticket_list')),
     ('reports', 'Reports', 'chart', ('dashboard_sales', 'dashboard_studio', 'dashboard_delivery', 'report_index', 'ai_analyst')),
 ]
 APP_LABELS = {'dashboard_sales': 'Sales dashboard', 'dashboard_studio': 'Task dashboard', 'dashboard_delivery': 'Delivery dashboard',
-              'studio_home': 'Task overview', 'studio_team': 'Task team load', 'deliverable_workload': 'Deliverables team load',
+              'studio_home': 'Task overview', 'studio_team': 'Task team load', 'deliverable_workload': 'Deliverables team load', 'deliverable_checklist': 'Month checklist',
               'deliverable_list': 'Deliverables team board'}
 
 

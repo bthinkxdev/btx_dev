@@ -11,6 +11,7 @@
     <form method="get" class="flex items-center gap-2"><input type="hidden" name="tab" value="{{ tab }}"><label class="sr-only" for="dl-who">Person</label>
       <select id="dl-who" name="who" class="form-select h-10 w-auto" data-autosubmit><option value="">Me</option>{% for u in people %}{% if u.pk != request.user.pk %}<option value="{{ u.pk }}" {% if target.pk == u.pk %}selected{% endif %}>{{ u|uname }}</option>{% endif %}{% endfor %}</select></form>
     {% endif %}
+    <a href="{% url 'crm:deliverable_checklist' %}{% if target.pk != request.user.pk %}?who={{ target.pk }}{% endif %}" class="btn btn-primary">{% icon 'check' 16 %} Month checklist</a>
     {% can 'deliverables' 'assign' as cb %}{% if cb %}<a href="{% url 'crm:deliverable_list' %}" class="btn btn-secondary">Team board</a>{% endif %}
     <a href="{% url 'crm:followup_calendar' %}?show=deliverables" class="btn btn-secondary">{% icon 'calendar' 16 %} Calendar</a>
   </div>
