@@ -202,10 +202,11 @@ ROLE_TEMPLATES = [
     {
         # Given IN ADDITION to Developer / Designer / Tester, for a developer or tester who also plans and hands out their team's work.
         'code': 'team_lead', 'name': 'Team Lead (creates and assigns team work)', 'home': 'crm:my_day',
-        'description': 'Creates tasks and gives them to people in their own team, in the Task Centre and in the task list. Cannot approve finished '
-                       'work, step in on others, or see other teams.',
+        'description': 'Creates tasks and gives them to people in their own team, in the Task Centre and in the task list. Acts as the coordinator '
+                       'of their team\'s tasks (the Task Centre makes whoever assigns a task its coordinator, so this includes approving them). '
+                       'Cannot step in on other teams\' tasks or see other teams.',
         'grants': _grant(
-            studio={'view': 'team', 'create': 'team', 'edit': 'team', 'assign': 'team'},
+            studio={'view': 'team', 'create': 'team', 'edit': 'team', 'assign': 'team', 'approve': 'team'},
             tasks={'view': 'team', 'create': 'team', 'edit': 'team', 'assign': 'team'},
         ),
         'field_groups': [],

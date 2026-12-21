@@ -365,7 +365,7 @@ class TeamLeadTests(CrmTestCase):
         for module in ('studio', 'tasks'):
             for action in ('create', 'assign'):
                 self.assertEqual(permissions.get_scope(user, module, action), 'team', (module, action))
-        self.assertIsNone(permissions.get_scope(user, 'studio', 'approve'))        # cannot approve finished work
+        self.assertEqual(permissions.get_scope(user, 'studio', 'approve'), 'team')   # assigning makes them the team's coordinator
         self.assertIsNone(permissions.get_scope(user, 'studio', 'override'))       # cannot step in on others
         self.assertIsNone(permissions.get_scope(user, 'invoices', 'view'))         # sees nothing outside their work
 
@@ -379,3 +379,17 @@ class TeamLeadTests(CrmTestCase):
     def test_a_team_lead_can_open_the_new_task_page(self):
         self.client.force_login(self.lead())
         self.assertEqual(self.client.get(reverse('crm:studio_new')).status_code, 200)
+
+    def test_a_team_lead_can_give_a_team_task_to_a_colleague(self):
+        from crm.models import Requirement, WorkTask
+        from crm.modules.studio import services as studio
+        lead = self.lead('lead2')
+        mate = self.u['dev']
+        UserProfile.objects.filter(user=mate).update(team=lead.crm_profile.team)
+        permissions.clear_cache(mate)
+        req = Requirement.objects.create(client=self.client_obj, category='creative', created_by=lead, submitted_by=lead)
+        task = WorkTask.objects.create(requirement=req, client=self.client_obj, category='creative', title='Landing page fix', status='new',
+                                       coordinator=lead, created_by=lead)
+        studio.assign(task, mate, lead)
+        task.refresh_from_db()
+        self.assertEqual(task.assignee_id, mate.pk)
