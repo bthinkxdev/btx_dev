@@ -2,6 +2,7 @@
 their permissions and their link to a client, never from a separate app."""
 from __future__ import annotations
 
+import logging
 from datetime import date
 
 from django.contrib import messages
@@ -25,6 +26,7 @@ from . import services as svc
 from . import storage
 
 MODULE = 'studio'
+logger = logging.getLogger('crm.work')
 
 # Old addresses (/crm/images/...) still work. Only the words for a requirement changed in the path.
 LEGACY_SEGMENTS = {'submissions': 'requirements'}
@@ -632,6 +634,12 @@ def detail(request, pk):
     internal = task.client_id is None
     import json
     notes = list(svc.notes_for(u, task))
+    questions = list(svc.questions_for(u, task))
+    for q in questions:
+        q.can_answer = q.is_open and svc.can_answer(u, q)
+        q.can_close = q.is_open and not client_view and (q.asked_by_id == u.pk or 'C' in kinds)
+    upload_kinds = _upload_kinds(task, kinds)
+    open_files = sum(1 for v in versions if v.kind == 'edit' and v.draft == task.open_draft)
     replaced_ids = {n.replaces_id for n in notes if n.replaces_id}
     for n in notes:
         n.edit_json = json.dumps({'id': n.pk, 'kind': n.kind, 'body': n.body})
@@ -666,12 +674,43 @@ def detail(request, pk):
         'extras': list(task.extras.all()) if not client_view else [], 'can_decide': packages.can_decide(u, task) if not client_view else False,
         'revisions_left': packages.revisions_left(task) if not client_view else None,
         'can_compare': bool(original and latest_edit and original.is_image and latest_edit.is_image),
-        'can_add_file': bool(kinds & {'E', 'C'}) or ('K' in kinds and task.status not in ('delivered', 'cancelled')),
+        'can_add_file': bool(upload_kinds), 'upload_kinds': upload_kinds, 'file_groups': _file_groups(versions) if not client_view else [],
+        'questions': questions, 'open_questions': [q for q in questions if q.is_open], 'can_ask': (not client_view) and svc.can_ask(u, task),
+        'open_files': open_files, 'drafts_full': task.drafts_sent >= task.draft_limit,
+        'can_allow_draft': 'S' in kinds and task.drafts_sent >= task.draft_limit and task.status in svc.WORK_STAGES + ('revision_requested', 'assigned'),
+        'production_count': sum(1 for v in versions if v.kind == 'final'),
+        'watermarked': task.has_client_step,
         'accept': ('image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif' if task.category == 'photo_edit'
                    else 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,' + storage.big_accept()),
         'big_mb': int(storage.settings.CRM_VIDEO_MAX_MB), 'doc_mb': int(storage.settings.CRM_DOC_MAX_MB),
     }
     return render(request, 'crm/studio/detail.html', ctx)
+
+
+def _upload_kinds(task, kinds) -> list:
+    """What this person can add to the task right now: the draft being made, the production files, or a reference."""
+    out = []
+    if task.archived_at:
+        return out
+    if kinds & {'E', 'C'} and task.status in svc.WORK_STAGES and task.drafts_sent < task.draft_limit:
+        out.append(('edit', f'Draft {task.open_draft}: the work itself' if task.has_client_step else 'The work itself'))
+    if kinds & {'E', 'C'} and task.status in svc.PRODUCTION_STAGES:
+        out.append(('final', 'Production file: clean, full quality'))
+    if 'C' in kinds or (kinds & {'E', 'K'} and task.status not in ('delivered', 'cancelled')):
+        out.append(('reference', 'A reference or sample'))
+    return out
+
+
+def _file_groups(versions) -> list:
+    """The files under plain headings, newest draft first: the production files, each draft, the references, the original."""
+    drafts = {}
+    for v in versions:
+        if v.kind == 'edit':
+            drafts.setdefault(v.draft or 0, []).append(v)
+    groups = [('Production files', [v for v in versions if v.kind == 'final'])]
+    groups += [(f'Draft {n}' if n else 'Earlier work', drafts[n]) for n in sorted(drafts, reverse=True)]
+    groups += [('References', [v for v in versions if v.kind == 'reference']), ('Original', [v for v in versions if v.kind == 'original'])]
+    return [(h, vs) for h, vs in groups if vs]
 
 
 def _a_an(word: str) -> str:
@@ -692,8 +731,10 @@ def _steps(user, task, kinds, latest_edit) -> list:
         return steps
     client_step = task.has_client_step
     who = svc.assignee_label(task.category, internal=task.client_id is None).lower()
+    draft = f'Draft {task.drafts_sent}' if task.drafts_sent else ''
     if 'K' in kinds and s == 'client_review':
-        steps += [{'verb': 'approve', 'label': 'Approve', 'style': 'btn-primary', 'confirm': f'Approve this {n} as final?'},
+        steps += [{'verb': 'approve', 'label': f'Approve {draft}' if draft else 'Approve', 'style': 'btn-primary',
+                   'confirm': f'Approve {draft}? We will then prepare the final files for you.' if draft else f'Approve this {n} as final?'},
                   {'verb': 'revision', 'label': 'Ask for a change', 'style': 'btn-secondary', 'modal': 'revision'}]
     if 'E' in kinds or 'C' in kinds:
         if s == 'assigned' and task.assignee_id:
@@ -707,7 +748,7 @@ def _steps(user, task, kinds, latest_edit) -> list:
             steps.append({'verb': 'start', 'label': 'Start the revision', 'style': 'btn-primary'})
         if s in ('editing', 'revision_in_progress', 'changes_internal'):
             if client_step:
-                steps.append({'verb': 'upload', 'label': 'Upload your work' if not photo else 'Upload edited photo', 'style': 'btn-primary', 'modal': 'upload'})
+                steps += _draft_steps(task)
             elif s != 'changes_internal':
                 steps.append({'verb': 'finish', 'label': 'The meeting is done' if task.is_meeting else 'Work is done', 'style': 'btn-primary', 'modal': 'finish'})
             if s == 'changes_internal':
@@ -736,17 +777,43 @@ def _steps(user, task, kinds, latest_edit) -> list:
                 steps.append({**done, 'label': 'Approve'} if task.needs_approval else done)
             steps.append({**send_back, 'label': 'Ask for changes' if who == 'person' else f'Ask {who} for changes'})
         if s == 'approved':
-            steps.append({'verb': 'deliver', 'label': 'Mark delivered', 'style': 'btn-primary'} if client_step else send_back)
+            if client_step:
+                has_production = task.versions.filter(kind='final').exists()
+                steps.append({'verb': 'deliver', 'label': 'Deliver to the client', 'style': 'btn-primary' if has_production or 'E' not in kinds else 'btn-secondary',
+                              'confirm': 'Deliver now? The client gets the production files and the approved draft without the watermark.' if has_production
+                              else 'No production files were added. Deliver the approved draft as it is? The client gets it without the watermark.'})
+            else:
+                steps.append(send_back)
         if s == 'on_hold':
             steps.append({'verb': 'resume', 'label': 'Resume', 'style': 'btn-primary'})
         if s == 'client_review':
             steps.append({'verb': 'client_for', 'label': 'Record client decision', 'style': 'btn-secondary', 'modal': 'client_for'})
+    if client_step and s in svc.PRODUCTION_STAGES and kinds & {'E', 'C'}:
+        has_production = task.versions.filter(kind='final').exists()
+        steps.insert(0 if 'E' in kinds else len(steps), {'verb': 'upload', 'label': 'Add more production files' if has_production else 'Upload production files',
+                                                           'style': 'btn-primary' if 'E' in kinds and not has_production else 'btn-secondary', 'modal': 'upload'})
+    if 'E' in kinds and svc.can_ask(user, task):
+        steps.append({'verb': 'ask', 'label': 'Ask a question', 'style': 'btn-secondary', 'modal': 'ask'})
     if s == 'supervisor_review' and 'S' in kinds:
         if may_approve:
             steps.append({'verb': 'send_client' if client_step else 'complete', 'label': approve_label, 'style': 'btn-primary',
                           'confirm': f'Approve this and send the {n} to the client now?' if client_step else f'Approve this {n} as completed?'})
         steps.append(send_back)
     return steps
+
+
+def _draft_steps(task) -> list:
+    """While a draft is being made: upload it, then submit it. Once submitted it is sealed and the next files start the next draft."""
+    n = task.open_draft
+    files = task.versions.filter(kind='edit', draft=n).count()
+    if files:
+        return [{'verb': 'send_review', 'label': f'Submit Draft {n} for review', 'style': 'btn-primary',
+                 'confirm': f'Submit Draft {n} ({files} file{"s" if files != 1 else ""}) for review? It cannot be changed after this: '
+                            f'any changes go into Draft {n + 1}.'},
+                {'verb': 'upload', 'label': f'Add more to Draft {n}', 'style': 'btn-secondary', 'modal': 'upload'}]
+    if task.drafts_sent >= task.draft_limit:
+        return []
+    return [{'verb': 'upload', 'label': f'Upload Draft {n}', 'style': 'btn-primary', 'modal': 'upload'}]
 
 
 def _upload_of(request, name='file'):
@@ -772,11 +839,39 @@ def _act_simple(to, message, reason_field=None):
 def _act_upload(request, a):
     kind = request.POST.get('kind', 'edit')
     note = request.POST.get('note', '')
-    position, total = request.POST.get('position', ''), request.POST.get('total', '')
-    label = f'Image {position} of {total}' if kind == 'edit' and position.isdigit() and total.isdigit() and int(total) > 1 else None
-    svc.upload_version(a, request.user, _upload_of(request), kind=kind, note=note, label=label,
-                       send_for_review=bool(request.POST.get('send_for_review')) and kind == 'edit')
-    return 'Uploaded and sent for review.' if request.POST.get('send_for_review') and kind == 'edit' else 'Uploaded.'
+    review = bool(request.POST.get('send_for_review')) and kind == 'edit'
+    v = svc.upload_version(a, request.user, _upload_of(request), kind=kind, note=note, send_for_review=review,
+                           position=request.POST.get('position'), total=request.POST.get('total'), share=bool(request.POST.get('share')))
+    if review:
+        return f'Draft {v.draft} was sent for review.' if v.draft else 'Uploaded and sent for review.'
+    return {'edit': f'Added to Draft {v.draft}.' if v.draft else 'Uploaded.', 'final': 'Production file added.'}.get(kind, 'Reference added.')
+
+
+def _act_ask(request, a):
+    svc.ask_question(a, request.user, request.POST.get('body', ''), audience=request.POST.get('audience', 'team'))
+    return 'Your question was sent.' + (' The client was told.' if request.POST.get('audience') == 'client' else ' The team was told.')
+
+
+def _question_of(a, request):
+    q = a.questions.filter(pk=request.POST.get('question') or 0).first()
+    if q is None:
+        raise svc.WorkError('That question is no longer there.')
+    return q
+
+
+def _act_answer(request, a):
+    svc.answer_question(_question_of(a, request), request.user, request.POST.get('answer', ''), files=request.FILES.getlist('files'))
+    return 'Answer sent.'
+
+
+def _act_question_close(request, a):
+    svc.close_question(_question_of(a, request), request.user)
+    return 'Question closed.'
+
+
+def _act_allow_draft(request, a):
+    svc.allow_more_drafts(a, request.user, request.POST.get('reason', ''))
+    return 'One more draft is allowed.'
 
 
 def _act_assign(request, a):
@@ -966,6 +1061,10 @@ def _act_resume(request, a):
 ACTIONS = {
     'start': _act_start,
     'upload': _act_upload,
+    'ask': _act_ask,
+    'answer': _act_answer,
+    'question_close': _act_question_close,
+    'allow_draft': _act_allow_draft,
     'assign': _act_assign,
     'approve_task': _act_approve_task,
     'decline_task': _act_decline_task,
@@ -1044,9 +1143,14 @@ def action(request, pk, verb):
 
 # ---------------------------------------------------------------- files
 
-def _serve(request, version, key, *, download=False, cache=0, mime=None):
+def _proof_name(v) -> str:
+    stem = (v.original_name.rsplit('.', 1)[0] or 'draft')[:80]
+    return f'{stem}-draft-{v.draft or v.number}-preview.jpg'
+
+
+def _serve(request, version, key, *, download=False, cache=0, mime=None, name=None):
     store = storage.get_storage()
-    name = version.original_name
+    name = name or version.original_name
     mime = mime or (version.mime_type if key == version.storage_key else 'image/jpeg')
     url = store.signed_url(key, filename=name, content_type=mime, download=download)
     if url:
@@ -1074,6 +1178,16 @@ def file(request, pk):
     if v is None:
         return _gone(request, 'This file')
     download = request.GET.get('dl') == '1'
+    if svc.needs_proof(request.user, v) or (request.GET.get('proof') == '1' and v.kind == 'edit' and v.is_image):
+        # a client sees draft pictures watermarked; the team can take the watermarked copy to send on WhatsApp
+        try:
+            key = svc.ensure_proof(v)
+        except Exception:
+            logger.exception('Could not make the watermarked copy of %s', v.pk)
+            return _gone(request, 'This file')
+        if download:
+            audit.log('work.downloaded', v.task, actor=request.user, changes={'version': v.number, 'kind': v.kind, 'watermarked': True})
+        return _serve(request, v, key, download=download, mime='image/jpeg', name=_proof_name(v))
     if download:
         audit.log('work.downloaded', v.task, actor=request.user, changes={'version': v.number, 'kind': v.kind})
         return _serve(request, v, v.storage_key, download=True)
@@ -1094,6 +1208,12 @@ def thumb(request, pk):
     v = _version(request, pk)
     if v is None or not v.is_image:
         raise Http404
+    if svc.needs_proof(request.user, v):
+        try:
+            return _serve(request, v, svc.ensure_proof(v), cache=300, mime='image/jpeg', name=_proof_name(v))
+        except Exception:
+            logger.exception('Could not make the watermarked copy of %s', v.pk)
+            raise Http404
     return _serve(request, v, v.thumb_key or v.storage_key, cache=300)
 
 
@@ -1354,7 +1474,7 @@ def upload_finish(request, pk):
         return JsonResponse({'error': 'This task is not available.'}, status=404)
     try:
         v = svc.finish_upload(task, request.user, request.POST.get('token', ''), note=request.POST.get('note', ''),
-                              send_for_review=bool(request.POST.get('send_for_review')))
+                              send_for_review=bool(request.POST.get('send_for_review')), share=bool(request.POST.get('share')))
     except (svc.WorkError, storage.WorkFileError) as exc:
         return JsonResponse({'error': str(exc)}, status=400)
     except PermissionDenied:

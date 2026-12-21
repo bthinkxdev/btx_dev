@@ -72,7 +72,10 @@ NOTE_LABELS = dict(NOTE_KINDS)
 FIELD_KINDS = [('text', 'Short answer'), ('textarea', 'Long answer'), ('choice', 'One choice'), ('multichoice', 'Several choices'),
                ('date', 'Date'), ('url', 'Web address'), ('number', 'Number')]
 
-VERSION_KINDS = [('original', 'Original photo'), ('reference', 'Reference'), ('edit', 'Edited'), ('final', 'Final')]
+VERSION_KINDS = [('original', 'Original photo'), ('reference', 'Reference'), ('edit', 'Draft'), ('final', 'Production file')]
+# How many drafts the person doing the work may send before a supervisor has to allow more. Each draft is sent once and never again.
+MAX_DRAFTS = 6
+QUESTION_AUDIENCES = [('team', 'The team'), ('client', 'The client')]
 
 # What a client's package covers, and what happens when work goes past it.
 PUB_CHANNELS = [('instagram', 'Instagram'), ('facebook', 'Facebook'), ('youtube', 'YouTube'), ('linkedin', 'LinkedIn'), ('x', 'X'),
@@ -193,6 +196,8 @@ class WorkTask(TimeStamped):
     status_changed_at = models.DateTimeField(default=timezone.now)
     last_activity_at = models.DateTimeField(default=timezone.now, db_index=True)
     revision_count = models.PositiveSmallIntegerField(default=0)
+    drafts_sent = models.PositiveSmallIntegerField(default=0, help_text='How many drafts have been sent for review. The next files uploaded belong to the next draft.')
+    draft_limit = models.PositiveSmallIntegerField(default=MAX_DRAFTS, help_text='The most drafts allowed. A supervisor can allow more.')
     client_wait_since = models.DateTimeField(null=True, blank=True)
     archived_at = models.DateTimeField(null=True, blank=True, db_index=True)
     archived_by = models.ForeignKey(USER, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
@@ -259,6 +264,15 @@ class WorkTask(TimeStamped):
     def latest_edit(self):
         return self.versions.filter(kind='edit').order_by('-number').first()
 
+    @property
+    def open_draft(self) -> int:
+        """The draft that files uploaded now belong to."""
+        return self.drafts_sent + 1
+
+    def draft_files(self, n: int | None = None):
+        """The files of one draft (the latest one sent, by default)."""
+        return self.versions.filter(kind='edit', draft=self.drafts_sent if n is None else n).order_by('number')
+
 
 class WorkSeen(models.Model):
     """When a person last looked at a task. It is what tells them a task is new or has changed, and tells whoever gave it out
@@ -281,6 +295,8 @@ class WorkVersion(models.Model):
     storage_key = models.CharField(max_length=400)
     thumb_key = models.CharField(max_length=400, blank=True)
     preview_key = models.CharField(max_length=400, blank=True, help_text='A JPEG copy for screens, for formats a browser cannot show.')
+    proof_key = models.CharField(max_length=400, blank=True, help_text='A watermarked copy of a draft picture: what the client sees until it is delivered.')
+    draft = models.PositiveSmallIntegerField(null=True, blank=True, db_index=True, help_text='Which draft this file belongs to.')
     original_name = models.CharField(max_length=255)
     mime_type = models.CharField(max_length=60)
     size = models.PositiveIntegerField()
@@ -419,6 +435,7 @@ class WorkApproval(models.Model):
     """How the client decided: who, by which route, when, and the proof when a team member recorded it for them."""
     task = models.ForeignKey(WorkTask, on_delete=models.PROTECT, related_name='approvals')
     version = models.ForeignKey(WorkVersion, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    draft = models.PositiveSmallIntegerField(null=True, blank=True, help_text='The draft that was decided on.')
     decision = models.CharField(max_length=10, choices=[('approved', 'Approved'), ('revision', 'Asked for changes')])
     channel = models.CharField(max_length=10, choices=APPROVAL_CHANNELS, default='portal')
     given_by_name = models.CharField(max_length=150, blank=True, help_text='The person at the client who decided.')
@@ -567,6 +584,30 @@ class WorkVoice(models.Model):
 
     def __str__(self):
         return f'Voice {self.pk} ({self.seconds}s)'
+
+
+class WorkQuestion(models.Model):
+    """A question from the person doing the work (or a coordinator) to the team or to the client. It stays open until someone answers,
+    and the answer can bring reference files with it. Asking never stops the work. Answered once; the question and answer stay on record."""
+    task = models.ForeignKey(WorkTask, on_delete=models.PROTECT, related_name='questions')
+    audience = models.CharField(max_length=10, choices=QUESTION_AUDIENCES, default='team')
+    body = models.TextField()
+    asked_by = models.ForeignKey(USER, on_delete=models.PROTECT, related_name='+')
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+    answer = models.TextField(blank=True)
+    answered_by = models.ForeignKey(USER, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    answered_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    closed_without_answer = models.BooleanField(default=False, help_text='The person who asked said it is no longer needed.')
+
+    class Meta:
+        ordering = ['created_at', 'id']
+
+    def __str__(self):
+        return f'{self.task}: {self.body[:50]}'
+
+    @property
+    def is_open(self) -> bool:
+        return self.answered_at is None
 
 
 class WorkEvent(models.Model):

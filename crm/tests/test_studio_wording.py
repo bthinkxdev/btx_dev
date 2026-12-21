@@ -64,7 +64,7 @@ class NonPhotoWordingTests(WordingBase):
         self.assertIn('Your video is ready', titles)
         self.assertIn('Your video has been delivered', titles)
         summaries = set(WorkEvent.objects.values_list('client_summary', flat=True))
-        for line in ('Work has started.', 'Your video is ready for you to review.', 'Your video was delivered.', 'The video is on hold.',
+        for line in ('Work has started.', 'Your video is ready for you to review (Draft 1).', 'Your video was delivered.', 'The video is on hold.',
                      'The video is moving again.'):
             self.assertIn(line, summaries)
 

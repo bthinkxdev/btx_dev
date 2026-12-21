@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from crm.core import audit, india, notify, numbering, permissions
-from crm.models import ClientAccess, WorkNote, WorkNoteAck, WorkSeen, WorkTask, WorkEvent, Requirement, WorkVersion, WorkVoice
+from crm.models import ClientAccess, WorkNote, WorkNoteAck, WorkQuestion, WorkSeen, WorkTask, WorkEvent, Requirement, WorkVersion, WorkVoice
 from crm.models.work import (ACTIVE, CATEGORIES, CLIENT_LABELS, DONE, NOTE_LABELS, NOUNS, PRIORITIES, SOURCE_LABELS, STATUS_LABELS,
                              WORKING)
 
@@ -49,7 +49,7 @@ FLOW = {
     'assigned': {'editing': 'EC', 'clarification': 'EC', 'ready': 'C', 'on_hold': 'C', 'cancelled': 'C'},
     'editing': {'internal_review': 'EC', 'clarification': 'EC', 'on_hold': 'C', 'cancelled': 'C'},
     'internal_review': {'client_review': 'C', 'changes_internal': 'C', 'on_hold': 'C', 'cancelled': 'C'},
-    'changes_internal': {'editing': 'EC', 'clarification': 'EC', 'on_hold': 'C', 'cancelled': 'C'},
+    'changes_internal': {'editing': 'EC', 'internal_review': 'EC', 'clarification': 'EC', 'on_hold': 'C', 'cancelled': 'C'},
     'supervisor_review': {'client_review': 'S', 'changes_internal': 'S', 'on_hold': 'C', 'cancelled': 'C'},          # S = supervisor or administrator
     'client_review': {'approved': 'KC', 'revision_requested': 'KC', 'on_hold': 'C', 'cancelled': 'C'},
     'revision_requested': {'revision_in_progress': 'EC', 'ready': 'C', 'on_hold': 'C', 'cancelled': 'C'},
@@ -421,7 +421,7 @@ def _lock(task) -> WorkTask:
 
 # ---------------------------------------------------------------- storing files
 
-def _store(task, processed, *, kind, label, actor, client_visible, note='') -> WorkVersion:
+def _store(task, processed, *, kind, label, actor, client_visible, note='', draft=None) -> WorkVersion:
     last = task.versions.order_by('-number').first()
     number = (last.number if last else 0) + 1
     folder = task.client_id or 'internal'
@@ -437,7 +437,7 @@ def _store(task, processed, *, kind, label, actor, client_visible, note='') -> W
     return WorkVersion.objects.create(
         task=task, kind=kind, number=number, label=label, storage_key=key, thumb_key=thumb_key, preview_key=preview_key, original_name=task_title(task),
         mime_type=processed.mime, size=len(processed.data), width=processed.width, height=processed.height,
-        sha256=processed.sha256, note=note[:500], client_visible=client_visible, uploaded_by=actor,
+        sha256=processed.sha256, note=note[:500], client_visible=client_visible, uploaded_by=actor, draft=draft,
         shared_at=timezone.now() if client_visible and kind == 'edit' else None)
 
 
@@ -570,6 +570,36 @@ def submit(requirement, actor, note: str = '', *, auto: bool = False) -> Require
 
 # ---------------------------------------------------------------- status moves
 
+DRAFT_MOVES = {'internal_review', 'supervisor_review', 'client_review', 'changes_internal', 'revision_requested', 'approved'}
+
+
+def _seal_draft(a) -> bool:
+    """Sending work for review seals the draft being made: it gets its number for good and the next upload starts the next draft.
+    False when there is nothing in it."""
+    if not a.versions.filter(kind='edit', draft=a.open_draft).exists():
+        return False
+    a.drafts_sent = a.open_draft
+    return True
+
+
+def _current_draft_files(a) -> list:
+    """The files of the latest draft sent. Work uploaded before drafts were numbered has none, so its newest file stands in."""
+    files = list(a.draft_files()) if a.drafts_sent else []
+    if not files:
+        latest = a.latest_edit()
+        files = [latest] if latest is not None else []
+    return files
+
+
+def _share_draft(a, now):
+    """Show the latest draft to the client: every file of it, not just the last one. Returns its first file, or None."""
+    files = _current_draft_files(a)
+    if not files:
+        return None
+    WorkVersion.objects.filter(pk__in=[v.pk for v in files]).update(client_visible=True, shared_at=now)
+    return files[0]
+
+
 def transition(task, to: str, actor, *, reason: str = '', note: str = '', _quiet: bool = False, evidence: dict | None = None) -> WorkTask:
     reason = (reason or '').strip()
     with transaction.atomic():
@@ -597,9 +627,9 @@ def transition(task, to: str, actor, *, reason: str = '', note: str = '', _quiet
         now = timezone.now()
         shared = None
         if to == 'internal_review':
-            if not a.versions.filter(kind='edit', uploaded_at__gte=a.status_changed_at).exists():
+            if not _seal_draft(a):
                 if a.has_client_step:
-                    raise WorkError('Upload the edited photo before sending it for review.' if a.category == 'photo_edit' else 'Upload your work before sending it for review.')
+                    raise WorkError('Upload the edited photo before sending it for review.' if a.category == 'photo_edit' else f'Upload Draft {a.open_draft} before sending it for review.')
                 if len((note or reason).strip()) < 5:
                     raise WorkError('Write what happened in the meeting before sending it for review.' if a.is_meeting else 'Write what was done, or add a file, before sending it for review.')
         if to == 'supervisor_review' and a.has_client_step:
@@ -610,19 +640,19 @@ def transition(task, to: str, actor, *, reason: str = '', note: str = '', _quiet
         if to == 'client_review':
             from . import release
             release.require_qa(a)                       # the quality check is done on the latest version first
-            shared = a.latest_edit()
+            shared = _share_draft(a, now)
             if shared is None:
                 raise WorkError('There is no edited photo to send to the client yet.' if a.category == 'photo_edit' else 'There is no finished work to send to the client yet.')
-            WorkVersion.objects.filter(pk=shared.pk).update(client_visible=True, shared_at=now)
             a.client_wait_since = now
         if to == 'delivered':
             from . import release
             release.require_published(a)                # nothing goes out as delivered while publishing is still to happen
+            WorkVersion.objects.filter(task=a, kind='final').update(client_visible=True, shared_at=now)     # the production files are handed over
         if to == 'approved':
-            final = a.versions.filter(kind='edit', client_visible=True).order_by('-number').first()
-            if final is not None:
+            approved = _current_draft_files(a)
+            if approved:
                 WorkVersion.objects.filter(task=a, is_final=True).update(is_final=False)
-                WorkVersion.objects.filter(pk=final.pk).update(is_final=True, label='Final')
+                WorkVersion.objects.filter(pk__in=[v.pk for v in approved]).update(is_final=True)
             a.client_wait_since = None
         if to == 'revision_requested':
             a.revision_count += 1
@@ -631,7 +661,7 @@ def transition(task, to: str, actor, *, reason: str = '', note: str = '', _quiet
             a.resume_status = frm
         a.status = to
         a.status_changed_at = now
-        a.save(update_fields=['status', 'status_changed_at', 'resume_status', 'revision_count', 'client_wait_since', 'updated_at'])
+        a.save(update_fields=['status', 'status_changed_at', 'resume_status', 'revision_count', 'client_wait_since', 'drafts_sent', 'updated_at'])
         client_visible = to in CLIENT_SEES and a.has_client_step
         who = name_of(actor)
         label_to = 'Completed' if to == 'approved' and not a.has_client_step else STATUS_LABELS[to]
@@ -640,8 +670,14 @@ def transition(task, to: str, actor, *, reason: str = '', note: str = '', _quiet
             text = f'{who} approved it as supervisor. It is now "{label_to}".'
         if acting_for_client:
             text = f'{who} recorded for the client: "{STATUS_LABELS[to]}".'
+        draft = draft_word(a) if to in DRAFT_MOVES else ''
+        if draft:
+            text = f'{text[:-1]} ({draft}).'
+        line = client_line(a, to)
+        if draft and line and to in ('client_review', 'approved', 'revision_requested'):
+            line = f'{line[:-1]} ({draft}).'
         ev = _event(a.requirement, 'status', actor, text, task=a, visibility='client' if client_visible else 'internal',
-                    client_summary=(client_line(a, to) + (f' {reason}' if reason and to in ('clarification', 'revision_requested') else '')).strip(),
+                    client_summary=(line + (f' {reason}' if reason and to in ('clarification', 'revision_requested') else '')).strip(),
                     field='status', old=frm, new=to, reason=reason or note, version=shared)
         audit.log('work.status', a, actor=actor, changes={'from': frm, 'to': to, 'reason': reason})
         if to in ('approved', 'revision_requested') and frm in ('client_review', 'approved', 'scheduled'):
@@ -1097,6 +1133,121 @@ def comment(task, actor, body: str = '', *, visibility: str = 'internal', voice=
     return ev
 
 
+# ---------------------------------------------------------------- questions: asked by the person doing the work, answered by the team or the client
+
+def can_ask(user, task) -> bool:
+    """Anyone on the team who is part of this task: the person doing it, a coordinator, a supervisor."""
+    if task.archived_at or task.status in DONE:
+        return False
+    return bool(actor_kinds(user, task) & {'E', 'C', 'S'})
+
+
+def can_answer(user, question) -> bool:
+    """A team question is answered by a coordinator or supervisor; a question for the client by the client, or by a coordinator who
+    heard the answer from them. The person who asked closes it instead."""
+    kinds = actor_kinds(user, question.task)
+    if question.audience == 'client':
+        return bool(kinds & {'K', 'C'})
+    return bool(kinds & {'C', 'S'}) and (question.asked_by_id != user.pk or permissions.is_super_admin(user))
+
+
+def questions_for(user, task):
+    qs = task.questions.select_related('asked_by', 'answered_by')
+    if permissions.is_client(user):
+        qs = qs.filter(audience='client')
+    return qs
+
+
+def ask_question(task, actor, body: str, *, audience: str = 'team') -> WorkQuestion:
+    body = (body or '').strip()
+    if len(body) < 5:
+        raise WorkError('Write your question first.')
+    if audience not in ('team', 'client'):
+        raise WorkError('Choose who the question is for.')
+    with transaction.atomic():
+        a = _lock(task)
+        if not can_ask(actor, a):
+            permissions.denied(actor, MODULE, 'edit', detail=f'ask a question on {a}')
+        if audience == 'client' and not a.has_client_step:
+            raise WorkError(f'This {noun(a)} has no client to ask.')
+        q = WorkQuestion.objects.create(task=a, audience=audience, body=body[:2000], asked_by=actor)
+        to_client = audience == 'client'
+        ev = _event(a.requirement, 'question', actor, f'{name_of(actor)} asked {"the client" if to_client else "the team"}: {body[:300]}', task=a,
+                    visibility='client' if to_client else 'internal', client_summary=f'A question for you: {body[:300]}' if to_client else '', new=body[:2000])
+        audit.log('work.question', a, actor=actor, changes={'audience': audience})
+    team = coordinators_for(a) + ([a.supervisor] if a.supervisor_id else []) + ([a.assignee] if a.assignee_id else [])
+    if to_client:
+        _tell(clients_of(a), actor, f'A question about {a.number}', body[:200], a, ev, 'work_question')
+        _tell(coordinators_for(a), actor, f'{name_of(actor)} asked the client a question on {a.number}', body[:200], a, ev, 'work_note')
+    else:
+        _tell(team, actor, f'Question on {a.number}', body[:200], a, ev, 'work_question_team', level='warning')
+    return q
+
+
+def answer_question(question, actor, answer: str, *, files=None) -> WorkQuestion:
+    """Answer once. Files sent with the answer are kept on the task as references: seen by the client when the question was theirs."""
+    answer = (answer or '').strip()
+    files = list(files or [])
+    if len(answer) < 2 and not files:
+        raise WorkError('Write your answer, or add a file.')
+    task = question.task
+    if not can_answer(actor, question):
+        permissions.denied(actor, MODULE, 'edit', detail=f'answer question {question.pk}')
+    if not question.is_open:
+        raise WorkError('This question was already answered.')
+    for f in files[:10]:                         # stored first: a file that is refused leaves the question open
+        upload_version(task, actor, f, kind='reference', note=f'With the answer to: {question.body[:120]}', share=question.audience == 'client')
+    with transaction.atomic():
+        a = _lock(task)
+        q = WorkQuestion.objects.select_for_update().get(pk=question.pk)
+        if not q.is_open:
+            raise WorkError('This question was already answered.')
+        q.answer, q.answered_by, q.answered_at = answer[:2000], actor, timezone.now()
+        q.save(update_fields=['answer', 'answered_by', 'answered_at'])
+        on_behalf = q.audience == 'client' and 'K' not in actor_kinds(actor, a)
+        extra = f' ({len(files)} file{"s" if len(files) != 1 else ""} added)' if files else ''
+        who = f'{name_of(actor)} answered for the client' if on_behalf else f'{name_of(actor)} answered'
+        ev = _event(a.requirement, 'answer', actor, f'{who}: {answer[:300] or "see the files"}{extra}', task=a,
+                    visibility='client' if q.audience == 'client' else 'internal',
+                    client_summary=(f'Answered: {answer[:300] or "see the files"}{extra}' if q.audience == 'client' else ''), old=q.body[:2000], new=answer[:2000])
+        audit.log('work.answer', a, actor=actor, changes={'question': q.pk, 'files': len(files), 'on_behalf': on_behalf})
+    people = [q.asked_by] + ([a.assignee] if a.assignee_id and a.assignee_id != q.asked_by_id else [])
+    _tell(people, actor, f'Your question on {a.number} was answered', answer[:200] or 'Files were added.', a, ev, 'work_answer')
+    return q
+
+
+def close_question(question, actor) -> WorkQuestion:
+    """The person who asked no longer needs an answer."""
+    with transaction.atomic():
+        q = WorkQuestion.objects.select_for_update().select_related('task').get(pk=question.pk)
+        if q.asked_by_id != actor.pk and not is_coordinator(actor, q.task):
+            permissions.denied(actor, MODULE, 'edit', detail=f'close question {q.pk}')
+        if not q.is_open:
+            return q
+        q.answered_by, q.answered_at, q.closed_without_answer = actor, timezone.now(), True
+        q.save(update_fields=['answered_by', 'answered_at', 'closed_without_answer'])
+        _event(q.task.requirement, 'answer', actor, f'{name_of(actor)} closed the question: it is no longer needed.', task=q.task,
+               visibility='client' if q.audience == 'client' else 'internal', client_summary='The question is no longer needed.' if q.audience == 'client' else '')
+    return q
+
+
+def allow_more_drafts(task, actor, reason: str) -> WorkTask:
+    """A supervisor lets the work go past its last draft, one draft at a time, and says why."""
+    reason = (reason or '').strip()
+    if len(reason) < 3:
+        raise WorkError('Say why another draft is needed.')
+    with transaction.atomic():
+        a = _lock(task)
+        _need(actor, a, 'S', 'allow another draft')
+        old = a.draft_limit
+        a.draft_limit = old + 1
+        a.save(update_fields=['draft_limit', 'updated_at'])
+        ev = _changed(a, actor, 'drafts', 'draft_limit', 'the most drafts allowed', old, a.draft_limit, reason)
+        audit.log('work.draft_limit', a, actor=actor, changes={'from': old, 'to': a.draft_limit, 'reason': reason})
+    _tell([a.assignee] if a.assignee_id else [], actor, f'Another draft is allowed on {a.number}', reason, a, ev, 'work_instruction')
+    return a
+
+
 def voice_visible_to(user, voice) -> bool:
     """Who may hear a voice message: the people who may see the photo or batch it belongs to. A client never hears team-only ones,
     and a message still in a draft is only for the person recording it."""
@@ -1108,61 +1259,122 @@ def voice_visible_to(user, voice) -> bool:
     return requirements_for(user).filter(pk=requirement.pk).exists() if voice.task_id is None else tasks_for(user).filter(pk=voice.task_id).exists()
 
 
-# ---------------------------------------------------------------- versions
+# ---------------------------------------------------------------- versions: drafts, references and production files
+#
+# The person doing the work sends **drafts**: Draft 1, Draft 2... each one made of one or more files and sent for review once. A draft that
+# was sent is sealed: nothing more is added to it, and the same file cannot come back as a later draft. After `draft_limit` drafts (six
+# unless a supervisor allows more) no new draft can be started. The client sees draft pictures with a watermark. Once a draft is approved
+# the **production files** are added (clean, full quality); the client gets them, and the approved draft without the watermark, on delivery.
+# **References** can come from anyone on the task: the client, the coordinator, the supervisor and the person doing the work.
+
+UPLOAD_KINDS = ('edit', 'reference', 'final')
+WORK_STAGES = ('editing', 'revision_in_progress', 'changes_internal')      # a draft is being made
+PRODUCTION_STAGES = ('approved', 'scheduled')                              # the approved draft is turned into the production files
+
+
+def draft_word(a) -> str:
+    return f'Draft {a.drafts_sent}' if a.drafts_sent else ''
+
 
 def _upload_rights(a, actor, kind: str) -> set:
-    """Who may add what. The assignee (or a coordinator) adds edits while the work is being done; a coordinator adds references any time,
-    and the client may add their own references until it is finished. Never touches the original."""
-    if kind not in ('edit', 'reference'):
+    """Who may add what, and when. Never touches the original."""
+    if kind not in UPLOAD_KINDS:
         raise WorkError('Choose what kind of file this is.')
     kinds = actor_kinds(actor, a)
     if a.archived_at:
         raise WorkError(f'This {noun(a)} was removed. Restore it first.')
     if kind == 'edit':
         if not kinds & {'E', 'C'}:
-            permissions.denied(actor, MODULE, 'edit', detail=f'upload edit on {a}')
-        if a.status not in ('editing', 'revision_in_progress') and not ('C' in kinds and a.status in ('internal_review', 'changes_internal')):
+            permissions.denied(actor, MODULE, 'edit', detail=f'upload draft on {a}')
+        if a.status not in WORK_STAGES:
             raise WorkError('Start editing first. Edited photos can only be added while the photo is being edited.' if a.category == 'photo_edit'
-                            else 'Start work first. Finished work can only be added while it is being worked on.')
+                            else 'Start work first. A draft can only be added while it is being worked on.')
+        if a.drafts_sent >= a.draft_limit:
+            raise WorkError(f'Draft {a.draft_limit} was the last draft allowed for this {noun(a)}. Ask a supervisor to allow another one.')
+    elif kind == 'final':
+        if not kinds & {'E', 'C'}:
+            permissions.denied(actor, MODULE, 'edit', detail=f'upload production file on {a}')
+        if a.status not in PRODUCTION_STAGES:
+            raise WorkError('Production files are added once a draft has been approved.')
     else:
-        if 'C' not in kinds and not ('K' in kinds and a.status not in ('delivered', 'cancelled')):
+        finished = a.status in ('delivered', 'cancelled')
+        if 'C' not in kinds and not (kinds & {'E', 'K'} and not finished):
             permissions.denied(actor, MODULE, 'edit', detail=f'upload reference on {a}')
     return kinds
 
 
-def _label_for(a, kind: str) -> str:
-    if kind == 'edit':
-        edits = a.versions.filter(kind='edit').count()
-        return 'First edit' if edits == 0 else f'Revision {edits}'
-    return 'Reference'
+def _label_for(a, kind: str, position=None, total=None) -> str:
+    """Draft 2, or Draft 2 · 1 of 3 when several files of one draft are sent together. Production file, Reference."""
+    base = {'edit': f'Draft {a.open_draft}', 'final': 'Production file'}.get(kind, 'Reference')
+    try:
+        position, total = int(position), int(total)
+    except (TypeError, ValueError):
+        return base
+    return f'{base} · {position} of {total}' if kind in ('edit', 'final') and 1 <= position <= total and total > 1 else base
+
+
+def _visible_to_client(a, kinds, kind: str, share: bool) -> bool:
+    """A draft reaches the client when it is sent to them, a production file when the work is delivered. A reference from the client is
+    theirs; one from the team is shared only when the person adding it chooses so."""
+    if kind != 'reference' or not a.has_client_step:
+        return False
+    return 'K' in kinds or bool(share)
+
+
+def _same_as_earlier(a, sha256: str):
+    if not sha256:
+        return None
+    return a.versions.filter(kind='edit', sha256=sha256, draft__lt=a.open_draft).order_by('draft').first()
 
 
 def _finish_version(a, actor, kinds, v, kind: str, label: str, note: str):
     who = name_of(actor)
     client_side = 'K' in kinds and 'C' not in kinds
-    ev = _event(a.requirement, 'version', actor, f'{who} uploaded {label.lower()} ({a.number}, version {v.number}).' + (f' Note: {note}' if note else ''),
-                task=a, visibility='client' if client_side else 'internal', client_summary='You added a file.' if client_side else '', version=v,
+    shared_ref = kind == 'reference' and v.client_visible and not client_side
+    ev = _event(a.requirement, 'version', actor, f'{who} uploaded {label[:1].lower() + label[1:]} ({a.number}, version {v.number}).' + (f' Note: {note}' if note else ''),
+                task=a, visibility='client' if (client_side or shared_ref) else 'internal',
+                client_summary='You added a file.' if client_side else ('A reference was added for you to see.' if shared_ref else ''), version=v,
                 new=label, reason=note)
-    audit.log('work.version', a, actor=actor, changes={'version': v.number, 'kind': kind, 'size': v.size, 'name': v.original_name})
+    audit.log('work.version', a, actor=actor, changes={'version': v.number, 'kind': kind, 'size': v.size, 'name': v.original_name, 'draft': v.draft})
     return ev
 
 
-def upload_version(task, actor, upload, *, kind: str = 'edit', note: str = '', send_for_review: bool = False, label: str | None = None) -> WorkVersion:
-    """An edited version (assignee or coordinator) or a reference (coordinator or the client). A photo is checked and given a thumbnail;
-    a video or document is stored as it is. `label` names one image of a batch ("Image 2 of 5") so they are not shown as revisions."""
+def _after_upload(a, actor, kind, v, ev, note, send_for_review):
+    if kind == 'reference':
+        people = [a.assignee] if a.assignee_id else []
+        if 'K' in actor_kinds(actor, a) or a.assignee_id == getattr(actor, 'pk', None):
+            people += coordinators_for(a)
+        _tell(people, actor, f'Reference added to {a.number}', note, a, ev, 'work_reference')
+    elif kind == 'final':
+        _tell(coordinators_for(a), actor, f'Production files added to {a.number}', f'{a.title}. Check them and deliver.', a, ev, 'work_production')
+    if v.kind == 'edit' and a.has_client_step and v.is_image:
+        try:
+            ensure_proof(v)                      # made now so the client's page opens quickly; made again later if this fails
+        except Exception:
+            logger.exception('Could not make the watermarked copy of %s', v.pk)
+    if send_for_review and kind == 'edit':
+        transition(a, 'internal_review', actor)
+
+
+def upload_version(task, actor, upload, *, kind: str = 'edit', note: str = '', send_for_review: bool = False, position=None, total=None,
+                   share: bool = False) -> WorkVersion:
+    """A file for a task: a draft (the person doing it or a coordinator), a production file once a draft is approved, or a reference
+    (anyone on the task). A photo is checked and given a thumbnail; a video or document is stored as it is."""
     if storage.is_big(getattr(upload, 'name', '')):
-        return upload_big(task, actor, upload, kind=kind, note=note, send_for_review=send_for_review)
+        return upload_big(task, actor, upload, kind=kind, note=note, send_for_review=send_for_review, position=position, total=total, share=share)
     processed = storage.process(upload)
     with transaction.atomic():
         a = _lock(task)
         kinds = _upload_rights(a, actor, kind)
-        label = (label or '')[:60] or _label_for(a, kind)
-        v = _store(task=a, processed=processed, kind=kind, label=label, actor=actor, client_visible=(kind == 'reference' and 'K' in kinds), note=note)
+        if kind == 'edit':
+            earlier = _same_as_earlier(a, processed.sha256)
+            if earlier is not None:
+                raise WorkError(f'{getattr(upload, "name", "This file")} is the same file as Draft {earlier.draft}, which was already sent. Upload the changed version.')
+        label = _label_for(a, kind, position, total)
+        v = _store(task=a, processed=processed, kind=kind, label=label, actor=actor, client_visible=_visible_to_client(a, kinds, kind, share), note=note,
+                   draft=a.open_draft if kind == 'edit' else None)
         ev = _finish_version(a, actor, kinds, v, kind, label, note)
-    if kind == 'reference' and a.assignee_id:
-        _tell([a.assignee], actor, f'Reference added to {a.number}', note, a, ev, 'work_reference')
-    if send_for_review and kind == 'edit':
-        transition(a, 'internal_review', actor)
+    _after_upload(a, actor, kind, v, ev, note, send_for_review)
     return v
 
 
@@ -1195,25 +1407,18 @@ def add_task_file(task, actor, upload) -> WorkVersion:
                                           original_name=name[:255], mime_type=mime, size=len(data), sha256='', client_visible=True, uploaded_by=actor)
 
 
-def _register_big(a, actor, kinds, *, kind: str, key: str, name: str, mime: str, size: int, note: str):
+def _register_big(a, actor, kinds, *, kind: str, key: str, name: str, mime: str, size: int, note: str, position=None, total=None, share=False):
     last = a.versions.order_by('-number').first()
     number = (last.number if last else 0) + 1
-    label = _label_for(a, kind)
+    label = _label_for(a, kind, position, total)
     v = WorkVersion.objects.create(task=a, kind=kind, number=number, label=label, storage_key=key, original_name=name[:255], mime_type=mime,
-                                   size=size, sha256='', note=note[:500], client_visible=(kind == 'reference' and 'K' in kinds), uploaded_by=actor)
+                                   size=size, sha256='', note=note[:500], client_visible=_visible_to_client(a, kinds, kind, share), uploaded_by=actor,
+                                   draft=a.open_draft if kind == 'edit' else None)
     return v, label
 
 
-def _after_big(a, actor, kinds, v, label, kind, note, send_for_review):
-    with transaction.atomic():
-        ev = _finish_version(a, actor, kinds, v, kind, label, note)
-    if kind == 'reference' and a.assignee_id:
-        _tell([a.assignee], actor, f'Reference added to {a.number}', note, a, ev, 'work_reference')
-    if send_for_review and kind == 'edit':
-        transition(a, 'internal_review', actor)
-
-
-def upload_big(task, actor, upload, *, kind: str = 'edit', note: str = '', send_for_review: bool = False) -> WorkVersion:
+def upload_big(task, actor, upload, *, kind: str = 'edit', note: str = '', send_for_review: bool = False, position=None, total=None,
+               share: bool = False) -> WorkVersion:
     """A video or document sent through the CRM itself (used when there is no S3 bucket, and for small files)."""
     name = getattr(upload, 'name', '') or 'file'
     mime, ext = storage.check_big(name, getattr(upload, 'size', 0), direct=False)
@@ -1225,8 +1430,9 @@ def upload_big(task, actor, upload, *, kind: str = 'edit', note: str = '', send_
         kinds = _upload_rights(a, actor, kind)
         key = storage.big_key(a.pk, a.client_id or 'internal', ext)
         storage.get_storage().put(key, data, mime)
-        v, label = _register_big(a, actor, kinds, kind=kind, key=key, name=name, mime=mime, size=len(data), note=note)
-    _after_big(a, actor, kinds, v, label, kind, note, send_for_review)
+        v, label = _register_big(a, actor, kinds, kind=kind, key=key, name=name, mime=mime, size=len(data), note=note, position=position, total=total, share=share)
+        ev = _finish_version(a, actor, kinds, v, kind, label, note)
+    _after_upload(a, actor, kind, v, ev, note, send_for_review)
     return v
 
 
@@ -1250,7 +1456,7 @@ def begin_upload(task, actor, *, name: str, size, kind: str = 'edit') -> dict:
     return {'mode': 's3', 'url': post['url'], 'fields': post['fields'], 'token': token}
 
 
-def finish_upload(task, actor, token: str, *, note: str = '', send_for_review: bool = False) -> WorkVersion:
+def finish_upload(task, actor, token: str, *, note: str = '', send_for_review: bool = False, share: bool = False) -> WorkVersion:
     """Step two. The browser says the file is in the bucket; we check it is really there, the right size and the right kind of file,
     and only then add it to the task. A file that fails is removed from the bucket."""
     from django.core import signing
@@ -1282,9 +1488,39 @@ def finish_upload(task, actor, token: str, *, note: str = '', send_for_review: b
     with transaction.atomic():
         a = _lock(task)
         kinds = _upload_rights(a, actor, kind)
-        v, label = _register_big(a, actor, kinds, kind=kind, key=key, name=name, mime=storage.BIG_TYPES[ext], size=info['size'], note=note)
-    _after_big(a, actor, kinds, v, label, kind, note, send_for_review)
+        v, label = _register_big(a, actor, kinds, kind=kind, key=key, name=name, mime=storage.BIG_TYPES[ext], size=info['size'], note=note, share=share)
+        ev = _finish_version(a, actor, kinds, v, kind, label, note)
+    _after_upload(a, actor, kind, v, ev, note, send_for_review)
     return v
+
+
+# ---------------------------------------------------------------- what the client is shown: watermarked drafts
+
+def proof_text(v) -> str:
+    from crm.models import CompanySettings
+    name = CompanySettings.get().display_name or 'Preview'
+    return f'{name} · Draft {v.draft} · Preview' if v.draft else f'{name} · Preview'
+
+
+def needs_proof(user, v) -> bool:
+    """Does this person get the watermarked copy of this file? A client does, for every draft picture, until the work is delivered;
+    after that only the approved draft comes clean. Drafts that were not chosen stay watermarked. The team always sees the clean file."""
+    if not permissions.is_client(user) or v.kind != 'edit' or not v.is_image:
+        return False
+    return not (v.is_final and v.task.status == 'delivered')
+
+
+def ensure_proof(v) -> str:
+    """The watermarked copy of a draft picture, made the first time it is needed and kept."""
+    if v.proof_key:
+        return v.proof_key
+    store = storage.get_storage()
+    data = store.read(v.preview_key or v.storage_key)
+    key = storage.new_key(v.task_id, v.task.client_id or 'internal', v.number, 'jpg', proof=True)
+    store.put(key, storage.make_proof(data, proof_text(v)), 'image/jpeg')
+    WorkVersion.objects.filter(pk=v.pk).update(proof_key=key)
+    v.proof_key = key
+    return key
 
 
 def replace_original(task, actor, upload, *, reason: str) -> WorkVersion:
@@ -1843,8 +2079,10 @@ def intervene(task, to: str, actor, *, reason: str) -> WorkTask:
         if to in NEEDS_EDIT and edit is None and a.has_client_step:
             raise WorkError('Nothing has been made yet, so there is nothing to send for review.')
         now = timezone.now()
+        if to in NEEDS_EDIT:
+            _seal_draft(a)
         if to == 'client_review':
-            WorkVersion.objects.filter(pk=edit.pk).update(client_visible=True, shared_at=now)
+            edit = _share_draft(a, now)
             a.client_wait_since = now
         elif frm == 'client_review':
             a.client_wait_since = None
@@ -1857,7 +2095,7 @@ def intervene(task, to: str, actor, *, reason: str) -> WorkTask:
         if a.supervisor_id is None:
             a.supervisor = actor
         a.status, a.status_changed_at = to, now
-        a.save(update_fields=['status', 'status_changed_at', 'resume_status', 'client_wait_since', 'supervisor', 'updated_at'])
+        a.save(update_fields=['status', 'status_changed_at', 'resume_status', 'client_wait_since', 'supervisor', 'drafts_sent', 'updated_at'])
         client_visible = to in CLIENT_SEES and a.has_client_step
         ev = _event(a.requirement, 'intervention', actor,
                     f'{name_of(actor)} stepped in and moved it from "{STATUS_LABELS[frm]}" to "{STATUS_LABELS[to]}". Reason: {reason}',

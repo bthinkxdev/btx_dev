@@ -201,9 +201,10 @@ def record_approval(task, actor, kinds, decision: str, reason: str, evidence: di
     key = name = mime = ''
     if on_behalf and evidence.get('file') is not None:
         key, name, mime = _store_evidence(task, evidence['file'])
-    shared = task.versions.filter(kind='edit', client_visible=True).order_by('-number').first()
+    shared = (task.draft_files().filter(client_visible=True).first() if task.drafts_sent else None) or \
+        task.versions.filter(kind='edit', client_visible=True).order_by('-number').first()
     approval = WorkApproval.objects.create(
-        task=task, version=shared, decision=decision, channel=channel, on_behalf=on_behalf, recorded_by=actor,
+        task=task, version=shared, draft=task.drafts_sent or None, decision=decision, channel=channel, on_behalf=on_behalf, recorded_by=actor,
         given_by_name=((evidence.get('given_by') or '').strip()[:150] if on_behalf else svc.name_of(actor)), note=(reason or '')[:2000],
         evidence_key=key, evidence_name=name, evidence_mime=mime)
     audit.log('work.approval', task, actor=actor, changes={'decision': decision, 'channel': channel, 'on_behalf': on_behalf, 'evidence': bool(key)})

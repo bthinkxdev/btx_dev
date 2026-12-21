@@ -164,10 +164,56 @@ def process(upload) -> Processed:
                      sha256=hashlib.sha256(data).hexdigest(), preview=preview)
 
 
-def new_key(task_pk: int, client_pk: int, number: int, ext: str, *, thumb: bool = False, preview: bool = False) -> str:
+PROOF_SIZE = 1600              # a watermarked draft is big enough to judge on any screen, too small to print or publish well
+FONT_PATHS = ('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 'C:/Windows/Fonts/arialbd.ttf')
+
+
+def _font(size: int):
+    from PIL import ImageFont
+    for path in FONT_PATHS:
+        try:
+            return ImageFont.truetype(path, size)
+        except OSError:
+            continue
+    return ImageFont.load_default(size=size)
+
+
+def make_proof(data: bytes, text: str) -> bytes:
+    """A watermarked copy of a draft picture for the client: smaller than the original, with the text repeated diagonally across the
+    whole picture so it cannot be cropped away. The original is never touched."""
+    from PIL import Image, ImageDraw, ImageOps
+    try:
+        import pillow_heif
+        pillow_heif.register_heif_opener()
+    except ImportError:
+        pass
+    Image.MAX_IMAGE_PIXELS = MAX_PIXELS
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
+    img.thumbnail((PROOF_SIZE, PROOF_SIZE))
+    img = img.convert('RGBA')
+    w, h = img.size
+    size = max(14, min(w, h) // 18)
+    font = _font(size)
+    mark = Image.new('RGBA', (w * 2, h * 2), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(mark)
+    box = draw.textbbox((0, 0), text, font=font)
+    text_w, text_h = max(1, box[2] - box[0]), max(1, box[3] - box[1])
+    step_x, step_y = int(text_w * 1.6), int(text_h * 6)              # spaced out: the design stays easy to judge, the mark cannot be cropped off
+    for row, y in enumerate(range(0, h * 2, step_y)):
+        for x in range(-(row % 2) * step_x // 2, w * 2, step_x):
+            draw.text((x, y), text, font=font, fill=(255, 255, 255, 85), stroke_width=max(1, size // 20), stroke_fill=(0, 0, 0, 45))
+    mark = mark.rotate(30, resample=Image.BICUBIC)
+    left, top = (mark.width - w) // 2, (mark.height - h) // 2
+    img = Image.alpha_composite(img, mark.crop((left, top, left + w, top + h))).convert('RGB')
+    out = io.BytesIO()
+    img.save(out, 'JPEG', quality=82, optimize=True)
+    return out.getvalue()
+
+
+def new_key(task_pk: int, client_pk: int, number: int, ext: str, *, thumb: bool = False, preview: bool = False, proof: bool = False) -> str:
     """A key nobody can guess, laid out so one client's files are always under their own folder."""
     token = secrets.token_hex(6)
-    suffix = f'-{token}-thumb.jpg' if thumb else (f'-{token}-view.jpg' if preview else f'-{token}.{ext}')
+    suffix = f'-{token}-thumb.jpg' if thumb else (f'-{token}-view.jpg' if preview else (f'-{token}-proof.jpg' if proof else f'-{token}.{ext}'))
     return f'client-{client_pk}/task-{task_pk}/v{number}{suffix}'
 
 

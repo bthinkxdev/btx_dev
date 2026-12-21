@@ -369,7 +369,7 @@ class WorkflowTests(StudioBase):
         svc.transition(a, 'editing', self.editor)
         v = svc.upload_version(a, self.editor, photo('e1.jpg', color=(0, 99, 0)), note='first pass', send_for_review=True)
         a.refresh_from_db()
-        self.assertEqual((a.status, v.label, v.kind, v.client_visible), ('internal_review', 'First edit', 'edit', False))
+        self.assertEqual((a.status, v.label, v.kind, v.client_visible, v.draft, a.drafts_sent), ('internal_review', 'Draft 1', 'edit', False, 1, 1))
         # The client must not see the edit yet.
         self.assertEqual(self.web(self.client_user).get(reverse('crm:studio_file', args=[v.pk])).status_code, 404)
         svc.transition(a, 'client_review', self.u['sales'])
@@ -379,7 +379,7 @@ class WorkflowTests(StudioBase):
         svc.approve(a, self.client_user)
         a.refresh_from_db()
         v.refresh_from_db()
-        self.assertEqual((a.status, v.is_final, v.label), ('approved', True, 'Final'))
+        self.assertEqual((a.status, v.is_final, v.label), ('approved', True, 'Draft 1'))
         svc.transition(a, 'delivered', self.u['sales'])
         a.refresh_from_db()
         self.assertEqual(a.status, 'delivered')
@@ -400,7 +400,7 @@ class WorkflowTests(StudioBase):
         with self.assertRaises(svc.WorkError):                              # nothing new uploaded yet
             svc.transition(a, 'internal_review', self.editor)
         v2 = svc.upload_version(a, self.editor, photo('e2.jpg', color=(250, 0, 0)), send_for_review=True)
-        self.assertEqual(v2.label, 'Revision 1')
+        self.assertEqual((v2.label, v2.draft), ('Draft 2', 2))
         svc.transition(a, 'client_review', self.u['sales'])
         svc.approve(a, self.client_user)
         a.refresh_from_db()
@@ -523,7 +523,7 @@ class WorkflowTests(StudioBase):
             a.refresh_from_db()
             self.assertEqual(a.status, 'internal_review' if i == 3 else 'editing')
         self.assertEqual(list(a.versions.filter(kind='edit').order_by('number').values_list('label', flat=True)),
-                         ['Image 1 of 3', 'Image 2 of 3', 'Image 3 of 3'])
+                         ['Draft 1 · 1 of 3', 'Draft 1 · 2 of 3', 'Draft 1 · 3 of 3'])
 
     def test_a_refused_photo_in_a_batch_answers_with_the_reason_not_a_redirect(self):
         a = self.tasks(self.submit(n=1))[0]

@@ -44,10 +44,12 @@ function bigUploader(cfg) {
       var note = (form.querySelector('[name=note]') || {}).value || '';
       var review = form.querySelector('[name=send_for_review]');
       var sendForReview = !!(review && review.checked && kind === 'edit');
+      var shareEl = form.querySelector('[name=share]'), share = !!(shareEl && shareEl.checked && kind === 'reference');
       this.busy = true; this.cancelled = false; this.total = list.length; this.pct = 0;
       for (var i = 0; i < list.length; i++) {
         this.position = i + 1; this.name = list[i].name; this.pct = 0;
         var fields = { kind: kind, position: i + 1, total: list.length };
+        if (share) { fields.share = '1'; }
         if (i === 0 && note) { fields.note = note; }                                           // said once, not on every photo
         if (i === list.length - 1 && sendForReview) { fields.send_for_review = '1'; }          // only after the last one is in
         var res = await this.sendPhoto(list[i], fields);
@@ -100,6 +102,8 @@ function bigUploader(cfg) {
           var fin = new FormData();
           fin.append('token', begin.token); fin.append('note', note);
           if (review && review.checked && kind === 'edit') { fin.append('send_for_review', '1'); }
+          var shareBox = form.querySelector('[name=share]');
+          if (shareBox && shareBox.checked && kind === 'reference') { fin.append('share', '1'); }
           var r2 = await fetch(cfg.finish, { method: 'POST', body: fin, headers: { 'X-CSRFToken': self.token(), 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' });
           var out = await r2.json();
           if (!r2.ok) { self.fail(out.error || 'The file arrived but could not be added.'); return; }

@@ -368,7 +368,7 @@ class ServerUploadTests(DeliveryBase):
         task, who = self.working('video')
         v = svc.upload_version(task, who, mp4(), note='First cut', send_for_review=True)
         self.assertEqual((v.kind, v.media, v.mime_type, v.thumb_key, v.is_image), ('edit', 'video', 'video/mp4', '', False))
-        self.assertEqual((v.original_name, v.label, v.client_visible), ('cut.mp4', 'First edit', False))
+        self.assertEqual((v.original_name, v.label, v.client_visible, v.draft), ('cut.mp4', 'Draft 1', False, 1))
         self.assertTrue(storage.get_storage().exists(v.storage_key))
         task.refresh_from_db()
         self.assertEqual(task.status, 'internal_review')
@@ -396,7 +396,8 @@ class ServerUploadTests(DeliveryBase):
         self.assertEqual([x.pk for x in svc.versions_for(self.client_user, task)], [v.pk])
         ev = task.events.filter(kind='version').latest('id')
         self.assertEqual(ev.visibility, 'client')                             # the client sees their own addition in the timeline
-        self.assertTrue(Notification.objects.filter(event_type='work_reference').count() == 0)   # nobody is assigned yet, so nobody is told
+        told = set(Notification.objects.filter(event_type='work_reference').values_list('user_id', flat=True))
+        self.assertEqual(told, {self.u['sales'].pk})                          # nobody is assigned yet: the coordinator is told
 
     def test_a_client_cannot_add_finished_work_or_touch_another_clients_task(self):
         task = self.request('creative').tasks.get()
