@@ -100,7 +100,7 @@ def _save(d: Deliverable, actor, *fields: str):
 
 
 def _lock(pk: int) -> Deliverable:
-    return Deliverable.objects.select_for_update().select_related('plan', 'client', 'assignee').get(pk=pk)
+    return Deliverable.objects.select_for_update(of=('self',)).select_related('plan', 'client', 'assignee').get(pk=pk)
 
 
 def _name(user) -> str:

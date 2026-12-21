@@ -40,7 +40,7 @@ def can_manage(user, task) -> bool:
 
 
 def _lock_ad(ad):
-    return AdRecord.objects.select_for_update().select_related('task', 'task__client', 'task__requirement').get(pk=ad.pk)
+    return AdRecord.objects.select_for_update(of=('self',)).select_related('task', 'task__client', 'task__requirement').get(pk=ad.pk)
 
 
 def _need_manage(actor, task):

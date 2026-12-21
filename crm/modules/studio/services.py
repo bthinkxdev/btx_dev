@@ -416,7 +416,7 @@ def _tell(users: Iterable, actor, title: str, body: str, task, event, event_type
 
 
 def _lock(task) -> WorkTask:
-    return WorkTask.objects.select_for_update().select_related('client', 'client__owner', 'requirement', 'assignee', 'coordinator').get(pk=task.pk)
+    return WorkTask.objects.select_for_update(of=('self',)).select_related('client', 'client__owner', 'requirement', 'assignee', 'coordinator').get(pk=task.pk)
 
 
 # ---------------------------------------------------------------- storing files
@@ -510,7 +510,7 @@ def submit(requirement, actor, note: str = '', *, auto: bool = False) -> Require
     """Send the batch. Numbers are given now (so abandoned drafts leave no gaps), every photo gets its own record and
     timeline, the client's person is told, and so are HR and the owners."""
     with transaction.atomic():
-        requirement = Requirement.objects.select_for_update().select_related('client', 'client__owner').get(pk=requirement.pk)
+        requirement = Requirement.objects.select_for_update(of=('self',)).select_related('client', 'client__owner').get(pk=requirement.pk)
         if requirement.submitted_at is not None:
             return requirement
         if not auto and requirement.submitted_by_id != actor.pk and not permissions.is_super_admin(actor):
@@ -710,7 +710,7 @@ def send_deliverable_to_studio(d, actor, *, system: bool = False) -> WorkTask:
     `system` is the monthly job doing it for the account owner."""
     from crm.models import Deliverable
     with transaction.atomic():
-        d = Deliverable.objects.select_for_update().select_related('client', 'plan', 'plan__account_owner', 'assignee').get(pk=d.pk)
+        d = Deliverable.objects.select_for_update(of=('self',)).select_related('client', 'plan', 'plan__account_owner', 'assignee').get(pk=d.pk)
         if not d.is_open:
             raise WorkError('This is already closed.')
         if studio_room_for(d) <= 0:
@@ -1316,7 +1316,7 @@ def add_task(requirement, actor, upload) -> WorkTask:
     """Add a photo to a batch that was already sent (for example one the client sent over WhatsApp)."""
     processed = storage.process(upload)
     with transaction.atomic():
-        requirement = Requirement.objects.select_for_update().select_related('client', 'client__owner').get(pk=requirement.pk)
+        requirement = Requirement.objects.select_for_update(of=('self',)).select_related('client', 'client__owner').get(pk=requirement.pk)
         if requirement.submitted_at is None:
             raise WorkError('This batch has not been sent yet.')
         if requirement.category != 'photo_edit':

@@ -148,7 +148,7 @@ def decide(extra: WorkExtra, actor, decision: str, note: str = '') -> WorkExtra:
         raise svc.WorkError('Choose whether this is a chargeable extra or done at no charge.')
     note = (note or '').strip()
     with transaction.atomic():
-        e = WorkExtra.objects.select_for_update().select_related('task', 'task__client', 'task__requirement').get(pk=extra.pk)
+        e = WorkExtra.objects.select_for_update(of=('self',)).select_related('task', 'task__client', 'task__requirement').get(pk=extra.pk)
         if not can_decide(actor, e.task):
             permissions.denied(actor, MODULE, 'approve', detail=f'decide extra on {e.task}')
         if e.status == decision:

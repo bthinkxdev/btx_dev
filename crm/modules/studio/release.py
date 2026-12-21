@@ -119,7 +119,7 @@ def schedule(task, actor, *, channel: str, planned_at=None, note: str = '') -> W
 
 
 def _pub(pub):
-    return WorkPublication.objects.select_for_update().select_related('task').get(pk=pub.pk)
+    return WorkPublication.objects.select_for_update(of=('self',)).select_related('task').get(pk=pub.pk)
 
 
 def mark_published(pub, actor, *, url: str = '', note: str = '') -> WorkPublication:
