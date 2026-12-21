@@ -772,7 +772,9 @@ def _act_simple(to, message, reason_field=None):
 def _act_upload(request, a):
     kind = request.POST.get('kind', 'edit')
     note = request.POST.get('note', '')
-    svc.upload_version(a, request.user, _upload_of(request), kind=kind, note=note,
+    position, total = request.POST.get('position', ''), request.POST.get('total', '')
+    label = f'Image {position} of {total}' if kind == 'edit' and position.isdigit() and total.isdigit() and int(total) > 1 else None
+    svc.upload_version(a, request.user, _upload_of(request), kind=kind, note=note, label=label,
                        send_for_review=bool(request.POST.get('send_for_review')) and kind == 'edit')
     return 'Uploaded and sent for review.' if request.POST.get('send_for_review') and kind == 'edit' else 'Uploaded.'
 
@@ -1019,10 +1021,18 @@ def action(request, pk, verb):
     fn = ACTIONS.get(verb)
     if fn is None:
         raise Http404
+    # Several photos are sent one by one by the page, which needs a plain answer for each instead of a redirect.
+    one_by_one = verb == 'upload' and request.headers.get('X-Requested-With') == 'XMLHttpRequest'
     try:
-        messages.success(request, fn(request, task))
+        done = fn(request, task)
     except (svc.WorkError, storage.WorkFileError) as exc:
+        if one_by_one:
+            return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
         messages.error(request, str(exc))
+    else:
+        if one_by_one:
+            return JsonResponse({'ok': True, 'message': done})
+        messages.success(request, done)
     back = request.POST.get('next', '')
     if back.startswith(reverse('crm:studio_mine')) and not _is_client(request):     # pressed on a row in My tasks: stay there
         fresh = _asset(request, task.pk)

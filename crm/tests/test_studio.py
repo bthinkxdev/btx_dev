@@ -508,6 +508,32 @@ class WorkflowTests(StudioBase):
         self.assertEqual(a[0].priority, 'urgent')
         self.assertEqual(a[0].deadline, india.today() + timedelta(days=3))
 
+    def test_several_photos_sent_one_by_one_are_each_kept_and_only_the_last_asks_for_review(self):
+        a = self.tasks(self.submit(n=1))[0]
+        ed = self.web(self.editor)
+        self.web(self.u['sales']).post(reverse('crm:studio_action', args=[a.pk, 'assign']), {'assignee': self.editor.pk, 'priority': 'normal', 'deadline': ''})
+        ed.post(reverse('crm:studio_action', args=[a.pk, 'start']))
+        url = reverse('crm:studio_action', args=[a.pk, 'upload'])
+        ajax = {'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
+        for i in (1, 2, 3):
+            r = ed.post(url, {'file': photo(f'w{i}.jpg', color=(i, 9, 9)), 'kind': 'edit', 'position': i, 'total': 3,
+                              'send_for_review': '1' if i == 3 else ''}, **ajax)
+            self.assertEqual(r.status_code, 200)
+            self.assertTrue(r.json()['ok'])
+            a.refresh_from_db()
+            self.assertEqual(a.status, 'internal_review' if i == 3 else 'editing')
+        self.assertEqual(list(a.versions.filter(kind='edit').order_by('number').values_list('label', flat=True)),
+                         ['Image 1 of 3', 'Image 2 of 3', 'Image 3 of 3'])
+
+    def test_a_refused_photo_in_a_batch_answers_with_the_reason_not_a_redirect(self):
+        a = self.tasks(self.submit(n=1))[0]
+        self.web(self.u['sales']).post(reverse('crm:studio_action', args=[a.pk, 'assign']), {'assignee': self.editor.pk, 'priority': 'normal', 'deadline': ''})
+        r = self.web(self.editor).post(reverse('crm:studio_action', args=[a.pk, 'upload']), {'file': photo('w.jpg'), 'kind': 'edit'},
+                                       HTTP_X_REQUESTED_WITH='XMLHttpRequest')      # work has not been started yet
+        self.assertEqual(r.status_code, 400)
+        self.assertFalse(r.json()['ok'])
+        self.assertIn('Start', r.json()['error'])
+
     def test_every_action_through_the_pages_works_for_the_right_person(self):
         a = self.tasks(self.submit(n=1))[0]
         co, ed, cl = self.web(self.u['sales']), self.web(self.editor), self.web(self.client_user)

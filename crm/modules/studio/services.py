@@ -1147,16 +1147,16 @@ def _finish_version(a, actor, kinds, v, kind: str, label: str, note: str):
     return ev
 
 
-def upload_version(task, actor, upload, *, kind: str = 'edit', note: str = '', send_for_review: bool = False) -> WorkVersion:
+def upload_version(task, actor, upload, *, kind: str = 'edit', note: str = '', send_for_review: bool = False, label: str | None = None) -> WorkVersion:
     """An edited version (assignee or coordinator) or a reference (coordinator or the client). A photo is checked and given a thumbnail;
-    a video or document is stored as it is."""
+    a video or document is stored as it is. `label` names one image of a batch ("Image 2 of 5") so they are not shown as revisions."""
     if storage.is_big(getattr(upload, 'name', '')):
         return upload_big(task, actor, upload, kind=kind, note=note, send_for_review=send_for_review)
     processed = storage.process(upload)
     with transaction.atomic():
         a = _lock(task)
         kinds = _upload_rights(a, actor, kind)
-        label = _label_for(a, kind)
+        label = (label or '')[:60] or _label_for(a, kind)
         v = _store(task=a, processed=processed, kind=kind, label=label, actor=actor, client_visible=(kind == 'reference' and 'K' in kinds), note=note)
         ev = _finish_version(a, actor, kinds, v, kind, label, note)
     if kind == 'reference' and a.assignee_id:
