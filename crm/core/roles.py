@@ -200,6 +200,17 @@ ROLE_TEMPLATES = [
         'field_groups': [],
     },
     {
+        # Given IN ADDITION to Developer / Designer / Tester, for a developer or tester who also plans and hands out their team's work.
+        'code': 'team_lead', 'name': 'Team Lead (creates and assigns team work)', 'home': 'crm:my_day',
+        'description': 'Creates tasks and gives them to people in their own team, in the Task Centre and in the task list. Cannot approve finished '
+                       'work, step in on others, or see other teams.',
+        'grants': _grant(
+            studio={'view': 'team', 'create': 'team', 'edit': 'team', 'assign': 'team'},
+            tasks={'view': 'team', 'create': 'team', 'edit': 'team', 'assign': 'team'},
+        ),
+        'field_groups': [],
+    },
+    {
         'code': 'business_manager', 'name': 'Business Manager (AI)', 'home': 'crm:dashboard_owner',
         'description': 'Service-account role for the MCP server: create, view and edit business records '
                        'company-wide. No delete, approve, override or configure. Accounting, banking and '

@@ -345,3 +345,37 @@ class BusyDatabaseTests(CrmTestCase):
         with connection.cursor() as c:
             c.execute('PRAGMA busy_timeout')
             self.assertGreaterEqual(c.fetchone()[0], 20000)
+
+
+class TeamLeadTests(CrmTestCase):
+    """A developer or tester can be given the Team Lead role on top of their own, to create and hand out their team's work."""
+
+    def lead(self, name='lead'):
+        from crm.models import Team
+        user = get_user_model().objects.create_user(name, f'{name}@example.test', PASSWORD, first_name=name.capitalize())
+        profile = UserProfile.objects.get_or_create(user=user)[0]
+        profile.roles.set(Role.objects.filter(code__in=('team_member', 'team_lead')))
+        profile.team = Team.objects.get_or_create(name='Development Test')[0]
+        profile.save()
+        permissions.clear_cache(user)
+        return user
+
+    def test_the_role_exists_and_gives_team_scope_only(self):
+        user = self.lead()
+        for module in ('studio', 'tasks'):
+            for action in ('create', 'assign'):
+                self.assertEqual(permissions.get_scope(user, module, action), 'team', (module, action))
+        self.assertIsNone(permissions.get_scope(user, 'studio', 'approve'))        # cannot approve finished work
+        self.assertIsNone(permissions.get_scope(user, 'studio', 'override'))       # cannot step in on others
+        self.assertIsNone(permissions.get_scope(user, 'invoices', 'view'))         # sees nothing outside their work
+
+    def test_a_plain_team_member_still_cannot_create_or_assign(self):
+        dev = self.u['dev']
+        self.assertIsNone(permissions.get_scope(dev, 'studio', 'create'))
+        self.assertIsNone(permissions.get_scope(dev, 'tasks', 'assign'))
+        self.login('dev')
+        self.assertEqual(self.client.get(reverse('crm:studio_new')).status_code, 403)
+
+    def test_a_team_lead_can_open_the_new_task_page(self):
+        self.client.force_login(self.lead())
+        self.assertEqual(self.client.get(reverse('crm:studio_new')).status_code, 200)
