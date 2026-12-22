@@ -11,7 +11,7 @@ from typing import Iterable
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.db import OperationalError, transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Exists, OuterRef, Q
 from django.urls import reverse
 from django.utils import timezone
 
@@ -277,6 +277,28 @@ def tasks_for(user):
 
 # ---------------------------------------------------------------- my tasks: given to me, given out by me, waiting for my approval
 
+NO_PRODUCTION = ('photo_edit', 'meeting')     # the approved photo is the result; a meeting has nothing to hand over
+
+
+def _has_production():
+    return Exists(WorkVersion.objects.filter(task=OuterRef('pk'), kind='final'))
+
+
+def needs_production_q() -> Q:
+    """Approved client work still waiting for its production files: it stays on the designer's list until they are in."""
+    return Q(status='approved', client__isnull=False) & ~Q(category__in=NO_PRODUCTION) & ~_has_production()
+
+
+def ready_to_deliver_q() -> Q:
+    """Approved client work with everything in place: the coordinator's next step is to deliver it."""
+    return Q(status='approved', client__isnull=False) & ~Q(category='meeting') & (Q(category='photo_edit') | _has_production())
+
+
+def open_q() -> Q:
+    """Still needs someone: not finished, or approved but without its production files."""
+    return ~Q(status__in=DONE) | needs_production_q()
+
+
 def my_tasks(user, tab: str):
     """The open and finished tasks behind one tab of My tasks. Always inside what the person may see anyway."""
     from django.db.models import Q
@@ -421,7 +443,7 @@ def _lock(task) -> WorkTask:
 
 # ---------------------------------------------------------------- storing files
 
-def _store(task, processed, *, kind, label, actor, client_visible, note='', draft=None) -> WorkVersion:
+def _store(task, processed, *, kind, label, actor, client_visible, note='', draft=None, name='') -> WorkVersion:
     last = task.versions.order_by('-number').first()
     number = (last.number if last else 0) + 1
     folder = task.client_id or 'internal'
@@ -435,7 +457,7 @@ def _store(task, processed, *, kind, label, actor, client_visible, note='', draf
         preview_key = storage.new_key(task.pk, folder, number, 'jpg', preview=True)
         store.put(preview_key, processed.preview, 'image/jpeg')
     return WorkVersion.objects.create(
-        task=task, kind=kind, number=number, label=label, storage_key=key, thumb_key=thumb_key, preview_key=preview_key, original_name=task_title(task),
+        task=task, kind=kind, number=number, label=label, storage_key=key, thumb_key=thumb_key, preview_key=preview_key, original_name=(name or task_title(task))[:255],
         mime_type=processed.mime, size=len(processed.data), width=processed.width, height=processed.height,
         sha256=processed.sha256, note=note[:500], client_visible=client_visible, uploaded_by=actor, draft=draft,
         shared_at=timezone.now() if client_visible and kind == 'edit' else None)
@@ -650,10 +672,17 @@ def transition(task, to: str, actor, *, reason: str = '', note: str = '', _quiet
             WorkVersion.objects.filter(task=a, kind='final').update(client_visible=True, shared_at=now)     # the production files are handed over
         if to == 'approved':
             approved = _current_draft_files(a)
+            if frm == 'client_review':          # a picture the client sent back one by one stays sent back, even if the rest is approved
+                approved = [v for v in approved if v.decision != 'rejected'] or approved
             if approved:
                 WorkVersion.objects.filter(task=a, is_final=True).update(is_final=False)
                 WorkVersion.objects.filter(pk__in=[v.pk for v in approved]).update(is_final=True)
+                if frm == 'client_review':          # approving the draft approves each picture in it that was not decided one by one
+                    WorkVersion.objects.filter(pk__in=[v.pk for v in approved], decision='').update(decision='approved', decided_by=actor, decided_at=now)
             a.client_wait_since = None
+        if to == 'revision_requested' and frm == 'client_review':
+            undecided = [v.pk for v in _current_draft_files(a) if not v.decision]
+            WorkVersion.objects.filter(pk__in=undecided).update(decision='rejected', decision_reason=reason[:2000], decided_by=actor, decided_at=now)
         if to == 'revision_requested':
             a.revision_count += 1
             a.client_wait_since = None
@@ -734,6 +763,56 @@ def category_for_deliverable(d) -> str:
     return DELIVERABLE_CATEGORY.get(d.category, 'other')
 
 
+PLAN_REQUEST = 'Monthly plan'     # who "asked" for a task made from a plan item with the Send to the studio button
+
+
+def _plan_slots(client, category: str, on):
+    """This month's plan items for this kind of studio work: together they are the month's limit."""
+    from crm.models import Deliverable
+    start = on.replace(day=1)
+    end = (start + timedelta(days=32)).replace(day=1)
+    qs = (Deliverable.objects.filter(client=client, plan__status='active', plan_item__auto_studio=True, due_date__gte=start, due_date__lt=end)
+          .exclude(status__in=('cancelled', 'skipped')).order_by('due_date', 'id'))
+    return [d for d in qs if category_for_deliverable(d) == category]
+
+
+def plan_allowance(client, category: str, on=None) -> dict | None:
+    """How many tasks of this kind the client's plan includes this month, and how many are used. None when no plan covers it."""
+    if client is None or category == 'meeting':
+        return None
+    on = on or india.today()
+    slots = _plan_slots(client, category, on)
+    if not slots:
+        return None
+    limit = sum(d.quantity for d in slots)
+    left = sum(studio_room_for(d) for d in slots if d.is_open)
+    return {'limit': limit, 'used': limit - left, 'left': left, 'month': on.strftime('%B'), 'noun': NOUNS.get(category, 'request')}
+
+
+def _count_against_plan(task) -> None:
+    """A task made by hand takes the next free place in this month's plan, so the plan's progress follows the work."""
+    from crm.models import Deliverable
+    for d in _plan_slots(task.client, task.category, india.today()):
+        d = Deliverable.objects.select_for_update(of=('self',)).get(pk=d.pk)
+        if d.is_open and studio_room_for(d) > 0:
+            WorkTask.objects.filter(pk=task.pk).update(deliverable=d)
+            task.deliverable = d
+            from crm.modules.deliverables import services as dsv
+            dsv._event(d, 'studio', f'{task.number} counts towards this.', None)
+            return
+
+
+def plan_line(task) -> str:
+    """One sentence for the person who just made the task: where it stands against the client's plan."""
+    allowance = plan_allowance(task.client, task.category, timezone.localtime(task.created_at).date())
+    if allowance is None:
+        return ''
+    noun_, month = allowance['noun'], allowance['month']
+    if task.deliverable_id:
+        return f' {noun_.capitalize()} {allowance["used"]} of {allowance["limit"]} in the {month} plan.'
+    return f' The {month} plan includes {allowance["limit"]} {noun_}s and all are used, so this one is marked as an extra to decide.'
+
+
 def studio_room_for(d) -> int:
     """How many more studio tasks this promise can still have: one for each unit that is not already covered."""
     live = d.studio_tasks.exclude(status='cancelled').filter(archived_at__isnull=True).count()
@@ -757,7 +836,7 @@ def send_deliverable_to_studio(d, actor, *, system: bool = False) -> WorkTask:
         if len(text) < storage.MIN_NOTE:
             text = f'{d.title}: {text}'.ljust(storage.MIN_NOTE, '.')
         req = create_requirement(client=d.client, actor=actor, category=category_for_deliverable(d), title=d.title, description=text[:4000],
-                                 preferred_deadline=d.due_date, source='other', requested_by='Monthly plan', deliverable=d, skip_brief=True, system=system)
+                                 preferred_deadline=d.due_date, source='other', requested_by=PLAN_REQUEST, deliverable=d, skip_brief=True, system=system)
         task = req.tasks.get()
         from crm.modules.deliverables import services as dsv
         dsv._event(d, 'studio', f'Sent to the studio as {task.number}.', None if system else actor)
@@ -1136,8 +1215,9 @@ def comment(task, actor, body: str = '', *, visibility: str = 'internal', voice=
 # ---------------------------------------------------------------- questions: asked by the person doing the work, answered by the team or the client
 
 def can_ask(user, task) -> bool:
-    """Anyone on the team who is part of this task: the person doing it, a coordinator, a supervisor."""
-    if task.archived_at or task.status in DONE:
+    """Anyone on the team who is part of this task: the person doing it, a coordinator, a supervisor. Open until the work is delivered,
+    so questions can still be asked while the production files are being made."""
+    if task.archived_at or task.status in ('delivered', 'cancelled'):
         return False
     return bool(actor_kinds(user, task) & {'E', 'C', 'S'})
 
@@ -1372,7 +1452,7 @@ def upload_version(task, actor, upload, *, kind: str = 'edit', note: str = '', s
                 raise WorkError(f'{getattr(upload, "name", "This file")} is the same file as Draft {earlier.draft}, which was already sent. Upload the changed version.')
         label = _label_for(a, kind, position, total)
         v = _store(task=a, processed=processed, kind=kind, label=label, actor=actor, client_visible=_visible_to_client(a, kinds, kind, share), note=note,
-                   draft=a.open_draft if kind == 'edit' else None)
+                   draft=a.open_draft if kind == 'edit' else None, name=getattr(upload, 'name', ''))
         ev = _finish_version(a, actor, kinds, v, kind, label, note)
     _after_upload(a, actor, kind, v, ev, note, send_for_review)
     return v
@@ -1502,12 +1582,99 @@ def proof_text(v) -> str:
     return f'{name} · Draft {v.draft} · Preview' if v.draft else f'{name} · Preview'
 
 
+def client_can_download(v) -> bool:
+    """A client downloads only what is theirs to keep: a picture they approved, the final files once delivered, and their own files and
+    the references shared with them. A draft they have not approved can be looked at, watermarked, never downloaded."""
+    if not v.client_visible:
+        return False
+    if v.kind == 'edit':
+        return v.decision == 'approved' or (v.is_final and v.task.status in ('approved', 'scheduled', 'delivered'))
+    return True
+
+
+def can_download(user, v) -> bool:
+    if not version_visible_to(user, v):
+        return False
+    return client_can_download(v) if permissions.is_client(user) else True
+
+
 def needs_proof(user, v) -> bool:
-    """Does this person get the watermarked copy of this file? A client does, for every draft picture, until the work is delivered;
-    after that only the approved draft comes clean. Drafts that were not chosen stay watermarked. The team always sees the clean file."""
+    """Does this person get the watermarked copy of this file? A client does, for every draft picture they have not approved. Once they
+    approve it they see and download the original. The team always sees the original."""
     if not permissions.is_client(user) or v.kind != 'edit' or not v.is_image:
         return False
-    return not (v.is_final and v.task.status == 'delivered')
+    return not client_can_download(v)
+
+
+def can_decide_image(user, v) -> bool:
+    """The client approves, or asks for changes on, each picture of the draft in front of them."""
+    t = v.task
+    if v.kind != 'edit' or not v.client_visible or v.decision or t.status != 'client_review' or t.archived_at:
+        return False
+    if v.pk not in {f.pk for f in _current_draft_files(t)}:
+        return False
+    return 'K' in actor_kinds(user, t)
+
+
+def decide_image(version, actor, decision: str, reason: str = '', suggestion: str = '') -> WorkVersion:
+    """One picture approved, or sent back with a reason and suggestions. When every picture of the draft has a decision the task moves
+    on by itself: all approved means the draft is approved; any sent back means a revision with every reason listed."""
+    reason, suggestion = (reason or '').strip(), (suggestion or '').strip()
+    if decision not in ('approved', 'rejected'):
+        raise WorkError('Choose approve or ask for changes.')
+    if decision == 'rejected' and len(reason) < 3:
+        raise WorkError('Say what should change, so the designer knows what to do.')
+    with transaction.atomic():
+        a = _lock(version.task)
+        v = WorkVersion.objects.select_for_update().select_related('task').get(pk=version.pk)
+        v.task = a
+        if not can_decide_image(actor, v):
+            if v.decision:
+                raise WorkError(f'{v.code} was already {v.get_decision_display().lower()}.')
+            permissions.denied(actor, MODULE, 'edit', detail=f'decide on {v.code}')
+        v.decision, v.decision_reason, v.decision_suggestion = decision, reason[:2000], suggestion[:2000]
+        v.decided_by, v.decided_at = actor, timezone.now()
+        v.save(update_fields=['decision', 'decision_reason', 'decision_suggestion', 'decided_by', 'decided_at'])
+        who = name_of(actor)
+        if decision == 'approved':
+            text = f'{who} approved {v.code}.'
+        else:
+            text = f'{who} asked for changes on {v.code}: {reason}' + (f' Suggestion: {suggestion}' if suggestion else '')
+        ev = _event(a.requirement, 'image_decision', actor, text, task=a, visibility='client', client_summary=text, version=v,
+                    field='decision', new=decision, reason=reason)
+        audit.log('work.image_decision', a, actor=actor, changes={'version': v.number, 'decision': decision})
+        files = _current_draft_files(a)
+        pending = [f for f in files if not f.decision]
+    _tell(coordinators_for(a) + ([a.assignee] if a.assignee_id else []), actor,
+          f'{a.client_name} approved {v.code}' if decision == 'approved' else f'{a.client_name} asked for changes on {v.code}',
+          reason[:200] if decision == 'rejected' else '', a, ev, 'work_image_decision', level='info' if decision == 'approved' else 'warning')
+    if not pending:
+        rejected = [f for f in files if f.decision == 'rejected']
+        if rejected:
+            lines = [f'{f.code}: {f.decision_reason}' + (f' Suggestion: {f.decision_suggestion}' if f.decision_suggestion else '') for f in rejected]
+            transition(a, 'revision_requested', actor, reason='\n'.join(lines))
+        else:
+            transition(a, 'approved', actor, reason='Every picture of the draft was approved.')
+    return v
+
+
+def share_path(v) -> str:
+    """The private link that shows this picture to anyone who has it: watermarked, without signing in. Made the first time it is asked for."""
+    import secrets
+    if not v.share_token:
+        token = secrets.token_urlsafe(18)
+        WorkVersion.objects.filter(pk=v.pk, share_token__isnull=True).update(share_token=token)
+        v.share_token = WorkVersion.objects.values_list('share_token', flat=True).get(pk=v.pk)
+    return reverse('crm:studio_public_image', args=[v.share_token])
+
+
+def by_share_token(token: str):
+    if not token or len(token) > 40:
+        return None
+    v = WorkVersion.objects.select_related('task', 'task__client').filter(share_token=token).first()
+    if v is None or v.task.archived_at or v.task.status == 'cancelled' or not v.is_image:
+        return None
+    return v
 
 
 def ensure_proof(v) -> str:
@@ -1879,6 +2046,8 @@ def _create_requirement(*, client, actor, category, title, description, platform
             task.coordinator = requirement.coordinator = actor
             task.save(update_fields=['coordinator'])
             requirement.save(update_fields=['coordinator'])
+        if deliverable is None and client is not None and not is_meeting:
+            _count_against_plan(task)
         for p in processed:
             _store(task, p, kind='reference', label='Reference', actor=actor, client_visible=True)
         for name, mime, ext, data in documents:

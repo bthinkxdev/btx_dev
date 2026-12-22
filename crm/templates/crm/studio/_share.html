@@ -1,10 +1,10 @@
 {% load crm_tags %}
 {# A share button for the page it sits on. On a phone it opens the share sheet (WhatsApp and so on); elsewhere it copies the link. #}
-{# The link is not public: whoever opens it must sign in and be allowed to see it, otherwise they get the "not available" page. #}
+{# Without share_url the link is not public: whoever opens it must sign in and be allowed to see it. A picture's share_url opens for anyone, watermarked. #}
 <div x-data="{ ok: false }" class="inline-flex">
   <button type="button" class="btn btn-secondary btn-sm" aria-label="Share the link to this page"
     @click="(async () => {
-      const url = '{{ request.build_absolute_uri|escapejs }}';
+      const url = '{% if share_url %}{{ share_url|escapejs }}{% else %}{{ request.build_absolute_uri|escapejs }}{% endif %}';
       if (navigator.share && window.matchMedia('(pointer: coarse)').matches) {
         try { await navigator.share({ title: '{{ share_title|default:'BThinkX work'|escapejs }}', url: url }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
       }

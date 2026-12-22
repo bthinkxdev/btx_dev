@@ -1,0 +1,72 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}{{ v.code }}{% endblock %}
+{% block page_header %}
+<div class="mb-4">
+  <a href="{% url 'crm:studio_detail' task.pk %}" class="btn-link text-sm">&larr; Back to {{ task.number }}</a>
+  <div class="mt-2 flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <h1 class="page-title break-words">{{ v.code }} <span class="font-normal text-gray-500">· {{ group }}{% if count > 1 %}, {{ position }} of {{ count }}{% endif %}</span></h1>
+      <p class="mt-2 flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+        {% if v.decision == 'approved' %}<span class="badge badge-green">Approved</span>{% elif v.decision == 'rejected' %}<span class="badge badge-red">Changes asked</span>{% elif can_decide %}<span class="badge badge-amber">Waiting for your decision</span>{% elif v.is_final %}<span class="badge badge-green">Approved</span>{% elif v.kind == 'final' %}<span class="badge badge-blue">Final file</span>{% endif %}
+        <span class="break-words">{{ task.title }}</span>
+      </p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      {% if share_url %}{% include "crm/studio/_share.html" with share_title=v.code %}
+      <a class="btn btn-secondary btn-sm" target="_blank" rel="noopener" href="https://wa.me/?text={{ v.code|urlencode }}%20{{ share_url|urlencode }}">{% icon 'whatsapp' 16 %} WhatsApp</a>{% endif %}
+      {% if can_dl %}<a href="{% url 'crm:studio_file' v.pk %}?dl=1" class="btn btn-primary btn-sm">{% icon 'download' 16 %} Download</a>{% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block content %}
+<section class="card overflow-hidden" aria-label="{{ v.code }}">
+  <div class="relative flex min-h-64 items-center justify-center bg-gray-100 dark:bg-gray-800">
+    {% if v.media == 'image' %}<img src="{% url 'crm:studio_file' v.pk %}" alt="{{ v.code }} {{ v.label }}" class="max-h-[78vh] w-auto max-w-full object-contain">
+    {% elif v.media == 'video' %}<video controls preload="metadata" playsinline class="max-h-[78vh] w-full bg-black"><source src="{% url 'crm:studio_file' v.pk %}" type="{{ v.mime_type }}">Your browser cannot play this video.</video>
+    {% else %}<div class="p-10 text-center"><p class="text-gray-500">{% icon 'document' 40 %}</p><p class="mt-2 break-all text-sm font-medium text-gray-800 dark:text-white/90">{{ v.download_name }}</p><p class="muted mt-1 text-theme-xs">{{ v.size|filesizeformat }}</p></div>{% endif %}
+    {% if prev %}<a href="{% url 'crm:studio_image' prev.pk %}" class="absolute left-2 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-xl text-white hover:bg-black/70" aria-label="Previous: {{ prev.code }}">&lsaquo;</a>{% endif %}
+    {% if next %}<a href="{% url 'crm:studio_image' next.pk %}" class="absolute right-2 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-xl text-white hover:bg-black/70" aria-label="Next: {{ next.code }}">&rsaquo;</a>{% endif %}
+  </div>
+  <div class="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 px-4 py-3 text-theme-xs text-gray-600 dark:border-gray-800 dark:text-gray-400">
+    <span><strong class="text-gray-800 dark:text-white/90">{{ v.code }}</strong> · {{ v.label }}{% if v.is_image %} · {{ v.width }}x{{ v.height }}{% endif %} · {{ v.size|filesizeformat }}{% if not is_client %} · {{ v.uploaded_by|uname }} · {{ v.uploaded_at|dt }}{% endif %}</span>
+    <span>
+      {% if watermarked %}You are seeing a watermarked preview.{% if v.kind == 'edit' %} Approve it to see and download the original.{% endif %}
+      {% elif not can_dl %}This file can be downloaded once it is approved.
+      {% else %}The download is the original file, named {{ v.download_name }}.{% endif %}
+    </span>
+  </div>
+</section>
+
+{% if v.note and not is_client %}<p class="card mt-4 p-4 text-sm text-gray-700 dark:text-gray-300"><strong>Designer's note:</strong> {{ v.note }}</p>{% endif %}
+
+{% if v.decision %}
+<section class="card mt-4 p-4 text-sm" aria-label="Decision">
+  {% if v.decision == 'approved' %}<p class="text-success-700"><strong>{{ v.decided_by|uname }} approved {{ v.code }}</strong> on {{ v.decided_at|dt }}.</p>
+  {% else %}<p class="text-error-600"><strong>{{ v.decided_by|uname }} asked for changes on {{ v.code }}</strong> on {{ v.decided_at|dt }}.</p>
+    <p class="mt-2 text-gray-700 dark:text-gray-300"><strong>What should change:</strong> {{ v.decision_reason|linebreaksbr }}</p>
+    {% if v.decision_suggestion %}<p class="mt-1 text-gray-700 dark:text-gray-300"><strong>Suggestions:</strong> {{ v.decision_suggestion|linebreaksbr }}</p>{% endif %}
+  {% endif %}
+</section>
+{% endif %}
+
+{% if can_decide %}
+<section class="card mt-4 p-4 sm:p-5" aria-labelledby="h-decide" x-data="{ mode: '' }">
+  <h2 id="h-decide" class="text-base font-semibold text-gray-800 dark:text-white/90">Your decision on {{ v.code }}</h2>
+  <p class="muted mt-1 text-sm">{% if pending|length > 1 %}{{ pending|length }} pictures of this draft are waiting for you. {% endif %}When every picture has your decision, the designer is told at once.</p>
+  <div class="mt-3 flex flex-wrap gap-2" x-show="!mode">
+    <form method="post" action="{% url 'crm:studio_image_decide' v.pk %}">{% csrf_token %}<input type="hidden" name="decision" value="approved">
+      <button class="btn btn-primary">{% icon 'check' 18 %} Approve {{ v.code }}</button></form>
+    <button type="button" class="btn btn-secondary" @click="mode = 'reject'">Ask for changes</button>
+  </div>
+  <form method="post" action="{% url 'crm:studio_image_decide' v.pk %}" class="mt-3 space-y-3" x-show="mode === 'reject'" x-cloak>{% csrf_token %}
+    <input type="hidden" name="decision" value="rejected">
+    <div><label for="d-reason" class="form-label">What should change? <span class="text-error-500">*</span></label>
+      <textarea id="d-reason" name="reason" rows="3" required minlength="3" maxlength="2000" class="form-input" placeholder="For example: the logo is too small, the colours are too dark"></textarea></div>
+    <div><label for="d-sugg" class="form-label">Suggestions (optional)</label>
+      <textarea id="d-sugg" name="suggestion" rows="2" maxlength="2000" class="form-input" placeholder="For example: use the blue from our website, make the price bigger"></textarea></div>
+    <div class="flex flex-wrap gap-2"><button class="btn btn-primary">Send my changes</button><button type="button" class="btn btn-secondary" @click="mode = ''">Back</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

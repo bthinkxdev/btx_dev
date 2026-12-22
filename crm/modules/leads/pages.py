@@ -106,7 +106,7 @@ def my_day(request):
     if permissions.has_perm(u, 'studio', 'view'):
         from crm.models.work import DONE
         from crm.modules.studio import services as studio
-        work = studio.my_tasks(u, 'to_me').exclude(status__in=DONE)
+        work = studio.my_tasks(u, 'to_me').filter(studio.open_q())
         ctx['work_tasks'], ctx['work_task_count'] = list(work.select_related('client').order_by('deadline', 'pk')[:MY_DAY_ROWS]), work.count()
     from crm.models import Task
     ctx['my_tasks'] = list(Task.objects.filter(assignee=u, status__in=['todo', 'in_progress', 'blocked', 'in_review'])

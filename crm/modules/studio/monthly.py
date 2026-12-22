@@ -1,8 +1,10 @@
 """The monthly round for a client on a retainer, kept moving without anyone having to remember it.
 
-* **Making the work.** A plan item marked "send to the studio automatically" gets its studio tasks a few days before each due date.
+* **The limit, not the work.** A plan item marked as studio work says how many studio tasks of that kind the month includes. Nothing
+  is made automatically: the team creates each task by hand and it is counted against the month (see services.plan_allowance).
 * **Keeping step.** When a monthly promise is moved, skipped or cancelled (by hand, a plan change, a renewal or the end of the
-  agreement), the studio tasks made from it follow. Work nobody has started is cancelled; work already being made is never cancelled
+  agreement), the studio tasks made from it with its Send to the studio button follow. A task a person created by hand and that is
+  only counted against the plan is never moved or cancelled by a plan change. Work nobody has started is cancelled; work already being made is never cancelled
   behind anyone's back, the coordinator is told instead.
 * **Escalating.** Work that is late, unclaimed or stuck becomes an exception with an owner, stays listed until the problem is gone, and
   is raised higher when it gets worse.
@@ -12,19 +14,16 @@ from __future__ import annotations
 import logging
 from datetime import datetime, time, timedelta
 
-from django.conf import settings
 from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
 
 from crm.core import audit, india, notify, ops, permissions
-from crm.models import (AdRecord, AuditLog, Deliverable, DeliveryPlan, OperationalException, WorkEvent, WorkExtra, WorkPackage,
+from crm.models import (AdRecord, AuditLog, DeliveryPlan, OperationalException, WorkEvent, WorkExtra, WorkPackage,
                         WorkPublication, WorkTask)
-from crm.models.deliverables import OPEN_STATUSES
 from crm.models.operations import WORK_EXCEPTIONS
 from crm.models.work import ACTIVE, CATEGORY_LABELS
 
-from . import ads
 from . import services as svc
 
 logger = logging.getLogger('crm.work')
@@ -33,56 +32,12 @@ UNTOUCHED = ('new', 'coordinator_review', 'ready', 'assigned')
 FINISHED = ('approved', 'scheduled', 'delivered', 'cancelled')
 
 
-def lead_days() -> int:
-    return int(getattr(settings, 'CRM_STUDIO_LEAD_DAYS', 7))
-
-
-# ---------------------------------------------------------------- making the month's work
-
-def plan_work() -> int:
-    """Create the studio tasks for promises due soon, for plan items that ask for it. Safe to run as often as you like."""
-    today = india.today()
-    due = (Deliverable.objects.filter(status__in=OPEN_STATUSES, plan__status='active', plan_item__auto_studio=True, plan_item__is_paused=False,
-                                      plan_item__is_removed=False, due_date__gte=today, due_date__lte=today + timedelta(days=lead_days()),
-                                      client__archived_at__isnull=True)
-           .select_related('plan', 'plan__account_owner', 'assignee', 'client').order_by('due_date', 'id'))
-    made = 0
-    for d in due:
-        if svc.studio_room_for(d) <= 0:
-            continue
-        if WorkEvent.objects.filter(task__deliverable=d, field='status', new_value='cancelled', actor__isnull=False).exists():
-            continue                                     # a person cancelled it: do not bring it back behind their back
-        owner = d.plan.account_owner
-        try:
-            tasks = svc.send_all_to_studio(d, owner, system=True)
-        except Exception:
-            logger.exception('Could not send deliverable %s to the studio', d.pk)
-            continue
-        made += len(tasks)
-        for task in tasks:
-            _give_to_planned_person(task, d)
-    return made
-
-
-def _give_to_planned_person(task, d):
-    """If the plan already names a specialist who does this kind of work, hand it to them. Otherwise the coordinator assigns it."""
-    person = d.assignee
-    if person is None or not svc.assignees_for(task.category).filter(pk=person.pk).exists():
-        return
-    for by in svc.coordinators_for(task):
-        if permissions.has_perm(by, svc.MODULE, 'assign') and svc.is_coordinator(by, task):
-            try:
-                svc.assign(task, person, by)
-            except svc.WorkError:
-                logger.info('Planned work %s was left unassigned', task.pk)
-            return
-
-
 # ---------------------------------------------------------------- keeping the studio in step with the plan
 
 def sync_links(*, deliverable=None, plan=None) -> int:
     """Bring unfinished studio tasks in line with the monthly promise they came from. With no argument, checks all of them."""
-    qs = (WorkTask.objects.filter(deliverable__isnull=False, archived_at__isnull=True).exclude(status__in=FINISHED)
+    qs = (WorkTask.objects.filter(deliverable__isnull=False, archived_at__isnull=True, requirement__requested_by_name=svc.PLAN_REQUEST)
+          .exclude(status__in=FINISHED)
           .select_related('deliverable', 'requirement', 'client', 'client__owner', 'assignee', 'coordinator'))
     if deliverable is not None:
         qs = qs.filter(deliverable_id=deliverable.pk)
@@ -149,7 +104,7 @@ def contract_closed(contract) -> int:
 
 
 def run() -> int:
-    return plan_work() + sync_links()
+    return sync_links()
 
 
 # ---------------------------------------------------------------- escalations

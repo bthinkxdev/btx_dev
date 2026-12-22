@@ -11,6 +11,7 @@ from django.core.exceptions import PermissionDenied
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
@@ -97,10 +98,10 @@ def home(request):
     if mine:
         ctx['attention'] = list(base.filter(Q(status='internal_review') | Q(status='revision_requested') |
                                             Q(status__in=('new', 'ready'), assignee__isnull=True) | Q(status='clarification') | Q(status='coordinator_review') |
-                                            Q(status__in=ACTIVE, deadline__lt=india.today())).order_by('deadline', '-priority', 'id')[:15])
+                                            Q(status__in=ACTIVE, deadline__lt=india.today()) | svc.ready_to_deliver_q()).order_by('deadline', '-priority', 'id')[:15])
     if permissions.has_perm(u, MODULE, 'edit'):
-        queue = list(base.filter(assignee=u, status__in=('assigned', 'editing', 'changes_internal', 'revision_requested', 'revision_in_progress'))
-                     .order_by('deadline', '-priority', 'id')[:30])
+        queue = list(base.filter(Q(status__in=('assigned', 'editing', 'changes_internal', 'revision_requested', 'revision_in_progress')) | svc.needs_production_q(),
+                                 assignee=u).order_by('deadline', '-priority', 'id')[:30])
         if queue or not mine:               # a coordinator or administrator sees the queue only when something is assigned to them
             ctx['queue'] = queue
     if permissions.is_super_admin(u) or permissions.has_perm(u, MODULE, 'override'):
@@ -155,7 +156,9 @@ class WorkList(ListPage):
     client_filters = [Filter('status', 'Status', [(k, v) for k, v in CLIENT_LABELS.items()], apply=lambda qs, v, r: qs.filter(status=v))]
     all_quick = {
         'attention': ('Needs my action', lambda qs, r: qs.filter(Q(status='internal_review') | Q(status='revision_requested') | Q(status='clarification') | Q(status='coordinator_review') |
-                                                                 Q(status__in=('new', 'ready'), assignee__isnull=True))),
+                                                                 Q(status__in=('new', 'ready'), assignee__isnull=True) | svc.ready_to_deliver_q())),
+        'deliver': ('Ready to deliver', lambda qs, r: qs.filter(svc.ready_to_deliver_q())),
+        'production': ('Waiting for production files', lambda qs, r: qs.filter(svc.needs_production_q())),
         'mine': ('Mine', lambda qs, r: qs.filter(Q(assignee=r.user) | Q(coordinator=r.user) | Q(client__owner=r.user))),
         'active': ('In progress', lambda qs, r: qs.filter(status__in=ACTIVE)),
         'overdue': ('Overdue', lambda qs, r: qs.filter(status__in=ACTIVE, deadline__lt=india.today())),
@@ -239,14 +242,14 @@ def mine(request):
     u = request.user
     tabs = [t for t in MINE_TABS if t[0] != 'approve' or _can_approve_any(u)]
     keys = [k for k, _ in tabs]
-    counts = {k: svc.my_tasks(u, k).exclude(status__in=DONE).count() for k in keys}
+    counts = {k: svc.my_tasks(u, k).filter(svc.open_q()).count() for k in keys}
     tab = request.GET.get('tab', '')
     if tab not in keys:
         # open on what needs them: approvals waiting, else their own work, else what they gave out
         tab = 'approve' if counts.get('approve') else ('to_me' if counts['to_me'] or not counts['by_me'] else 'by_me')
     finished = request.GET.get('show') == 'done' and tab != 'approve'
     qs = svc.my_tasks(u, tab).select_related('client', 'client__owner', 'assignee', 'assigned_by', 'created_by', 'coordinator', 'requirement')
-    qs = qs.filter(status__in=DONE) if finished else qs.exclude(status__in=DONE)
+    qs = qs.exclude(svc.open_q()) if finished else qs.filter(svc.open_q())
     tasks = _rows_for(u, list(qs.order_by('-last_activity_at')[:100]))
     tasks.sort(key=lambda t: (not t.is_new, not t.is_updated))
     can_create = permissions.has_perm(u, MODULE, 'create')
@@ -263,7 +266,7 @@ def _stamp(user) -> str:
     for key, _ in MINE_TABS:
         if key == 'approve' and not _can_approve_any(user):
             continue
-        rows = svc.my_tasks(user, key).exclude(status__in=DONE).order_by('pk').values_list('pk', 'last_activity_at', 'status', 'assignee_id', 'awaiting_ok')[:300]
+        rows = svc.my_tasks(user, key).filter(svc.open_q()).order_by('pk').values_list('pk', 'last_activity_at', 'status', 'assignee_id', 'awaiting_ok')[:300]
         h.update(f'{key}:{list(rows)}'.encode())
     return h.hexdigest()
 
@@ -354,6 +357,7 @@ def _create_task(request, category=None):
     task = req.tasks.get()
     svc.mark_seen(u, task)
     line = f'{task.number} is with {svc.name_of(assignee)}.' if assignee else f'{task.number} was created.'
+    line += svc.plan_line(task)
     if task.awaiting_ok:
         line += ' Waiting for a supervisor to approve it.'
     stay = wants_json and p.get('stay') == '1'              # the popup stays on the page it was opened from and says it there
@@ -638,6 +642,9 @@ def detail(request, pk):
     for q in questions:
         q.can_answer = q.is_open and svc.can_answer(u, q)
         q.can_close = q.is_open and not client_view and (q.asked_by_id == u.pk or 'C' in kinds)
+    for v in versions:
+        v.can_dl = svc.client_can_download(v) if client_view else True
+        v.can_decide = client_view and svc.can_decide_image(u, v)
     upload_kinds = _upload_kinds(task, kinds)
     open_files = sum(1 for v in versions if v.kind == 'edit' and v.draft == task.open_draft)
     replaced_ids = {n.replaces_id for n in notes if n.replaces_id}
@@ -663,6 +670,7 @@ def detail(request, pk):
         'can_comment': True, 'quick': request.GET.get('quick', ''), 'brief_voices': _brief_voices(u, task.requirement),
         'voice_max': storage.max_voice_seconds(),
         'deliverable': task.deliverable if (task.deliverable_id and not client_view and permissions.has_perm(u, 'deliverables', 'view')) else None,
+        'plan_use': svc.plan_allowance(task.client, task.category, timezone.localtime(task.created_at).date()) if not client_view else None,
         'ads': ads.for_task(u, task) if ads.applies(task) and task.has_client_step else [], 'can_ads': task.has_client_step and ads.can_manage(u, task) and not task.archived_at, 'ad_choices': {
             'platforms': ads.AD_PLATFORMS, 'objectives': ads.AD_OBJECTIVES, 'budgets': ads.AD_BUDGETS, 'results': ads.AD_RESULTS, 'costs': ads.AD_COSTS,
             'reach': ads.AD_REACH, 'verdicts': ads.AD_VERDICTS},
@@ -679,6 +687,7 @@ def detail(request, pk):
         'open_files': open_files, 'drafts_full': task.drafts_sent >= task.draft_limit,
         'can_allow_draft': 'S' in kinds and task.drafts_sent >= task.draft_limit and task.status in svc.WORK_STAGES + ('revision_requested', 'assigned'),
         'production_count': sum(1 for v in versions if v.kind == 'final'),
+        'to_decide': [v for v in versions if v.can_decide],
         'watermarked': task.has_client_step,
         'accept': ('image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif' if task.category == 'photo_edit'
                    else 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,' + storage.big_accept()),
@@ -707,10 +716,10 @@ def _file_groups(versions) -> list:
     for v in versions:
         if v.kind == 'edit':
             drafts.setdefault(v.draft or 0, []).append(v)
-    groups = [('Production files', [v for v in versions if v.kind == 'final'])]
-    groups += [(f'Draft {n}' if n else 'Earlier work', drafts[n]) for n in sorted(drafts, reverse=True)]
-    groups += [('References', [v for v in versions if v.kind == 'reference']), ('Original', [v for v in versions if v.kind == 'original'])]
-    return [(h, vs) for h, vs in groups if vs]
+    groups = [('Production files', [v for v in versions if v.kind == 'final'], 'production')]
+    groups += [(f'Draft {n}' if n else 'Earlier work', drafts[n], f'draft-{n}') for n in sorted(drafts, reverse=True)]
+    groups += [('References', [v for v in versions if v.kind == 'reference'], ''), ('Original', [v for v in versions if v.kind == 'original'], '')]
+    return [(h, vs, z) for h, vs, z in groups if vs]
 
 
 def _a_an(word: str) -> str:
@@ -1144,8 +1153,7 @@ def action(request, pk, verb):
 # ---------------------------------------------------------------- files
 
 def _proof_name(v) -> str:
-    stem = (v.original_name.rsplit('.', 1)[0] or 'draft')[:80]
-    return f'{stem}-draft-{v.draft or v.number}-preview.jpg'
+    return f'{v.code.lstrip("#")}-preview.jpg'
 
 
 def _serve(request, version, key, *, download=False, cache=0, mime=None, name=None):
@@ -1178,6 +1186,9 @@ def file(request, pk):
     if v is None:
         return _gone(request, 'This file')
     download = request.GET.get('dl') == '1'
+    if download and not svc.can_download(request.user, v):
+        messages.info(request, f'{v.code} can be downloaded once you approve it.')
+        return redirect('crm:studio_image', pk=v.pk)
     if svc.needs_proof(request.user, v) or (request.GET.get('proof') == '1' and v.kind == 'edit' and v.is_image):
         # a client sees draft pictures watermarked; the team can take the watermarked copy to send on WhatsApp
         try:
@@ -1190,7 +1201,7 @@ def file(request, pk):
         return _serve(request, v, key, download=download, mime='image/jpeg', name=_proof_name(v))
     if download:
         audit.log('work.downloaded', v.task, actor=request.user, changes={'version': v.number, 'kind': v.kind})
-        return _serve(request, v, v.storage_key, download=True)
+        return _serve(request, v, v.storage_key, download=True, name=v.download_name)
     if v.media in ('video', 'audio') and not storage.get_storage().signed_url(v.storage_key):     # no bucket: serve with Range so it plays and seeks
         store = storage.get_storage()
         if not store.exists(v.storage_key):
@@ -1215,6 +1226,145 @@ def thumb(request, pk):
             logger.exception('Could not make the watermarked copy of %s', v.pk)
             raise Http404
     return _serve(request, v, v.thumb_key or v.storage_key, cache=300)
+
+
+# ---------------------------------------------------------------- one picture: its own page, its decision, its link
+
+def _neighbours(versions, v):
+    i = next((n for n, x in enumerate(versions) if x.pk == v.pk), 0)
+    return (versions[i - 1] if i > 0 else None), (versions[i + 1] if i + 1 < len(versions) else None), i + 1
+
+
+@staff_required
+@never_cache
+def image_view(request, pk):
+    """One file on its own page: big, with its code (#125-V3), what it is, the client's decision, and the buttons that fit the person:
+    download, share, and for the client approve or ask for changes."""
+    permissions.require(request.user, MODULE, 'view', request)
+    v = _version(request, pk)
+    if v is None:
+        return _gone(request, 'This file')
+    u, task = request.user, v.task
+    client_view = _is_client(request)
+    same = [x for x in svc.versions_for(u, task) if x.kind == v.kind and (v.kind != 'edit' or x.draft == v.draft)]
+    prev, nxt, position = _neighbours(same, v)
+    if v.kind == 'edit':
+        group = f'Draft {v.draft}' if v.draft else 'Earlier work'
+    else:
+        group = dict(VERSION_KINDS).get(v.kind, 'File')
+    share = request.build_absolute_uri(svc.share_path(v)) if v.is_image and not task.archived_at and task.status != 'cancelled' else ''
+    return render(request, 'crm/studio/image.html', {
+        'v': v, 'task': task, 'is_client': client_view, 'prev': prev, 'next': nxt, 'position': position, 'count': len(same), 'group': group,
+        'can_dl': svc.can_download(u, v), 'can_decide': svc.can_decide_image(u, v), 'share_url': share,
+        'watermarked': svc.needs_proof(u, v), 'pending': [x for x in same if x.kind == 'edit' and x.client_visible and not x.decision],
+    })
+
+
+@staff_required
+@require_POST
+def image_decide(request, pk):
+    permissions.require(request.user, MODULE, 'view', request)
+    v = _version(request, pk)
+    if v is None:
+        return _gone(request, 'This file')
+    decision = request.POST.get('decision', '')
+    try:
+        svc.decide_image(v, request.user, decision, request.POST.get('reason', ''), request.POST.get('suggestion', ''))
+    except svc.WorkError as exc:
+        messages.error(request, str(exc))
+        return redirect('crm:studio_image', pk=v.pk)
+    v.task.refresh_from_db()
+    if decision == 'approved':
+        messages.success(request, f'You approved {v.code}. You can download it now.')
+    else:
+        messages.success(request, f'We have your changes for {v.code}. The designer will work on them.')
+    if v.task.status != 'client_review':
+        messages.info(request, 'Every picture of this draft has your decision. Thank you.')
+        return redirect('crm:studio_detail', pk=v.task_id)
+    nxt = next((x for x in svc.versions_for(request.user, v.task) if x.kind == 'edit' and x.draft == v.draft and x.client_visible
+                and not x.decision and x.pk != v.pk), None)
+    return redirect('crm:studio_image', pk=nxt.pk) if nxt else redirect('crm:studio_detail', pk=v.task_id)
+
+
+@staff_required
+@require_GET
+def draft_zip(request, pk):
+    """The team takes a whole draft, or every production file, in one ZIP with each file under its code."""
+    permissions.require(request.user, MODULE, 'view', request)
+    task = _asset(request, pk)
+    if task is None or _is_client(request):
+        raise Http404
+    which = request.GET.get('group', '')
+    versions = list(svc.versions_for(request.user, task))
+    if which == 'production':
+        files, label = [v for v in versions if v.kind == 'final'], 'production'
+    elif which.startswith('draft-') and which[6:].isdigit():
+        n = int(which[6:])
+        files, label = [v for v in versions if v.kind == 'edit' and (v.draft or 0) == n], f'draft-{n}'
+    else:
+        raise Http404
+    if not files:
+        raise Http404
+    import tempfile
+    import zipfile
+    store = storage.get_storage()
+    buf = tempfile.SpooledTemporaryFile(max_size=50 * 1024 * 1024)
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_STORED) as z:       # pictures are already compressed
+        for v in files:
+            if store.exists(v.storage_key):
+                z.writestr(v.download_name, store.read(v.storage_key))
+    buf.seek(0)
+    audit.log('work.downloaded', task, actor=request.user, changes={'zip': label, 'files': len(files)})
+    resp = FileResponse(buf, content_type='application/zip', as_attachment=True, filename=f'{(task.number or str(task.pk)).lstrip("#")}-{label}.zip')
+    resp['Cache-Control'] = 'private, no-store'
+    return resp
+
+
+def _public_version(request, token):
+    from crm.core import ratelimit
+    from crm.core.middleware import client_ip
+    if not ratelimit.hit('public-image', client_ip(request) or '', limit=120, window_seconds=60):
+        return None, HttpResponse('Too many requests. Try again in a minute.', status=429)
+    v = svc.by_share_token(token)
+    if v is None:
+        raise Http404
+    return v, None
+
+
+@require_GET
+def public_image(request, token):
+    """The shared link: anyone who has it sees the picture, always watermarked, with a big preview in WhatsApp. Approving or
+    downloading needs signing in."""
+    v, refused = _public_version(request, token)
+    if refused:
+        return refused
+    from crm.models import CompanySettings
+    company = CompanySettings.get()
+    image_url = request.build_absolute_uri(reverse('crm:studio_public_image_file', args=[token]))
+    return render(request, 'crm/studio/public_image.html', {
+        'v': v, 'company': company, 'image_url': image_url, 'page_url': request.build_absolute_uri(),
+        'open_url': request.build_absolute_uri(reverse('crm:studio_image', args=[v.pk])),
+        'title': f'{v.code} · {v.label or dict(VERSION_KINDS).get(v.kind, "Image")}',
+    })
+
+
+@require_GET
+def public_image_file(request, token):
+    v, refused = _public_version(request, token)
+    if refused:
+        return refused
+    store = storage.get_storage()
+    try:                                   # a link can travel anywhere, so it always shows the watermarked copy, never the original
+        key = svc.ensure_proof(v)
+    except Exception:
+        logger.exception('Could not make the watermarked copy of %s', v.pk)
+        raise Http404
+    if not store.exists(key):
+        raise Http404
+    resp = HttpResponse(store.read(key), content_type='image/jpeg')
+    resp['Cache-Control'] = 'public, max-age=600'
+    resp['X-Robots-Tag'] = 'noindex'
+    return resp
 
 
 # ---------------------------------------------------------------- the team's view

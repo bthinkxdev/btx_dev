@@ -24,7 +24,7 @@ logger = logging.getLogger('crm')
 _request_ctx: contextvars.ContextVar[dict] = contextvars.ContextVar('crm_request_ctx', default={})
 
 CRM_PREFIX = '/crm/'
-PUBLIC_PREFIXES = ('/crm/pay/', '/crm/q/', '/crm/api/', '/crm/webhooks/', '/crm/login', '/crm/static/')
+PUBLIC_PREFIXES = ('/crm/pay/', '/crm/q/', '/crm/v/', '/crm/api/', '/crm/webhooks/', '/crm/login', '/crm/static/')
 IDEMPOTENCY_FIELD = '_idem'
 # A customer's login sees the photo pages and the few shared screens they need (alerts, their own profile, sign out). Nothing else.
 CLIENT_ALLOWED = ('/crm/studio/', '/crm/images/', '/crm/notifications/', '/crm/me/', '/crm/login', '/crm/logout/', '/crm/push/',

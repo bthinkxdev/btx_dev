@@ -8,7 +8,7 @@ from __future__ import annotations
 from django.core.exceptions import PermissionDenied
 from django.urls import reverse
 
-from crm.models import Notification, WorkApproval
+from crm.models import Notification, WorkApproval, WorkTask
 from crm.modules.studio import services as svc
 
 from .test_studio import StudioBase, photo
@@ -72,7 +72,7 @@ class DraftTests(StudioBase):
 
 
 class WatermarkTests(StudioBase):
-    def test_the_client_sees_drafts_watermarked_and_gets_the_approved_one_clean_on_delivery(self):
+    def test_the_client_sees_drafts_watermarked_and_downloads_only_what_they_approved(self):
         a = self.to_review(self.tasks(self.submit(n=1))[0])          # Draft 1
         first = a.latest_edit()
         svc.transition(a, 'client_review', self.u['sales'])
@@ -86,15 +86,127 @@ class WatermarkTests(StudioBase):
         seen = body(client.get(url))
         self.assertNotEqual(seen, original)
         self.assertEqual(seen[:2], b'\xff\xd8')                       # a JPEG copy, not the file itself
-        self.assertEqual(body(client.get(url + '?dl=1')), seen)        # downloading gives the same watermarked copy
+        resp = client.get(url + '?dl=1')                               # not approved yet: no download, sent to the picture's page
+        self.assertRedirects(resp, reverse('crm:studio_image', args=[second.pk]), fetch_redirect_response=False)
         self.assertEqual(body(client.get(reverse('crm:studio_thumb', args=[second.pk]))), seen)
         self.assertEqual(body(staff.get(url)), original)               # the team sees the real file
         self.assertEqual(body(staff.get(url + '?proof=1')), seen)      # and can take the watermarked copy for WhatsApp
         svc.approve(a, self.client_user)
-        svc.transition(a, 'delivered', self.u['sales'])
-        self.assertEqual(body(client.get(url)), original)              # delivered: the approved draft comes clean
+        self.assertEqual(body(client.get(url)), original)              # approved: the original, straight away
+        self.assertEqual(body(client.get(url + '?dl=1')), original)
+        first.refresh_from_db()
+        self.assertEqual(first.decision, 'rejected')                   # the draft sent back keeps its reason
+        self.assertIn('brighter', first.decision_reason)
         first_seen = body(client.get(reverse('crm:studio_file', args=[first.pk])))
         self.assertNotEqual(first_seen, open(svc.storage.get_storage()._path(first.storage_key), 'rb').read())   # the draft not chosen stays marked
+
+
+class ImageTests(StudioBase):
+    """Each picture has its own code (#111-V2), its own page, its own decision by the client and its own link to share."""
+
+    def two_in_review(self):
+        a = self.tasks(self.submit(n=1))[0]
+        self.assign(a)
+        svc.transition(a, 'editing', self.editor)
+        files = [svc.upload_version(a, self.editor, photo(f'poster-{i}.jpg', color=(i * 40, 90, 90)), position=i, total=2) for i in (1, 2)]
+        svc.transition(a, 'internal_review', self.editor)
+        svc.transition(a, 'client_review', self.u['sales'])
+        a.refresh_from_db()
+        return a, files
+
+    def test_every_file_is_named_by_task_and_version(self):
+        a, (one, two) = self.two_in_review()
+        self.assertEqual((one.code, two.code), (f'{a.number}-V2', f'{a.number}-V3'))     # V1 is the client's own photo
+        resp = self.web(self.u['sales']).get(reverse('crm:studio_file', args=[one.pk]) + '?dl=1')
+        self.assertIn(f'{a.number.lstrip("#")}-V2-poster-1.jpg', resp['Content-Disposition'])
+        self.assertEqual(body(resp), open(svc.storage.get_storage()._path(one.storage_key), 'rb').read())   # the untouched original
+
+    def test_the_client_decides_picture_by_picture_and_the_draft_follows(self):
+        a, (one, two) = self.two_in_review()
+        client = self.web(self.client_user)
+        page = client.get(reverse('crm:studio_image', args=[one.pk]))
+        self.assertContains(page, f'Approve {one.code}')
+        self.assertNotContains(page, '?dl=1')                          # no download before approving
+        resp = client.post(reverse('crm:studio_image_decide', args=[one.pk]), {'decision': 'approved'})
+        self.assertRedirects(resp, reverse('crm:studio_image', args=[two.pk]), fetch_redirect_response=False)   # on to the next one
+        one.refresh_from_db()
+        a.refresh_from_db()
+        self.assertEqual((one.decision, a.status), ('approved', 'client_review'))   # one of two decided: still with the client
+        self.assertEqual(body(client.get(reverse('crm:studio_file', args=[one.pk]) + '?dl=1')),
+                         open(svc.storage.get_storage()._path(one.storage_key), 'rb').read())
+        with self.assertRaises(svc.WorkError):                          # sending back needs a reason
+            svc.decide_image(two, self.client_user, 'rejected', '')
+        client.post(reverse('crm:studio_image_decide', args=[two.pk]), {'decision': 'rejected', 'reason': 'The price is too small',
+                                                                         'suggestion': 'Put it in the top corner'})
+        a.refresh_from_db()
+        self.assertEqual(a.status, 'revision_requested')
+        change = a.events.filter(kind='status', new_value='revision_requested').get()
+        self.assertIn(f'{two.code}: The price is too small', change.reason)
+        self.assertIn('Put it in the top corner', change.reason)
+        self.assertTrue(WorkApproval.objects.filter(task=a, decision='revision').exists())
+        self.assertTrue(Notification.objects.filter(user=self.editor, event_type='work_image_decision').exists())
+
+    def test_approving_every_picture_approves_the_draft(self):
+        a, files = self.two_in_review()
+        for v in files:
+            svc.decide_image(v, self.client_user, 'approved')
+        a.refresh_from_db()
+        self.assertEqual(a.status, 'approved')
+        self.assertEqual(a.versions.filter(is_final=True).count(), 2)
+        with self.assertRaises(svc.WorkError):                          # a decision is made once
+            svc.decide_image(files[0], self.client_user, 'rejected', 'Changed my mind')
+
+    def test_a_picture_sent_back_stays_sent_back_when_the_rest_is_approved(self):
+        a, (one, two) = self.two_in_review()
+        svc.decide_image(two, self.client_user, 'rejected', 'Wrong colour')
+        svc.approve(a, self.client_user)                     # then the client approves the draft as a whole
+        one.refresh_from_db()
+        two.refresh_from_db()
+        self.assertEqual((one.is_final, one.decision, two.is_final, two.decision), (True, 'approved', False, 'rejected'))
+        self.assertFalse(svc.client_can_download(two))
+
+    def test_only_the_client_decides_on_a_picture(self):
+        a, (one, _) = self.two_in_review()
+        self.assertFalse(svc.can_decide_image(self.u['sales'], one))
+        with self.assertRaises(PermissionDenied):
+            svc.decide_image(one, self.editor, 'approved')
+
+    def test_a_shared_link_shows_the_picture_watermarked_to_anyone(self):
+        a, (one, _) = self.two_in_review()
+        link = svc.share_path(one)
+        self.assertEqual(svc.share_path(one), link)                     # the same link every time
+        anon = self.client_class()
+        page = anon.get(link)
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, 'property="og:image"')
+        self.assertContains(page, one.code)
+        self.assertNotContains(page, self.client_obj.display_name)      # the link does not say who the client is
+        picture = anon.get(link + 'image.jpg')
+        self.assertEqual(picture['Content-Type'], 'image/jpeg')
+        self.assertNotEqual(body(picture), open(svc.storage.get_storage()._path(one.storage_key), 'rb').read())
+        self.assertEqual(anon.get('/crm/v/not-a-real-link/').status_code, 404)
+        self.assertEqual(anon.get(reverse('crm:studio_file', args=[one.pk])).status_code, 302)   # the file itself still needs signing in
+        svc.transition(a, 'cancelled', self.u['owner'], reason='Client stopped the order')
+        self.assertEqual(anon.get(link).status_code, 404)              # a cancelled task's links stop working
+
+    def test_the_team_takes_a_whole_draft_as_a_zip(self):
+        import io
+        import zipfile
+        a, (one, two) = self.two_in_review()
+        resp = self.web(self.u['sales']).get(reverse('crm:studio_zip', args=[a.pk]) + '?group=draft-1')
+        self.assertEqual(resp.status_code, 200)
+        names = zipfile.ZipFile(io.BytesIO(body(resp))).namelist()
+        self.assertEqual(sorted(names), sorted([one.download_name, two.download_name]))
+        self.assertEqual(self.web(self.client_user).get(reverse('crm:studio_zip', args=[a.pk]) + '?group=draft-1').status_code, 404)
+
+    def test_the_task_page_shows_codes_and_what_waits_for_the_client(self):
+        a, (one, _) = self.two_in_review()
+        page = self.web(self.client_user).get(reverse('crm:studio_detail', args=[a.pk]))
+        self.assertContains(page, '2 pictures are waiting for your decision')
+        self.assertContains(page, one.code)
+        staff = self.web(self.u['sales']).get(reverse('crm:studio_detail', args=[a.pk]))
+        self.assertContains(staff, 'All 2 as ZIP')
+        self.assertEqual(self.web(self.u['sales']).get(reverse('crm:studio_image', args=[one.pk])).status_code, 200)
 
 
 class ProductionTests(StudioBase):
@@ -106,11 +218,40 @@ class ProductionTests(StudioBase):
         v = svc.upload_version(a, self.editor, photo('final.png', color=(5, 5, 5), fmt='PNG'), kind='final')
         self.assertEqual((v.kind, v.label, v.client_visible), ('final', 'Production file', False))
         self.assertTrue(Notification.objects.filter(user=self.u['sales'], event_type='work_production').exists())
+        q = svc.ask_question(a, self.editor, 'Do you want the print size as well?', audience='client')   # questions still work while finishing
+        svc.answer_question(q, self.client_user, 'Yes, A4 please')
         self.assertNotIn(v.pk, [x.pk for x in svc.versions_for(self.client_user, a)])
         svc.transition(a, 'delivered', self.u['sales'])
         self.assertIn(v.pk, [x.pk for x in svc.versions_for(self.client_user, a)])
         original = open(svc.storage.get_storage()._path(v.storage_key), 'rb').read()
         self.assertEqual(body(self.web(self.client_user).get(reverse('crm:studio_file', args=[v.pk]))), original)
+        a.refresh_from_db()
+        self.assertFalse(svc.can_ask(self.editor, a))                       # delivered: nothing more to ask
+
+
+    def test_approved_work_stays_with_the_designer_until_the_production_files_are_in(self):
+        a = self.to_client(self.tasks(self.submit(n=1))[0])
+        a.category = 'creative'                       # a photo edit needs no production files; a design does
+        a.save(update_fields=['category'])
+        svc.approve(a, self.client_user)
+        mine = lambda: svc.my_tasks(self.editor, 'to_me').filter(svc.open_q())          # noqa: E731
+        ready = lambda: WorkTask.objects.filter(svc.ready_to_deliver_q())                 # noqa: E731
+        self.assertIn(a.pk, mine().values_list('pk', flat=True))
+        self.assertNotIn(a.pk, ready().values_list('pk', flat=True))
+        page = self.web(self.editor).get(reverse('crm:studio_mine') + '?tab=to_me')
+        self.assertContains(page, a.number)
+        svc.upload_version(a, self.editor, photo('final.png', color=(7, 7, 7), fmt='PNG'), kind='final')
+        self.assertNotIn(a.pk, mine().values_list('pk', flat=True))
+        self.assertIn(a.pk, ready().values_list('pk', flat=True))
+        self.assertContains(self.web(self.u['sales']).get(reverse('crm:studio_list') + '?quick=deliver'), a.number)
+        svc.transition(a, 'delivered', self.u['sales'])
+        self.assertNotIn(a.pk, ready().values_list('pk', flat=True))
+
+    def test_an_approved_photo_edit_is_ready_to_deliver_at_once(self):
+        a = self.to_client(self.tasks(self.submit(n=1))[0])
+        svc.approve(a, self.client_user)
+        self.assertNotIn(a.pk, svc.my_tasks(self.editor, 'to_me').filter(svc.open_q()).values_list('pk', flat=True))
+        self.assertTrue(WorkTask.objects.filter(svc.ready_to_deliver_q(), pk=a.pk).exists())
 
 
 class ReferenceTests(StudioBase):

@@ -308,6 +308,13 @@ class WorkVersion(models.Model):
     shared_at = models.DateTimeField(null=True, blank=True)
     is_final = models.BooleanField(default=False)
     superseded_at = models.DateTimeField(null=True, blank=True)
+    # The client's decision on this one picture of a draft: approved, or changes asked with a reason and suggestions.
+    decision = models.CharField(max_length=10, blank=True, choices=[('approved', 'Approved'), ('rejected', 'Changes asked')])
+    decision_reason = models.TextField(blank=True)
+    decision_suggestion = models.TextField(blank=True)
+    decided_by = models.ForeignKey(USER, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    decided_at = models.DateTimeField(null=True, blank=True)
+    share_token = models.CharField(max_length=40, null=True, blank=True, unique=True, help_text='The private link that shows this picture, watermarked, to anyone who has it.')
     uploaded_by = models.ForeignKey(USER, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
     uploaded_at = models.DateTimeField(default=timezone.now)
 
@@ -316,7 +323,20 @@ class WorkVersion(models.Model):
         constraints = [models.UniqueConstraint(fields=['task', 'number'], name='crm_work_version_once')]
 
     def __str__(self):
-        return f'{self.task} v{self.number}'
+        return self.code
+
+    @property
+    def code(self) -> str:
+        """Task number and version: #125-V3. The same on the screen, in the link and in the downloaded file name."""
+        return f'{self.task.number or "#" + str(self.task_id)}-V{self.number}'
+
+    @property
+    def download_name(self) -> str:
+        import mimetypes
+        name = (self.original_name or '').replace('/', '-').replace('\\', '-').strip() or 'file'
+        if '.' not in name[-6:]:
+            name += mimetypes.guess_extension(self.mime_type or '') or ''
+        return f'{self.code.lstrip("#")}-{name}'[:200]
 
     @property
     def media(self) -> str:

@@ -1,4 +1,4 @@
-"""The monthly round: work made automatically, studio tasks that follow the plan, packages that follow the agreement, escalations, the
+"""The monthly round: the plan as the limit for work people make, studio tasks that follow the plan, packages that follow the agreement, escalations, the
 client's monthly report, and files attached to a new request."""
 from __future__ import annotations
 
@@ -23,88 +23,97 @@ from .test_studio_integration import LinkBase
 
 
 class MonthlyBase(LinkBase):
-    def auto_plan(self):
+    def auto_plan(self, quantity=2):
+        """A plan whose posters are studio work: `quantity` a month, due today, so this month always has them."""
         self.tpl_poster.auto_studio = True
+        self.tpl_poster.frequency, self.tpl_poster.weekdays, self.tpl_poster.month_days = 'monthly', '', str(self.today.day)
+        self.tpl_poster.quantity = quantity
         self.tpl_poster.save()
         return self.plan()
 
     def soon(self, plan):
-        """The automatic posters due within the lead time."""
+        """This month's studio posters."""
         return list(Deliverable.objects.filter(plan=plan, title='Poster', due_date__gte=self.today, due_date__lte=self.today + timedelta(days=7))
                     .exclude(status='cancelled').order_by('due_date'))
 
+    def send_soon(self, plan):
+        """The coordinator presses Send to the studio on this month's posters."""
+        return [t for d in self.soon(plan) for t in svc.send_all_to_studio(d, self.u['owner'])]
 
-# =========================================================== the month's work makes itself
+    def by_hand(self, actor=None, **kw):
+        return self.request('creative', actor=actor or self.u['owner'], **kw).tasks.get()
 
-class AutomaticWorkTests(MonthlyBase):
+
+# =========================================================== the plan sets the limit; people make the work
+
+class PlanLimitTests(MonthlyBase):
     def test_the_switch_travels_from_the_service_to_the_clients_plan(self):
         plan = self.auto_plan()
         flags = {i.title: i.auto_studio for i in PlanItem.objects.filter(plan=plan)}
         self.assertEqual((flags['Poster'], flags['Monthly report']), (True, False))
 
-    def test_work_due_soon_is_made_without_anyone_pressing_a_button(self):
-        plan = self.auto_plan()
-        (first, *_) = self.soon(plan)
-        made = monthly.plan_work()
-        self.assertGreaterEqual(made, 1)
-        task = first.studio_tasks.get()
-        self.assertEqual((task.category, task.deadline, task.client_deadline), ('creative', first.due_date, first.due_date))
-        self.assertEqual(task.coordinator_id, plan.account_owner_id)
-
-    def test_running_it_again_makes_nothing_new(self):
+    def test_nothing_is_made_automatically(self):
         self.auto_plan()
-        monthly.plan_work()
-        before = WorkTask.objects.count()
-        self.assertEqual(monthly.plan_work(), 0)
-        self.assertEqual(WorkTask.objects.count(), before)
+        monthly.run()
+        self.assertFalse(WorkTask.objects.exists())
 
-    def test_items_without_the_switch_and_far_off_dates_are_left_alone(self):
-        plan = self.auto_plan()
-        monthly.plan_work()
-        self.assertFalse(WorkTask.objects.exclude(deliverable__plan_item__auto_studio=True).exists())
-        later = Deliverable.objects.filter(plan=plan, title='Poster', due_date__gt=self.today + timedelta(days=7))
-        self.assertTrue(later.exists())
-        self.assertFalse(WorkTask.objects.filter(deliverable__in=later).exists())
+    def test_a_task_made_by_hand_takes_a_place_in_the_month(self):
+        plan = self.auto_plan(quantity=2)
+        task = self.by_hand()
+        slot = self.soon(plan)[0]
+        self.assertEqual(task.deliverable_id, slot.pk)
+        self.assertEqual(svc.plan_allowance(self.client_obj, 'creative'), {'limit': 2, 'used': 1, 'left': 1, 'month': self.today.strftime('%B'),
+                                                                          'noun': 'design'})
+        self.assertIn(f'Design 1 of 2 in the {self.today:%B} plan', svc.plan_line(task))
+        self.assertTrue(slot.events.filter(text__contains=task.number).exists())
 
-    def test_every_unit_gets_a_task(self):
-        self.tpl_poster.quantity = 3
-        plan = self.auto_plan()
-        monthly.plan_work()
-        self.assertEqual(self.soon(plan)[0].studio_tasks.count(), 3)
+    def test_a_request_from_the_client_counts_too(self):
+        self.auto_plan(quantity=2)
+        task = self.request('creative').tasks.get()
+        self.assertIsNotNone(task.deliverable_id)
 
-    def test_the_team_is_told_and_the_client_is_not_pestered(self):
-        plan = self.auto_plan()
-        monthly.plan_work()
-        self.assertTrue(Notification.objects.filter(user=plan.account_owner, event_type='work_requirement').exists())
-        self.assertFalse(Notification.objects.filter(user=self.client_user, event_type='work_received').exists())
+    def test_past_the_limit_the_task_is_still_made_and_marked_as_an_extra(self):
+        self.auto_plan(quantity=1)
+        self.by_hand()
+        extra_task = self.by_hand()
+        self.assertIsNone(extra_task.deliverable_id)
+        (extra,) = self.extras(task=extra_task)
+        self.assertEqual(extra.kind, 'quota')
+        self.assertIn('all 1 included', extra.detail)
+        self.assertIn('marked as an extra', svc.plan_line(extra_task))
 
-    def test_a_specialist_named_on_the_plan_is_given_the_work(self):
-        plan = self.auto_plan()
-        Deliverable.objects.filter(plan=plan, title='Poster').update(assignee=self.designer)
-        monthly.plan_work()
-        task = self.soon(plan)[0].studio_tasks.get()
-        self.assertEqual((task.assignee_id, task.status), (self.designer.pk, 'assigned'))
+    def test_a_cancelled_task_gives_its_place_back(self):
+        self.auto_plan(quantity=1)
+        task = self.by_hand()
+        svc.transition(task, 'cancelled', self.u['owner'], reason='Client dropped this one')
+        self.assertEqual(svc.plan_allowance(self.client_obj, 'creative')['left'], 1)
+        self.assertIsNotNone(self.by_hand().deliverable_id)
 
-    def test_a_task_a_person_cancelled_does_not_come_back(self):
-        plan = self.auto_plan()
-        monthly.plan_work()
-        task = self.soon(plan)[0].studio_tasks.get()
-        svc.transition(task, 'cancelled', self.u['owner'], reason='The client skipped this one')
-        monthly.plan_work()
-        self.assertEqual(task.deliverable.studio_tasks.exclude(status='cancelled').count(), 0)
+    def test_a_plan_change_never_cancels_a_task_a_person_made(self):
+        plan = self.auto_plan(quantity=1)
+        task = self.by_hand()
+        ds.set_paused(self.soon(plan)[0].plan_item, self.u['manager'], True)
+        task.refresh_from_db()
+        self.assertNotEqual(task.status, 'cancelled')
 
-    def test_a_paused_plan_makes_nothing(self):
-        plan = self.auto_plan()
-        plan.status = 'paused'
-        plan.save(update_fields=['status'])
-        self.assertEqual(monthly.plan_work(), 0)
+    def test_other_kinds_of_work_are_not_counted(self):
+        self.auto_plan(quantity=1)
+        task = self.request('video', actor=self.u['owner'], brief={'video_type': 'Reel or short video', 'video_objective': 'Showroom'}).tasks.get()
+        self.assertIsNone(task.deliverable_id)
+        self.assertEqual(self.extras(task=task), [])
 
-    def test_planned_work_is_never_outside_the_package(self):
+    def test_work_counted_in_the_plan_is_never_outside_the_package(self):
         self.package('creative', monthly=1)
-        self.request()
-        self.auto_plan()
-        monthly.plan_work()
+        self.auto_plan(quantity=2)
+        self.by_hand()
+        self.by_hand()
         self.assertEqual(WorkExtra.objects.count(), 0)
+
+    def test_the_task_page_shows_the_months_use(self):
+        self.auto_plan(quantity=2)
+        task = self.by_hand()
+        self.login('owner')
+        self.assertContains(self.client.get(reverse('crm:studio_detail', args=[task.pk])), '1 of 2 designs used')
 
     def test_it_is_a_registered_job(self):
         from crm.core import jobs as core_jobs
@@ -161,8 +170,8 @@ class KeepingStepTests(MonthlyBase):
         self.assertTrue(Notification.objects.filter(event_type='work_promise_closed').exists())
 
     def test_starting_the_work_starts_the_promise_so_a_plan_edit_cannot_cancel_it(self):
-        plan = self.auto_plan()
-        monthly.plan_work()
+        plan = self.auto_plan(quantity=1)
+        self.send_soon(plan)
         d = self.soon(plan)[0]
         task = d.studio_tasks.get()
         svc.assign(task, self.designer, self.u['owner'])
@@ -175,8 +184,8 @@ class KeepingStepTests(MonthlyBase):
         self.assertEqual((d.status, task.status), ('in_progress', 'editing'))
 
     def test_pausing_a_plan_item_cancels_the_unstarted_work_made_from_it(self):
-        plan = self.auto_plan()
-        monthly.plan_work()
+        plan = self.auto_plan(quantity=1)
+        self.send_soon(plan)
         d = self.soon(plan)[-1]
         task = d.studio_tasks.get()
         if d.due_date <= self.today - timedelta(days=1):
@@ -186,8 +195,8 @@ class KeepingStepTests(MonthlyBase):
         self.assertEqual(task.status, 'cancelled')
 
     def test_ending_the_agreement_cancels_unstarted_future_work(self):
-        plan = self.auto_plan()
-        monthly.plan_work()
+        plan = self.auto_plan(quantity=1)
+        self.send_soon(plan)
         c = plan.contract
         Contract.objects.filter(pk=c.pk).update(status='terminated', terminated_on=self.today - timedelta(days=1))
         ds.contract_status_changed(c)

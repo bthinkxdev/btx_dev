@@ -99,13 +99,19 @@ def check_new(tasks, *, notify: bool = True) -> list[WorkExtra]:
     """Check newly sent requests against the client's package. Safe to call twice: an extra is only raised once."""
     raised = []
     for task in tasks:
+        if task.deliverable_id and task.deliverable.plan_item_id:
+            continue                             # counted against the monthly plan: inside the agreement
+        on = timezone.localtime(task.created_at).date()
+        label = CATEGORY_LABELS.get(task.category, task.category)
+        allowance = svc.plan_allowance(task.client, task.category, on)
+        if allowance is not None:                # the agreement's plan sets this month's limit, and it is used up
+            e = _raise(task, 'quota', f'Past the {allowance["month"]} plan: all {allowance["limit"]} included for {label} are used.')
+            if e is not None:
+                raised.append(e)
+            continue
         if not has_any(task.client):
             continue
-        if task.deliverable_id and task.deliverable.plan_item_id:
-            continue                             # promised by the monthly plan: always inside the agreement
-        on = timezone.localtime(task.created_at).date()
         pkg = package_for(task.client, task.category, on)
-        label = CATEGORY_LABELS.get(task.category, task.category)
         if pkg is None:
             e = _raise(task, 'no_package', f'{label} is not part of this client\'s package.')
         elif pkg.monthly_quantity:
