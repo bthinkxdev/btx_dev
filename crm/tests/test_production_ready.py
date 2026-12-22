@@ -58,7 +58,7 @@ class PhoneAppShellTests(CrmTestCase):
         self.assertIn('rel="manifest"', html)
         self.assertIn('name="theme-color"', html)
         self.assertIn('apple-mobile-web-app-capable', html)
-        self.assertIn('class="bottom-nav', html)                       # the tab bar at the bottom of a phone screen
+        self.assertIn('class="bottom-nav tabbar', html)                # the tab bar at the bottom of a phone screen
         self.assertIn('Open full menu', html)
 
     def test_the_manifest_and_service_worker_are_served(self):
@@ -73,8 +73,8 @@ class PhoneAppShellTests(CrmTestCase):
     def test_the_work_clock_never_crowds_the_phone_header(self):
         """On a phone the clock sits in its own strip under the header; the header keeps room for the bell and profile."""
         html = self.page()
-        self.assertIn('hidden sm:block', html)                         # in the header only from tablet width up
-        self.assertIn('sm:hidden', html)                               # a slim strip on phones
+        self.assertIn('class="hidden md:block"', html)                 # in the header only from tablet width up
+        self.assertIn('class="clock-strip md:hidden"', html)           # a slim strip on phones
         self.assertIn('work-clock-m', html)
         self.assertEqual(html.count('class="work-clock'), 2)
 

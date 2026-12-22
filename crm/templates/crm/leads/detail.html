@@ -31,15 +31,17 @@
           {% badge lead.priority lead.get_priority_display %}
           {% if lead.is_invalid %}{% badge 'failed' 'Invalid' %}{% endif %}
           {% if lead.flagged_for_merge %}{% badge 'review' 'Flagged for merge review' %}{% endif %}
-          <span class="text-theme-sm text-gray-500 dark:text-gray-400">Owner: <strong class="font-medium text-gray-700 dark:text-gray-300">{% if lead.owner %}{{ lead.owner|uname }}{% else %}Unassigned{% endif %}</strong></span>
-          <span class="text-theme-sm text-gray-500 dark:text-gray-400">· Value {{ lead.value|inr0 }} ({{ lead.probability }}%)</span>
-          <span class="text-theme-sm text-gray-500 dark:text-gray-400">· Age {{ lead.age_days }} d · {{ lead.days_in_stage }} d in stage</span>
+        </div>
+        <div class="lead-meta">
+          <span>{% icon 'user' 15 %} {% if lead.owner %}{{ lead.owner|uname }}{% else %}Unassigned{% endif %}</span>
+          <span>{% icon 'rupee' 15 %} {{ lead.value|inr0 }} · {{ lead.probability }}%</span>
+          <span>{% icon 'clock' 15 %} {{ lead.age_days }} d old · {{ lead.days_in_stage }} d in stage</span>
         </div>
       </div>
     </div>
     <div class="flex flex-wrap items-center gap-2">
-      {% if lead.phone %}<a href="tel:{{ lead.phone }}" data-contact="call" data-lead="{{ lead.pk }}" data-page="detail" class="btn btn-secondary">{% icon 'phone' 18 %} Call</a>
-        <a href="https://wa.me/{{ lead.phone|wa }}" data-contact="whatsapp" data-lead="{{ lead.pk }}" data-page="detail" target="_blank" rel="noopener" class="btn btn-secondary">{% icon 'whatsapp' 18 %} WhatsApp</a>{% endif %}
+      {% if lead.phone %}<a href="tel:{{ lead.phone }}" data-contact="call" data-lead="{{ lead.pk }}" data-page="detail" class="btn btn-secondary max-md:hidden">{% icon 'phone' 18 %} Call</a>
+        <a href="https://wa.me/{{ lead.phone|wa }}" data-contact="whatsapp" data-lead="{{ lead.pk }}" data-page="detail" target="_blank" rel="noopener" class="btn btn-secondary max-md:hidden">{% icon 'whatsapp' 18 %} WhatsApp</a>{% endif %}
       {% if lead.is_open %}
         {% if can_edit %}
           <button type="button" class="btn btn-secondary" @click="$store.modal.show('stage')">Change stage</button>
@@ -75,6 +77,14 @@
   </div>
 </div>
 
+{% if lead.phone or lead.is_open and can_edit %}
+<div class="action-bar md:hidden" role="toolbar" aria-label="Lead actions">
+  {% if lead.phone %}<a href="tel:{{ lead.phone }}" data-contact="call" data-lead="{{ lead.pk }}" data-page="detail" class="action-bar-btn">{% icon 'phone' 22 %}<span>Call</span></a>
+  <a href="https://wa.me/{{ lead.phone|wa }}" data-contact="whatsapp" data-lead="{{ lead.pk }}" data-page="detail" target="_blank" rel="noopener" class="action-bar-btn action-bar-wa">{% icon 'whatsapp' 22 %}<span>WhatsApp</span></a>{% endif %}
+  {% if lead.is_open and can_edit %}<button type="button" class="action-bar-btn" @click="$store.modal.show('log_call')">{% icon 'note' 22 %}<span>Log</span></button>
+  <button type="button" class="action-bar-btn action-bar-main" @click="$store.modal.show('schedule')">{% icon 'calendar' 22 %}<span>Follow-up</span></button>{% endif %}
+</div>
+{% endif %}
 <div class="grid grid-cols-1 gap-6 xl:grid-cols-12">
   {# ------------------------------------------------------------------ left: details #}
   <div class="space-y-6 xl:col-span-3">

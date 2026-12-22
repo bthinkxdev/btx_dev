@@ -34,6 +34,10 @@ def crm(request):
     else:
         ctx['nav_groups'] = groups
         ctx['mobile_tabs'] = nav.mobile_tabs(user, url_name or '')
+    ctx['bar_tabs'] = nav.bar_tabs(user, url_name or '', ctx['unread_count'])
+    ctx['is_tab_root'] = (url_name or '') in {t['name'] for t in ctx['bar_tabs']}
+    ctx['quick_actions'] = nav.quick_actions(user)
+    ctx['menu_groups'] = groups
     ctx['recent_notifications'] = list(unread.order_by('-id')[:8])
     try:
         from crm.modules.worktime import services as worktime

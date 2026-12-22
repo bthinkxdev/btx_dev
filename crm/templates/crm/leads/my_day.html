@@ -14,7 +14,7 @@
   @media (min-width: 768px) { .md-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
   .md-tile { display: block; width: 100%; min-height: 84px; text-align: left; padding: 12px 14px; border-radius: 16px; background: #fff;
              border: 1.5px solid #e4e7ec; transition: border-color .15s, background-color .15s; -webkit-tap-highlight-color: transparent; }
-  .md-tile[aria-selected="true"] { border-color: #465fff; background: #f0f4ff; }
+  .md-tile[aria-selected="true"] { border-color: #4f46e5; background: #eef0ff; }
   .md-tile small { display: block; font-size: 12px; color: #667085; }
   .md-tile b { display: block; font-size: 24px; line-height: 1.3; font-weight: 600; color: #1d2939; margin-top: 4px; white-space: nowrap; }
   .md-tile b.md-money { font-size: 20px; line-height: 1.56; }
@@ -22,7 +22,7 @@
   .md-card { background: #fff; border: 1px solid #e4e7ec; border-radius: 16px; overflow: hidden; }
   .md-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 16px; min-height: 48px; border-bottom: 1px solid #f2f4f7; }
   .md-head h2 { font-size: 15px; font-weight: 600; color: #1d2939; }
-  .md-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 500; color: #465fff; }
+  .md-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 500; color: #4f46e5; }
   .md-list > li + li { border-top: 1px solid #f2f4f7; }
   .md-row { padding: 12px 16px; }
   .md-who { display: block; min-height: 44px; }
@@ -34,10 +34,10 @@
             border: 1px solid #e4e7ec; background: #fff; font-size: 14px; font-weight: 500; color: #344054; -webkit-tap-highlight-color: transparent; }
   .md-act.md-icon { flex: 0 0 48px; }
   .md-act.md-wa { color: #039855; }
-  .md-act.md-main { background: #465fff; border-color: #465fff; color: #fff; }
+  .md-act.md-main { background: #4f46e5; border-color: #4f46e5; color: #fff; }
   .md-act:active { transform: scale(.98); }
   .md-empty { padding: 28px 16px; text-align: center; font-size: 14px; color: #667085; }
-  .md-more { display: flex; align-items: center; justify-content: center; min-height: 48px; border-top: 1px solid #f2f4f7; font-size: 14px; font-weight: 500; color: #465fff; }
+  .md-more { display: flex; align-items: center; justify-content: center; min-height: 48px; border-top: 1px solid #f2f4f7; font-size: 14px; font-weight: 500; color: #4f46e5; }
   .md-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 10px 16px; }
   .md-item > span:first-child { min-width: 0; }
   .md-amt { font-size: 15px; font-weight: 600; color: #1d2939; white-space: nowrap; }
@@ -50,16 +50,16 @@
   .md-stats small { display: block; font-size: 12px; color: #667085; }
   .md-bar { margin: 0 16px 16px; }
   .md-bar i { display: block; height: 8px; border-radius: 99px; background: #f2f4f7; overflow: hidden; }
-  .md-bar i u { display: block; height: 100%; background: #465fff; }
+  .md-bar i u { display: block; height: 100%; background: #4f46e5; }
   .md-bar small { display: block; margin-top: 6px; font-size: 12px; color: #667085; }
   .md-note { border-radius: 16px; background: #f9fafb; padding: 12px 16px; font-size: 13px; color: #475467; }
   .dark .md-top h1, .dark .md-tile b, .dark .md-head h2, .dark .md-name, .dark .md-amt, .dark .md-stats b { color: rgba(255,255,255,.9); }
   .dark .md-tile b.md-red, .dark .md-sub.md-late { color: #f97066; }
   .dark .md-tile, .dark .md-card, .dark .md-act { background: rgba(255,255,255,.03); border-color: #1d2939; }
   .dark .md-act { color: #d0d5dd; }
-  .dark .md-act.md-main { background: #465fff; border-color: #465fff; color: #fff; }
+  .dark .md-act.md-main { background: #4f46e5; border-color: #4f46e5; color: #fff; }
   .dark .md-act.md-wa { color: #32d583; }
-  .dark .md-tile[aria-selected="true"] { border-color: #465fff; background: rgba(70,95,255,.14); }
+  .dark .md-tile[aria-selected="true"] { border-color: #4f46e5; background: rgba(79, 70, 229,.14); }
   .dark .md-head, .dark .md-list > li + li, .dark .md-more { border-color: #1d2939; }
   .dark .md-alert { background: rgba(240,68,56,.12); border-color: rgba(240,68,56,.3); }
   .dark .md-alert .md-name, .dark .md-alert .md-sub { color: #fda29b; }
@@ -161,6 +161,16 @@
   </div>
 
   <div class="md-col">
+    {% if overdue is None and not work_task_count and not approvals_waiting and not deliverables %}
+    <section class="md-card" aria-labelledby="h-clear">
+      <div class="md-head"><h2 id="h-clear">All clear for now</h2></div>
+      <ul class="md-list">
+        {% can 'studio' 'view' as can_tasks %}{% if can_tasks %}<li><a class="md-item" href="{% url 'crm:studio_mine' %}"><span><span class="md-name">My tasks</span><span class="md-sub">New work given to you shows up here and on this page.</span></span>{% icon 'chevron_right' 18 %}</a></li>{% endif %}
+        <li><a class="md-item" href="{% url 'crm:my_time' %}"><span><span class="md-name">My hours</span><span class="md-sub">Today's time, breaks and this month.</span></span>{% icon 'chevron_right' 18 %}</a></li>
+        <li><a class="md-item" href="{% url 'crm:my_inbox' %}"><span><span class="md-name">Inbox</span><span class="md-sub">Alerts and anything waiting for you.</span></span>{% icon 'chevron_right' 18 %}</a></li>
+      </ul>
+    </section>
+    {% endif %}
     {% if approvals_waiting %}
     <section class="md-card" aria-labelledby="h-approvals">
       <div class="md-head"><h2 id="h-approvals">Waiting for your approval</h2><a class="md-link" href="{% url 'crm:approval_list' %}">All</a></div>

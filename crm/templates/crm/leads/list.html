@@ -12,7 +12,7 @@
       <a href="?view=board" class="rounded-md px-3 py-2 text-sm font-medium text-gray-500 hover:text-gray-800 dark:text-gray-400">Board</a>
       <a href="?view=calendar" class="rounded-md px-3 py-2 text-sm font-medium text-gray-500 hover:text-gray-800 dark:text-gray-400">Calendar</a>
     </div>
-    {% if can_import %}<a href="{% url 'crm:lead_import' %}" class="btn btn-secondary">{% icon 'upload' 18 %} Import CSV</a>{% endif %}
+    {% if can_import %}<a href="{% url 'crm:lead_import' %}" class="btn btn-secondary max-sm:hidden">{% icon 'upload' 18 %} Import CSV</a>{% endif %}
     {% if can_create %}<a href="{% url 'crm:lead_create' %}" class="btn btn-primary">{% icon 'plus' 18 %} Add lead</a>{% endif %}
   </div>
 </div>

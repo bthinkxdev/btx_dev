@@ -2,8 +2,8 @@
 {% block title %}{{ task.number }}{% endblock %}
 {% block page_header %}
 <div class="mb-4">
-  {% if is_client %}<a href="{% url 'crm:studio_list' %}" class="btn-link text-sm">&larr; All my work</a>
-  {% else %}{% with siblings=task.requirement.tasks.count %}{% if siblings > 1 %}<a href="{% url 'crm:studio_requirement' task.requirement_id %}" class="btn-link text-sm">&larr; All {{ siblings }} from this submission</a>{% else %}<a href="{% url 'crm:studio_mine' %}" class="btn-link text-sm">&larr; My tasks</a>{% endif %}{% endwith %}{% endif %}
+  {% if is_client %}<a href="{% url 'crm:studio_list' %}" class="btn-link text-sm max-xl:hidden">&larr; All my work</a>
+  {% else %}{% with siblings=task.requirement.tasks.count %}{% if siblings > 1 %}<a href="{% url 'crm:studio_requirement' task.requirement_id %}" class="btn-link text-sm max-xl:hidden">&larr; All {{ siblings }} from this submission</a>{% else %}<a href="{% url 'crm:studio_mine' %}" class="btn-link text-sm max-xl:hidden">&larr; My tasks</a>{% endif %}{% endwith %}{% endif %}
   <div class="mt-2 flex flex-wrap items-start justify-between gap-3">
     <div class="order-last flex flex-wrap gap-2">{% if not is_client %}<a href="#timeline" class="btn btn-secondary btn-sm">History</a>{% include "crm/studio/_copy_message.html" %}{% endif %}{% include "crm/studio/_share.html" with share_title=task.number %}</div>
     <div class="min-w-0">

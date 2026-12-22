@@ -2,7 +2,7 @@
 {% block title %}Client logins{% endblock %}
 {% block page_header %}
 <div class="mb-5">
-  <a href="{% url 'crm:client_detail' client.pk %}" class="btn-link text-sm">&larr; {{ client.display_name }}</a>
+  <a href="{% url 'crm:client_detail' client.pk %}" class="btn-link text-sm max-xl:hidden">&larr; {{ client.display_name }}</a>
   <h1 class="page-title mt-2">Client logins for {{ client.display_name }}</h1>
   <p class="muted mt-1">A login lets someone at the client send photos and requests and follow them. It uses the same sign-in page as staff and shows only this client's work.</p>
 </div>

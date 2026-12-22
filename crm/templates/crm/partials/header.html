@@ -1,18 +1,23 @@
 {% load static crm_tags %}
-<header x-data="{ menuToggle: false }" class="shadow-theme-xs sticky top-0 z-999 flex w-full border-gray-200 bg-white xl:border-b dark:border-gray-800 dark:bg-gray-900 dark:shadow-none">
+<header x-data="{ menuToggle: false }" class="topbar sticky top-0 z-999 flex w-full xl:border-b">
   <div class="flex grow flex-row items-center justify-between xl:px-6">
-    <div class="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 sm:gap-4 xl:px-0 xl:py-4">
+    <div class="flex min-w-0 flex-1 items-center gap-1 px-2 py-1.5 sm:gap-3 xl:px-0 xl:py-4">
       <button
         :class="sidebarToggle ? 'xl:bg-transparent dark:xl:bg-transparent bg-gray-100 dark:bg-gray-800' : ''"
-        class="{% if app_menu %}app-burger {% endif %}z-99999 flex h-11 w-11 items-center justify-center rounded-lg border-gray-200 text-gray-500 xl:border dark:border-gray-800 dark:text-gray-400"
+        class="z-99999 hidden h-11 w-11 items-center justify-center rounded-lg border-gray-200 text-gray-500 xl:flex xl:border dark:border-gray-800 dark:text-gray-400"
         @click.stop="sidebarToggle = !sidebarToggle" aria-label="Toggle sidebar">
         {% icon 'menu' 22 %}
       </button>
 
-      <a href="{% url 'crm:home' %}" class="flex items-center gap-2 xl:hidden">
-        <img src="{% static 'crm/images/logo.jpg' %}" alt="" class="h-9 w-8 rounded-md object-cover object-top">
-        <span class="text-base font-semibold text-gray-900 dark:text-white">{{ company.display_name|default:"BThinkX" }}</span>
+      {% if is_tab_root %}
+      <a href="{% url 'crm:home' %}" class="topbar-brand xl:hidden" aria-label="{{ company.display_name|default:'BThinkX' }} home">
+        <img src="{% static 'crm/images/logo.jpg' %}" alt="" class="h-9 w-9 rounded-xl object-cover object-top">
       </a>
+      {% else %}
+      <button type="button" class="icon-btn xl:hidden" data-back="{% url 'crm:home' %}" aria-label="Back">{% icon 'arrow_left' 22 %}</button>
+      {% endif %}
+      <span class="topbar-title xl:hidden" id="topbar-title"></span>
+      <script>(function(){var t=document.getElementById('topbar-title');if(t)t.textContent=document.title.split(' | ')[0];})();</script>
 
       <div class="hidden xl:block">
         <form action="{% url 'crm:search' %}" method="get" role="search">
@@ -28,13 +33,14 @@
 
     <div class="flex shrink-0 items-center justify-end gap-1 pr-3 sm:gap-3 xl:gap-4 xl:px-0">
       <div class="2xsm:gap-3 flex items-center gap-2">
-      {% if work %}<div class="hidden sm:block">{% include "crm/partials/work_clock.html" with clock_id="work-clock-d" %}</div>{% endif %}
-        <button type="button" class="btn-icon" @click.prevent="darkMode = !darkMode" aria-label="Toggle dark mode">
+      {% if work %}<div class="hidden md:block">{% include "crm/partials/work_clock.html" with clock_id="work-clock-d" %}</div>{% endif %}
+        <button type="button" class="icon-btn xl:hidden" @click.stop="appMenu = true; $nextTick(() => document.querySelector('#app-menu input[type=search]').focus())" aria-label="Search">{% icon 'search' 22 %}</button>
+        <button type="button" class="btn-icon hidden xl:flex" @click.prevent="darkMode = !darkMode" aria-label="Toggle dark mode">
           <span class="hidden dark:block">{% icon 'sun' 20 %}</span>
           <span class="dark:hidden">{% icon 'moon' 20 %}</span>
         </button>
 
-        <div class="relative" x-data="{ dropdownOpen: false }" @click.outside="dropdownOpen = false">
+        <div class="relative hidden xl:block" x-data="{ dropdownOpen: false }" @click.outside="dropdownOpen = false">
           <button type="button" class="btn-icon relative" @click.prevent="dropdownOpen = !dropdownOpen"
                   aria-label="Notifications{% if unread_count %}, {{ unread_count }} unread{% endif %}">
             {% if unread_count %}
@@ -73,7 +79,7 @@
         </div>
       </div>
 
-      <div class="relative" x-data="{ dropdownOpen: false }" @click.outside="dropdownOpen = false">
+      <div class="relative hidden xl:block" x-data="{ dropdownOpen: false }" @click.outside="dropdownOpen = false">
         <a class="flex items-center text-gray-700 dark:text-gray-400" href="#" @click.prevent="dropdownOpen = !dropdownOpen" aria-haspopup="true" :aria-expanded="dropdownOpen">
           <span class="bg-brand-50 text-brand-500 dark:bg-brand-500/15 flex h-11 w-11 sm:mr-3 items-center justify-center overflow-hidden rounded-full text-sm font-semibold">{{ request.user|initials }}</span>
           <span class="text-theme-sm mr-1 hidden font-medium sm:block">{{ request.user.first_name|default:request.user.username }}</span>

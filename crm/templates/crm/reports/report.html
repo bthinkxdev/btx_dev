@@ -64,7 +64,7 @@
     var dark = document.documentElement.classList.contains('dark');
     new ApexCharts(document.getElementById('report-chart'), {
       chart: { type: d.type || 'bar', height: 280, fontFamily: 'Outfit, sans-serif', toolbar: { show: false }, foreColor: dark ? '#98a2b3' : '#667085' },
-      series: d.series, xaxis: { categories: d.labels }, colors: ['#465fff', '#98a2b3'],
+      series: d.series, xaxis: { categories: d.labels }, colors: ['#4f46e5', '#98a2b3'],
       plotOptions: { bar: { borderRadius: 4, columnWidth: '45%' } }, dataLabels: { enabled: false }, legend: { position: 'top', horizontalAlign: 'left' }
     }).render();
   })();

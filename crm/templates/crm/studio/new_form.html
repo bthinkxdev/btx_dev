@@ -2,7 +2,7 @@
 {% block title %}{% if is_client %}{{ category_label }} request{% else %}New task: {{ category_label }}{% endif %}{% endblock %}
 {% block page_header %}
 <div class="mb-5">
-  <a href="{% url 'crm:studio_new' %}" class="btn-link text-sm">&larr; Choose another kind of work</a>
+  <a href="{% url 'crm:studio_new' %}" class="btn-link text-sm max-xl:hidden">&larr; Choose another kind of work</a>
   <h1 class="page-title mt-2">{{ category_label }}</h1>
   <p class="muted mt-1">{{ help }}</p>
 </div>

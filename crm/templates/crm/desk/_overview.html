@@ -244,7 +244,7 @@ document.addEventListener('DOMContentLoaded', function () {
   new ApexCharts(el, {
     chart: { type: 'line', height: 280, fontFamily: 'Outfit, sans-serif', toolbar: { show: false }, foreColor: dark ? '#98a2b3' : '#667085' },
     series: [{ name: t.series[0].name, type: 'column', data: t.series[0].data }, { name: t.series[1].name, type: 'line', data: t.series[1].data }],
-    xaxis: { categories: t.labels }, colors: ['#465fff', '#12b76a'], stroke: { width: [0, 3] },
+    xaxis: { categories: t.labels }, colors: ['#4f46e5', '#12b76a'], stroke: { width: [0, 3] },
     plotOptions: { bar: { borderRadius: 4, columnWidth: '40%' } }, dataLabels: { enabled: false }, legend: { position: 'top', horizontalAlign: 'left' },
     yaxis: [{ title: { text: 'Leads' }, labels: { formatter: v => Math.round(v) } },
             { opposite: true, title: { text: 'Collected' }, labels: { formatter: v => '₹' + Math.round(v).toLocaleString('en-IN') } }]

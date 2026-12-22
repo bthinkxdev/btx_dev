@@ -1,19 +1,19 @@
 {% load crm_tags %}
-{# Phone-only bottom bar (hidden from xl up, where the sidebar is always visible). main has pb-24 to clear it. #}
-<nav class="bottom-nav fixed inset-x-0 bottom-0 z-9 border-t border-gray-200 bg-white/95 backdrop-blur xl:hidden dark:border-gray-800 dark:bg-gray-900/95" aria-label="Quick navigation"{% if app_menu %} style="padding-bottom: env(safe-area-inset-bottom)"{% endif %}>
-  <ul class="mx-auto flex max-w-xl items-stretch justify-around">
-    {% for t in mobile_tabs %}
-      <li class="flex-1">
-        <a href="{{ t.href }}" {% if t.active %}aria-current="page"{% endif %}
-           class="flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium {% if t.active %}text-brand-500{% else %}text-gray-500 dark:text-gray-400{% endif %}"{% if app_menu %} style="position:relative"{% endif %}>
-          {% icon t.icon 22 %}<span>{{ t.label }}</span>{% if t.badge %}<span class="app-dot" aria-label="{{ t.badge }} new">{% if t.badge > 99 %}99+{% else %}{{ t.badge }}{% endif %}</span>{% endif %}
+{# The app's tab bar: along the bottom on phones, down the left edge on tablets, hidden on computers (the sidebar takes over). #}
+<nav class="bottom-nav tabbar" aria-label="Quick navigation">
+  <ul class="tabbar-list">
+    {% for t in bar_tabs %}
+      <li>
+        <a href="{{ t.href }}" class="tabbar-item{% if t.active %} is-active{% endif %}" {% if t.active %}aria-current="page"{% endif %}>
+          <span class="tabbar-pill">{% icon t.icon 24 %}{% if t.badge %}<span class="tabbar-badge" aria-label="{{ t.badge }} unread">{% if t.badge > 99 %}99+{% else %}{{ t.badge }}{% endif %}</span>{% endif %}</span>
+          <span class="tabbar-label">{{ t.label }}</span>
         </a>
       </li>
     {% endfor %}
-    <li class="flex-1">
-      <button type="button" @click.stop="{% if app_menu %}appMenu = !appMenu{% else %}sidebarToggle = true{% endif %}" aria-label="Open full menu"
-              class="flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium text-gray-500 dark:text-gray-400"{% if app_menu %} :class="appMenu && 'text-brand-500'" :aria-expanded="appMenu" aria-controls="app-menu"{% endif %}>
-        {% icon 'menu' 22 %}<span>More</span>
+    <li>
+      <button type="button" class="tabbar-item" @click.stop="appMenu = !appMenu" :class="appMenu && 'is-active'" :aria-expanded="appMenu" aria-controls="app-menu" aria-label="Open full menu">
+        <span class="tabbar-pill">{% icon 'apps' 24 %}</span>
+        <span class="tabbar-label">Menu</span>
       </button>
     </li>
   </ul>

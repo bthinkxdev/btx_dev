@@ -154,12 +154,12 @@
   var base = { chart: { toolbar: { show: false }, fontFamily: 'inherit', foreground: dark ? '#d1d5db' : '#475467' }, legend: { position: 'top' }, grid: { borderColor: dark ? '#344054' : '#eaecf0' } };
   function money(v) { return '₹' + Math.round(v).toLocaleString('en-IN'); }
   new ApexCharts(document.getElementById('chart-revenue'), Object.assign({}, base, {
-    chart: Object.assign({}, base.chart, { type: 'line', height: 280 }), stroke: { width: [0, 0, 3], curve: 'smooth' }, colors: ['#465fff', '#12b76a', '#f79009'],
+    chart: Object.assign({}, base.chart, { type: 'line', height: 280 }), stroke: { width: [0, 0, 3], curve: 'smooth' }, colors: ['#4f46e5', '#12b76a', '#f79009'],
     series: [{ name: 'Won', type: 'column', data: d.monthly.won }, { name: 'Collected', type: 'column', data: d.monthly.collected }, { name: 'Target (won)', type: 'line', data: d.monthly.target }],
     xaxis: { categories: d.monthly.labels }, yaxis: { labels: { formatter: function (v) { return v >= 100000 ? (v / 100000).toFixed(1) + 'L' : v; } } }, tooltip: { y: { formatter: money } }
   })).render();
   new ApexCharts(document.getElementById('chart-weekly'), Object.assign({}, base, {
-    chart: Object.assign({}, base.chart, { type: 'line', height: 280 }), stroke: { width: [0, 3], curve: 'smooth' }, colors: ['#465fff', '#12b76a'],
+    chart: Object.assign({}, base.chart, { type: 'line', height: 280 }), stroke: { width: [0, 3], curve: 'smooth' }, colors: ['#4f46e5', '#12b76a'],
     series: [{ name: 'Calls, meetings and messages', type: 'column', data: d.weekly.activity }, { name: 'Hours worked', type: 'line', data: d.weekly.hours }],
     xaxis: { categories: d.weekly.labels }
   })).render();

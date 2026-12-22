@@ -28,7 +28,7 @@
     var dark = document.documentElement.classList.contains('dark');
     new ApexCharts(document.getElementById('trend-chart'), {
       chart: { type: 'bar', height: 300, fontFamily: 'Outfit, sans-serif', toolbar: { show: false }, foreColor: dark ? '#98a2b3' : '#667085' },
-      series: d.series, xaxis: { categories: d.labels }, colors: ['#465fff', '#12b76a'],
+      series: d.series, xaxis: { categories: d.labels }, colors: ['#4f46e5', '#12b76a'],
       plotOptions: { bar: { borderRadius: 4, columnWidth: '45%' } }, dataLabels: { enabled: false }, legend: { position: 'top', horizontalAlign: 'left' },
       yaxis: { labels: { formatter: function (v) { return '₹' + Math.round(v).toLocaleString('en-IN'); } } },
       tooltip: { y: { formatter: function (v) { return '₹' + v.toLocaleString('en-IN', { minimumFractionDigits: 2 }); } } }

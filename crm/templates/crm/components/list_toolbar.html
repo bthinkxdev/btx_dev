@@ -20,6 +20,7 @@
     </div>
     {% if filters %}
     <div id="filter-group" class="filter-group hidden sm:flex sm:flex-wrap sm:items-center" :class="f && 'max-sm:grid max-sm:grid-cols-2'">
+      <div class="flex items-center justify-between sm:hidden" x-show="f" x-cloak><strong class="text-base font-semibold text-gray-800 dark:text-white/90">Filters</strong><button type="button" class="btn btn-secondary btn-sm" @click="f = false">Done</button></div>
       {% for flt, choices in filters %}
         <label class="sr-only" for="flt-{{ flt.name }}">{{ flt.label }}</label>
         <select id="flt-{{ flt.name }}" name="{{ flt.name }}" class="form-select w-full sm:w-auto sm:min-w-36" data-autosubmit>
@@ -33,7 +34,7 @@
     <div class="flex flex-wrap items-center gap-2 lg:ml-auto">
       {% if any_filter %}<a href="{{ request.path }}{% if request.GET.view %}?view={{ request.GET.view }}{% endif %}" class="btn btn-secondary">Clear all</a>{% endif %}
       {% if can_export and total %}
-        <div class="relative" x-data="{ o: false }" @click.outside="o = false">
+        <div class="relative max-sm:hidden" x-data="{ o: false }" @click.outside="o = false">
           <button type="button" class="btn btn-secondary" @click="o = !o">{% icon 'download' 16 %} Export</button>
           <div x-show="o" x-cloak class="shadow-theme-lg absolute right-0 z-99 mt-2 w-44 rounded-xl border border-gray-200 bg-white p-2 dark:border-gray-800 dark:bg-gray-900">
             <a class="menu-dropdown-item menu-dropdown-item-inactive" href="{% qs export='csv' %}">CSV ({{ total }} rows)</a>

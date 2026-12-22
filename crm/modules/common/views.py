@@ -66,6 +66,21 @@ def notifications_read_all(request):
     return back(request, reverse('crm:notification_list'))
 
 
+@staff_required
+def my_inbox(request):
+    """One place for what needs the person: approvals waiting for them, then their alerts, unread first."""
+    from crm.models import Notification
+    from crm.modules.reports.dashboards import pending_approvals_for
+    show = request.GET.get('show', 'all')
+    approvals_waiting = [] if permissions.is_client(request.user) else pending_approvals_for(request.user)[:20]
+    qs = Notification.objects.filter(user=request.user)
+    if show == 'unread':
+        qs = qs.filter(read_at__isnull=True)
+    page = Paginator(qs.order_by('read_at', '-id'), 30).get_page(request.GET.get('page'))
+    return render(request, 'crm/common/inbox.html', {'approvals_waiting': approvals_waiting, 'page_obj': page, 'show': show,
+                                                    'unread_total': Notification.objects.filter(user=request.user, read_at__isnull=True).count()})
+
+
 # ---------------------------------------------------------------- global search
 
 @staff_required
@@ -329,7 +344,7 @@ def manifest(request):
         'display': 'standalone',
         'display_override': ['window-controls-overlay', 'standalone'],
         'background_color': '#ffffff',
-        'theme_color': '#465fff',
+        'theme_color': '#ffffff',
         'orientation': 'portrait-primary',
         'lang': 'en',
         'categories': ['business', 'productivity'],

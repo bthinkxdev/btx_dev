@@ -993,9 +993,9 @@ class AdminAndPageTests(StudioBase):
         a = self.tasks(self.submit(n=1))[0]
         html = self.web(self.client_user).get(reverse('crm:studio_home')).content.decode()
         self.assertIn('name="viewport" content="width=device-width, initial-scale=1.0"', html)
-        self.assertIn('class="bottom-nav', html)
+        self.assertIn('class="bottom-nav tabbar', html)
         for tab in ('Home', 'My work', 'Upload', 'Alerts'):
-            self.assertIn(f'<span>{tab}</span>', html)
+            self.assertIn(f'<span class="tabbar-label">{tab}</span>', html)
         up = self.web(self.client_user).get(reverse('crm:studio_upload')).content.decode()
         self.assertIn('image/heic,image/heif,.heic,.heif', up)
         self.assertIn('multiple', up)

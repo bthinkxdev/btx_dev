@@ -2,7 +2,7 @@
 {% block title %}{{ v.code }}{% endblock %}
 {% block page_header %}
 <div class="mb-4">
-  <a href="{% url 'crm:studio_detail' task.pk %}" class="btn-link text-sm">&larr; Back to {{ task.number }}</a>
+  <a href="{% url 'crm:studio_detail' task.pk %}" class="btn-link text-sm max-xl:hidden">&larr; Back to {{ task.number }}</a>
   <div class="mt-2 flex flex-wrap items-start justify-between gap-3">
     <div class="min-w-0">
       <h1 class="page-title break-words">{{ v.code }} <span class="font-normal text-gray-500">· {{ group }}{% if count > 1 %}, {{ position }} of {{ count }}{% endif %}</span></h1>

@@ -6,6 +6,7 @@ from . import views
 
 urlpatterns = [
     path('search/', views.search, name='search'),
+    path('inbox/', views.my_inbox, name='my_inbox'),
     path('notifications/', views.notification_list, name='notification_list'),
     path('notifications/<int:pk>/', views.notification_open, name='notification_open'),
     path('notifications/<int:pk>/snooze/', views.notification_snooze, name='notification_snooze'),

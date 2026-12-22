@@ -139,11 +139,14 @@ ICONS = {
     'stop': '<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/>',
     'pin': '<path d="M9 4h6l-1 5 3.5 3.5v1.5h-11v-1.5L10 9 9 4zM12 14v6"/>',
     'speaker': '<path d="M4.5 9.5v5h3.5l5 4.5V5L8 9.5H4.5z"/><path d="M16 9a4.5 4.5 0 010 6M18.5 6.5a8 8 0 010 11"/>',
+    'home': '<path d="M4 10.5L12 4l8 6.5V19a1.5 1.5 0 01-1.5 1.5H15v-5.5H9v5.5H5.5A1.5 1.5 0 014 19v-8.5z"/>',
+    'apps': '<rect x="4" y="4" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2"/>',
+    'arrow_left': '<path d="M19 12H5.5M11 6l-6 6 6 6"/>',
 }
 
 
 def icon_svg(name: str, size: int = 20, css: str = '') -> str:
     path = ICONS.get(name, ICONS['dot'])
     return (f'<svg class="shrink-0 {css}" width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" '
-            f'stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" '
+            f'stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" '
             f'aria-hidden="true" focusable="false">{path}</svg>')

@@ -23,7 +23,7 @@
       <button type="button" class="btn btn-secondary justify-center py-3" @click="$store.pwa.toggleNotifications()" :disabled="$store.pwa.busy"
               x-show="$store.pwa.pushSupported && !$store.pwa.pushEnabled" x-cloak>{% icon 'bell' 18 %} <span class="ml-1">Turn on notifications</span></button>
       <p x-show="$store.pwa.pushSupported && $store.pwa.pushEnabled" x-cloak class="flex items-center gap-2 text-sm text-success-600">{% icon 'check' 16 %} Notifications are on</p>
-      {% if not always %}<button type="button" class="btn-link justify-center text-sm" @click="try { localStorage.setItem('installLaterUntil', String(Date.now() + 7 * 86400000)); } catch (e) {} later = true">Not now</button>{% endif %}
+      {% if not always %}<button type="button" class="btn-link justify-center text-sm" @click="(() => { try { localStorage.setItem('installLaterUntil', String(Date.now() + 7 * 86400000)); } catch (e) {} })(); later = true">Not now</button>{% endif %}
     </div>
   </div>
 </section>

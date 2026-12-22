@@ -1,102 +1,115 @@
 {% load crm_tags %}
-{# What "More" opens for an employee on a phone or tablet: a sheet that slides up, most used first, the rest folded away. #}
-<style>
-  .app-dot { position: absolute; top: 5px; left: calc(50% + 5px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #f04438; color: #fff; font-size: 10px; font-weight: 600; line-height: 18px; text-align: center; }
-  @media (max-width: 1279px) { .app-burger { display: none !important; } }
-  .am { position: fixed; inset: 0; z-index: 99990; display: flex; flex-direction: column; justify-content: flex-end; }
-  @media (min-width: 1280px) { .am { display: none !important; } }
-  .am-shade { position: absolute; inset: 0; background: rgba(16, 24, 40, .5); }
-  .am-sheet { position: relative; width: 100%; max-width: 560px; margin: 0 auto; max-height: 90vh; max-height: 90dvh; display: flex; flex-direction: column; background: #f9fafb; border-radius: 24px 24px 0 0; box-shadow: 0 -8px 30px rgba(16, 24, 40, .16); }
-  .am-head { display: flex; align-items: center; gap: 12px; padding: 8px 16px 12px; }
-  .am-grip { width: 38px; height: 5px; border-radius: 999px; background: #d0d5dd; margin: 10px auto 2px; }
-  .am-who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; color: inherit; }
-  .am-face { width: 44px; height: 44px; border-radius: 999px; display: flex; align-items: center; justify-content: center; background: #ecf3ff; color: #465fff; font-weight: 600; font-size: 14px; flex: none; }
-  .am-name { display: block; font-size: 16px; font-weight: 600; color: #1d2939; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .am-sub { display: block; font-size: 12px; color: #667085; }
-  .am-close { width: 40px; height: 40px; border-radius: 999px; display: flex; align-items: center; justify-content: center; background: #f2f4f7; color: #475467; flex: none; }
-  .am-body { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 0 12px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 16px; }
-  .am-label { font-size: 12px; font-weight: 600; color: #667085; letter-spacing: .04em; text-transform: uppercase; margin: 0 6px 6px; }
-  .am-card { background: #fff; border: 1px solid #eaecf0; border-radius: 18px; }
-  .am-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 8px 4px; }
-  .am-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 8px 2px; border-radius: 14px; text-align: center; -webkit-tap-highlight-color: transparent; }
-  .am-tile:active { background: #f2f4f7; }
-  .am-ico { width: 48px; height: 48px; border-radius: 15px; display: flex; align-items: center; justify-content: center; background: #ecf3ff; color: #465fff; }
-  .am-tile.on .am-ico { background: #465fff; color: #fff; }
-  .am-txt { font-size: 11.5px; font-weight: 500; line-height: 1.2; color: #344054; overflow-wrap: anywhere; }
-  .am-badge { position: absolute; top: 3px; left: calc(50% + 12px); min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; background: #f04438; color: #fff; font-size: 10px; font-weight: 600; line-height: 19px; }
-  .am-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 14px; text-align: left; font-size: 14.5px; font-weight: 500; color: #344054; -webkit-tap-highlight-color: transparent; }
-  .am-row + .am-row, .am-drawer + .am-drawer, .am-drawer + .am-row, .am-row + .am-drawer, .am-card > form > .am-row, .am-card > .am-row + form > .am-row { border-top: 1px solid #f2f4f7; }
-  .am-row .am-lead { width: 34px; height: 34px; border-radius: 11px; display: flex; align-items: center; justify-content: center; background: #f2f4f7; color: #475467; flex: none; }
-  .am-row .am-grow { flex: 1; min-width: 0; }
-  .am-row .am-end { color: #98a2b3; display: flex; transition: transform .2s; }
-  .am-row[aria-expanded="true"] .am-end { transform: rotate(90deg); }
-  .am-count { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: #f04438; color: #fff; font-size: 11px; font-weight: 600; line-height: 22px; text-align: center; }
-  .am-inside { display: flex; flex-direction: column; padding: 0 8px 8px 60px; }
-  .am-link { display: flex; align-items: center; min-height: 44px; padding: 6px 10px; border-radius: 12px; font-size: 14px; color: #475467; }
-  .am-link:active, .am-link.on { background: #ecf3ff; color: #465fff; }
-  .am-out { color: #b42318; }
-  .dark .am-sheet { background: #0c111d; }
-  .dark .am-card { background: #1a2231; border-color: #1d2939; }
-  .dark .am-name { color: #f2f4f7; }
-  .dark .am-txt, .dark .am-row { color: #d0d5dd; }
-  .dark .am-link { color: #98a2b3; }
-  .dark .am-ico, .dark .am-face { background: rgba(70, 95, 255, .16); color: #7592ff; }
-  .dark .am-close, .dark .am-row .am-lead, .dark .am-tile:active { background: #1d2939; color: #98a2b3; }
-  .dark .am-link:active, .dark .am-link.on { background: rgba(70, 95, 255, .16); color: #7592ff; }
-  .dark .am-row + .am-row, .dark .am-drawer + .am-drawer, .dark .am-drawer + .am-row, .dark .am-row + .am-drawer, .dark .am-card > form > .am-row { border-color: #1d2939; }
-  .dark .am-out { color: #f97066; }
-</style>
-<div class="am" id="app-menu" x-show="appMenu" x-cloak @keydown.escape.window="appMenu = false" role="dialog" aria-modal="true" aria-label="Menu" x-data="{ drawer: '' }">
-  <div class="am-shade" @click="appMenu = false" x-show="appMenu" x-transition.opacity></div>
-  <div class="am-sheet" x-show="appMenu" x-transition:enter="transition ease-out duration-200" x-transition:enter-start="translate-y-full" x-transition:enter-end="translate-y-0">
-    <div class="am-grip" aria-hidden="true"></div>
-    <div class="am-head">
-      <a class="am-who" href="{% url 'crm:profile' %}">
-        <span class="am-face">{{ request.user|initials }}</span>
-        <span style="min-width:0"><span class="am-name">{{ request.user|uname }}</span><span class="am-sub">My profile and password</span></span>
+{# The Menu tab: one sheet for every role on phones and tablets. Find any page by typing, start something new, then browse by area. #}
+<div class="sheet-root" id="app-menu" x-show="appMenu" x-cloak @keydown.escape.window="appMenu = false" role="dialog" aria-modal="true" aria-label="Menu"
+     x-data="{ q: '', open: '' }" x-effect="if (!appMenu) { q = ''; }">
+  <div class="sheet-shade" @click="appMenu = false" x-show="appMenu" x-transition.opacity></div>
+  <div class="sheet" x-show="appMenu" x-transition:enter="sheet-enter" x-transition:enter-start="sheet-enter-start" x-transition:enter-end="sheet-enter-end">
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <a class="sheet-who" href="{% url 'crm:profile' %}">
+        <span class="avatar avatar-lg">{{ request.user|initials }}</span>
+        <span class="min-w-0"><span class="sheet-name">{{ request.user|uname }}</span><span class="sheet-sub">Profile and password</span></span>
       </a>
-      <button type="button" class="am-close" @click="appMenu = false" aria-label="Close menu">{% icon 'x' 20 %}</button>
+      <button type="button" class="icon-btn" @click="appMenu = false" aria-label="Close menu">{% icon 'x' 20 %}</button>
     </div>
-    <div class="am-body">
-      {% for section in app_menu.sections %}
-      <section>
-        <h3 class="am-label">{{ section.label }}</h3>
-        <div class="am-card am-grid">
-          {% for i in section.items %}
-          <a class="am-tile{% if i.active %} on{% endif %}" href="{{ i.href }}" {% if i.active %}aria-current="page"{% endif %}>
-            <span class="am-ico">{% icon i.icon 24 %}</span><span class="am-txt">{{ i.label }}</span>{% if i.badge %}<span class="am-badge">{{ i.badge }}</span>{% endif %}
-          </a>
-          {% endfor %}
-        </div>
-      </section>
-      {% endfor %}
-      {% if app_menu.drawers %}
-      <section>
-        <h3 class="am-label">More tools</h3>
-        <div class="am-card">
-          {% for d in app_menu.drawers %}
-          <div class="am-drawer">
-            <button type="button" class="am-row" @click="drawer = drawer === '{{ d.key }}' ? '' : '{{ d.key }}'; $nextTick(() => $el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))" :aria-expanded="drawer === '{{ d.key }}'" aria-expanded="false">
-              <span class="am-lead">{% icon d.icon 19 %}</span><span class="am-grow">{{ d.label }}</span><span class="am-end">{% icon 'chevron_right' 18 %}</span>
-            </button>
-            <div class="am-inside" x-show="drawer === '{{ d.key }}'" x-cloak>
-              {% for i in d.items %}<a class="am-link{% if i.active %} on{% endif %}" href="{{ i.href }}" {% if i.active %}aria-current="page"{% endif %}>{{ i.label }}</a>{% endfor %}
-            </div>
+    <div class="sheet-search">
+      <span class="sheet-search-icon">{% icon 'search' 18 %}</span>
+      <input type="search" x-model="q" placeholder="Find a page" aria-label="Find a page" autocomplete="off" enterkeyhint="search">
+    </div>
+    <div class="sheet-body">
+      {# Typing: every page this person may open, flat. #}
+      <div x-show="q" x-cloak>
+        <ul class="list-group">
+          {% for group in menu_groups %}{% for item in group.items %}{% for child in item.children %}
+          <li x-show="'{{ child.label|lower|escapejs }} {{ item.label|lower|escapejs }}'.includes(q.trim().toLowerCase())">
+            <a class="list-row" href="{{ child.href }}"><span class="list-icon list-icon-brand">{% icon item.icon 19 %}</span><span class="list-main"><span class="list-title">{{ child.label }}</span>{% if child.label != item.label %}<span class="list-sub">{{ item.label }}</span>{% endif %}</span><span class="list-chevron">{% icon 'chevron_right' 18 %}</span></a>
+          </li>
+          {% endfor %}{% endfor %}{% endfor %}
+        </ul>
+        <form action="{% url 'crm:search' %}" method="get" class="mt-3">
+          <input type="hidden" name="q" :value="q">
+          <button class="list-group list-row w-full text-left"><span class="list-icon list-icon-grey">{% icon 'search' 19 %}</span><span class="list-main"><span class="list-title">Search records for “<span x-text="q"></span>”</span><span class="list-sub">Leads, clients, quotations and invoices</span></span></button>
+        </form>
+      </div>
+
+      <div x-show="!q" class="flex flex-col gap-5">
+        {% if quick_actions %}
+        <section>
+          <h3 class="sheet-label">Create</h3>
+          <div class="tile-grid">
+            {% for a in quick_actions %}<a class="tile" href="{{ a.href }}"><span class="tile-icon tile-icon-solid">{% icon a.icon 22 %}</span><span class="tile-text">{{ a.label }}</span></a>{% endfor %}
           </div>
+        </section>
+        {% endif %}
+
+        {% if app_menu %}
+          {% for section in app_menu.sections %}
+          <section>
+            <h3 class="sheet-label">{{ section.label }}</h3>
+            <div class="tile-grid">
+              {% for i in section.items %}{% if not quick_actions or i.name != 'studio_new' %}
+              <a class="tile{% if i.active %} is-active{% endif %}" href="{{ i.href }}" {% if i.active %}aria-current="page"{% endif %}>
+                <span class="tile-icon">{% icon i.icon 22 %}</span><span class="tile-text">{{ i.label }}</span>{% if i.badge %}<span class="tile-badge">{{ i.badge }}</span>{% endif %}
+              </a>
+              {% endif %}{% endfor %}
+            </div>
+          </section>
           {% endfor %}
-        </div>
-      </section>
-      {% endif %}
-      <section>
-        <div class="am-card">
-          <a class="am-row" href="{% url 'crm:notification_list' %}"><span class="am-lead">{% icon 'bell' 19 %}</span><span class="am-grow">Notifications</span>{% if unread_count %}<span class="am-count">{{ unread_count }}</span>{% endif %}</a>
-          {% if app_menu.approvals %}<a class="am-row" href="{{ app_menu.approvals.href }}"><span class="am-lead">{% icon 'shield' 19 %}</span><span class="am-grow">Approvals</span></a>{% endif %}
-          <button type="button" class="am-row" x-show="$store.pwa && $store.pwa.pushSupported" x-cloak @click="$store.pwa.toggleNotifications()"><span class="am-lead">{% icon 'phone' 19 %}</span><span class="am-grow" x-text="$store.pwa.pushEnabled ? 'Phone alerts are on' : 'Turn on phone alerts'"></span></button>
-          <button type="button" class="am-row" x-show="$store.pwa && !$store.pwa.isStandalone && ($store.pwa.installAvailable || $store.pwa.isIOS)" x-cloak @click="$store.pwa.install()"><span class="am-lead">{% icon 'download' 19 %}</span><span class="am-grow">Install the app</span></button>
-          {% if closeday_gate %}<a class="am-row am-out" href="{% url 'crm:close_day' %}"><span class="am-lead am-out">{% icon 'logout' 19 %}</span><span class="am-grow">Close day and sign out</span></a>
-          {% else %}<form method="post" action="{% url 'crm:logout' %}">{% csrf_token %}<button class="am-row am-out"><span class="am-lead am-out">{% icon 'logout' 19 %}</span><span class="am-grow">Sign out</span></button></form>{% endif %}
-        </div>
-      </section>
+          {% if app_menu.drawers %}
+          <section>
+            <h3 class="sheet-label">More tools</h3>
+            <ul class="list-group">
+              {% for d in app_menu.drawers %}
+              <li>
+                <button type="button" class="list-row w-full text-left" @click="open = open === '{{ d.key }}' ? '' : '{{ d.key }}'" :aria-expanded="open === '{{ d.key }}'" aria-expanded="false">
+                  <span class="list-icon list-icon-grey">{% icon d.icon 19 %}</span><span class="list-main"><span class="list-title">{{ d.label }}</span></span><span class="list-chevron list-chevron-turn">{% icon 'chevron_right' 18 %}</span>
+                </button>
+                <div class="sheet-inside" x-show="open === '{{ d.key }}'" x-cloak>
+                  {% for i in d.items %}<a class="sheet-link{% if i.active %} is-active{% endif %}" href="{{ i.href }}" {% if i.active %}aria-current="page"{% endif %}>{{ i.label }}</a>{% endfor %}
+                </div>
+              </li>
+              {% endfor %}
+            </ul>
+          </section>
+          {% endif %}
+        {% else %}
+          {% for group in menu_groups %}
+          <section>
+            <h3 class="sheet-label">{% if group.label == 'MENU' %}Everyday{% else %}{{ group.label|title }}{% endif %}</h3>
+            <ul class="list-group">
+              {% for item in group.items %}
+              <li>
+                {% if item.single %}
+                <a class="list-row{% if item.active %} is-active{% endif %}" href="{{ item.children.0.href }}" {% if item.active %}aria-current="page"{% endif %}>
+                  <span class="list-icon list-icon-brand">{% icon item.icon 19 %}</span><span class="list-main"><span class="list-title">{{ item.label }}</span></span>{% if item.children.0.badge %}<span class="list-count">{{ item.children.0.badge }}</span>{% endif %}<span class="list-chevron">{% icon 'chevron_right' 18 %}</span>
+                </a>
+                {% else %}
+                <button type="button" class="list-row w-full text-left{% if item.active %} is-active{% endif %}" @click="open = open === '{{ item.key }}' ? '' : '{{ item.key }}'" :aria-expanded="open === '{{ item.key }}'" aria-expanded="false">
+                  <span class="list-icon list-icon-brand">{% icon item.icon 19 %}</span><span class="list-main"><span class="list-title">{{ item.label }}</span><span class="list-sub">{{ item.children|length }} pages</span></span><span class="list-chevron list-chevron-turn">{% icon 'chevron_right' 18 %}</span>
+                </button>
+                <div class="sheet-inside" x-show="open === '{{ item.key }}'" x-cloak>
+                  {% for child in item.children %}<a class="sheet-link{% if child.active %} is-active{% endif %}" href="{{ child.href }}" {% if child.active %}aria-current="page"{% endif %}>{{ child.label }}{% if child.badge %}<span class="list-count ml-auto">{{ child.badge }}</span>{% endif %}</a>{% endfor %}
+                </div>
+                {% endif %}
+              </li>
+              {% endfor %}
+            </ul>
+          </section>
+          {% endfor %}
+        {% endif %}
+
+        <section>
+          <h3 class="sheet-label">Account</h3>
+          <ul class="list-group">
+            <li><a class="list-row" href="{% url 'crm:my_inbox' %}"><span class="list-icon list-icon-grey">{% icon 'inbox' 19 %}</span><span class="list-main"><span class="list-title">Inbox</span></span>{% if unread_count %}<span class="list-count">{{ unread_count }}</span>{% endif %}<span class="list-chevron">{% icon 'chevron_right' 18 %}</span></a></li>
+            <li><button type="button" class="list-row w-full text-left" @click="darkMode = !darkMode"><span class="list-icon list-icon-grey"><span class="hidden dark:inline">{% icon 'sun' 19 %}</span><span class="dark:hidden">{% icon 'moon' 19 %}</span></span><span class="list-main"><span class="list-title" x-text="darkMode ? 'Light appearance' : 'Dark appearance'">Dark appearance</span></span></button></li>
+            <li x-show="$store.pwa && $store.pwa.pushSupported" x-cloak><button type="button" class="list-row w-full text-left" @click="$store.pwa.toggleNotifications()"><span class="list-icon list-icon-grey">{% icon 'phone' 19 %}</span><span class="list-main"><span class="list-title" x-text="$store.pwa && $store.pwa.pushEnabled ? 'Phone alerts are on' : 'Turn on phone alerts'"></span></span></button></li>
+            <li x-show="$store.pwa && !$store.pwa.isStandalone && ($store.pwa.installAvailable || $store.pwa.isIOS)" x-cloak><button type="button" class="list-row w-full text-left" @click="$store.pwa.install()"><span class="list-icon list-icon-grey">{% icon 'download' 19 %}</span><span class="list-main"><span class="list-title">Install the app</span></span></button></li>
+            <li>{% if closeday_gate %}<a class="list-row list-row-danger" href="{% url 'crm:close_day' %}"><span class="list-icon list-icon-red">{% icon 'logout' 19 %}</span><span class="list-main"><span class="list-title">Close day and sign out</span></span></a>
+              {% else %}<form method="post" action="{% url 'crm:logout' %}">{% csrf_token %}<button class="list-row list-row-danger w-full text-left"><span class="list-icon list-icon-red">{% icon 'logout' 19 %}</span><span class="list-main"><span class="list-title">Sign out</span></span></button></form>{% endif %}</li>
+          </ul>
+        </section>
+      </div>
     </div>
   </div>
 </div>

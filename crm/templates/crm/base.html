@@ -6,7 +6,8 @@
   <meta name="robots" content="noindex, nofollow">
   <title>{% block title %}{{ page_title|default:"BThinkX Business OS" }}{% endblock %} | {{ company.display_name|default:"BThinkX" }}</title>
   <meta name="description" content="{{ company.display_name|default:'BThinkX' }} Business OS — leads, quotations, billing, projects and more, in one app.">
-  <meta name="theme-color" content="#465fff">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0f17" media="(prefers-color-scheme: dark)">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -35,6 +36,8 @@
   data-push-subscribe-url="{% url 'crm:push_subscribe' %}"
   data-push-unsubscribe-url="{% url 'crm:push_unsubscribe' %}"
 >
+  <div id="nav-progress" aria-hidden="true"></div>
+  <div id="ptr" aria-hidden="true"><span class="ptr-spinner"></span></div>
   <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-999999 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2">Skip to content</a>
 
   <div class="flex h-screen overflow-hidden">
@@ -45,7 +48,7 @@
 
       {% include "crm/partials/header.html" %}
       {% if work %}
-      <div class="flex items-center justify-between border-b border-gray-200 bg-white px-4 py-2 sm:hidden dark:border-gray-800 dark:bg-gray-900">{% include "crm/partials/work_clock.html" with clock_id="work-clock-m" %}</div>
+      <div class="clock-strip md:hidden">{% include "crm/partials/work_clock.html" with clock_id="work-clock-m" %}</div>
       <script>
       (function () {
         var loaded = Date.now();
@@ -70,7 +73,7 @@
 
       <main id="main" tabindex="-1">
         <div class="mx-auto max-w-(--breakpoint-2xl) p-4 pb-24 md:p-6 md:pb-24 xl:pb-6">
-          {% block banners %}{% endblock %}
+          <div class="banners" data-banners>{% block banners %}{% endblock %}</div>
           {% block page_header %}{% endblock %}
           {% block content %}{% endblock %}
         </div>
@@ -78,14 +81,13 @@
     </div>
   </div>
 
-  {% include "crm/partials/bottom_nav.html" %}
-  {% if app_menu %}{% include "crm/partials/app_menu.html" %}{% endif %}
+  {% if bar_tabs %}{% include "crm/partials/bottom_nav.html" %}{% include "crm/partials/app_menu.html" %}{% endif %}
   {% include "crm/partials/toasts.html" %}
   {% include "crm/partials/confirm.html" %}
-  {% include "crm/partials/quick_create.html" %}
 
   {% if can_new_task %}{% include "crm/partials/task_popup.html" %}{% endif %}
   <script src="{% asset 'crm/js/ui.js' %}"></script>
+  <script src="{% asset 'crm/js/app.js' %}"></script>
   {% if can_new_task %}<script src="{% asset 'crm/js/voice.js' %}"></script><script src="{% asset 'crm/js/taskform.js' %}"></script>{% endif %}
   <script src="{% asset 'crm/js/pwa.js' %}"></script>
   {% if pending_report and not work_notice %}{% include "crm/partials/daily_report_modal.html" with report=pending_report report_token=pending_report_token %}{% endif %}
@@ -101,5 +103,6 @@
   {% endif %}
   {% block extra_js %}{% endblock %}
   <script defer src="{% static 'crm/vendor/alpine.min.js' %}"></script>
+  <script type="speculationrules">{"prefetch":[{"source":"document","where":{"and":[{"href_matches":"/crm/*"},{"not":{"href_matches":["/crm/logout*","*/open/*","*/notifications/*","*export=*","*/download/*","*/files/*","*/pdf*","*/print*"]}},{"not":{"selector_matches":"[data-no-prefetch], [target=_blank], [download]"}}]},"eagerness":"conservative"}]}</script>
 </body>
 </html>

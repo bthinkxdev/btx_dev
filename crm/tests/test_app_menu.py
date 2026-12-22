@@ -81,14 +81,55 @@ class AppMenuTests(CrmTestCase):
                 r = self.client.get(link['href'], follow=True)
                 self.assertEqual(r.status_code, 200, (key, link['label'], link['href']))
 
-    def test_the_sheet_is_on_an_employees_page_and_not_on_the_owners(self):
+    def test_every_role_gets_the_menu_sheet_arranged_for_them(self):
         self.login('sales')
-        self.assertContains(self.client.get(reverse('crm:my_day')), 'id="app-menu"')
+        html = self.client.get(reverse('crm:my_day')).content.decode()
+        self.assertIn('id="app-menu"', html)
+        self.assertIn('More tools', html)            # the employee's arrangement
         self.login('owner')
-        self.assertNotContains(self.client.get(reverse('crm:my_day')), 'id="app-menu"')
+        html = self.client.get(reverse('crm:my_day')).content.decode()
+        self.assertIn('id="app-menu"', html)
+        self.assertIn('Everyday', html)              # the full menu, by area
+        self.assertNotIn('More tools', html)
 
     def test_the_sidebar_on_a_computer_is_arranged_the_same_way(self):
         tabs, menu = self.menu('sales')
         groups = nav.app_sidebar(self.u['sales'], '', menu, tabs)
         self.assertEqual([g['label'] for g in groups], ['MENU', 'ME', 'MORE'])
         self.assertEqual([i['label'] for i in groups[0]['items']][:4], ['My Day', 'Leads', 'Follow-ups', 'Tasks'])
+
+
+class TabBarTests(CrmTestCase):
+    """The tab bar every role sees: Today, two shortcuts for their job, Inbox, then Menu."""
+
+    def labels(self, key):
+        user = self.u[key]
+        permissions.clear_cache(user)
+        return [t['label'] for t in nav.bar_tabs(user, '')]
+
+    def test_today_comes_first_and_inbox_last(self):
+        for key in ('sales', 'manager', 'dev', 'owner', 'hr', 'finance', 'pm'):
+            got = self.labels(key)
+            self.assertEqual(got[0], 'Today', key)
+            self.assertEqual(got[-1], 'Inbox', key)
+            self.assertLessEqual(len(got), 4, key)
+
+    def test_shortcuts_follow_the_job(self):
+        self.assertEqual(self.labels('sales'), ['Today', 'Leads', 'Follow-ups', 'Inbox'])
+        self.assertIn('Tasks', self.labels('dev'))
+        self.assertNotIn('Leads', self.labels('dev'))
+
+    def test_every_tab_opens(self):
+        for key in ('sales', 'dev', 'owner', 'hr', 'finance', 'pm'):
+            self.login(key)
+            for t in nav.bar_tabs(self.u[key], ''):
+                self.assertEqual(self.client.get(t['href'], follow=True).status_code, 200, (key, t['label']))
+
+    def test_inbox_shows_alerts_and_menu_button(self):
+        from crm.models import Notification
+        Notification.objects.create(user=self.u['sales'], title='Call Ravi back', level='info', event_type='test')
+        self.login('sales')
+        html = self.client.get(reverse('crm:my_inbox')).content.decode()
+        self.assertIn('Call Ravi back', html)
+        self.assertIn('Open full menu', html)
+        self.assertIn('aria-label="Quick navigation"', html)

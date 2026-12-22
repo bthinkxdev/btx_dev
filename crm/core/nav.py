@@ -425,3 +425,92 @@ def _lead_finder_item(current_url_name: str) -> dict:
             {'label': 'Search history', 'href': reverse('leadfinder:lf_history'), 'active': current_url_name == 'lf_history'}]
     return {'key': 'leadfinder', 'label': 'Lead Finder', 'icon': 'search', 'children': kids, 'single': False,
             'active': (current_url_name or '').startswith('lf_')}
+
+
+# ------------------------------------------------------------------ the app tab bar (every role)
+# Five places that never move: Today first, the person's two most used pages, Inbox, then Menu. Phones show them
+# along the bottom, tablets down the left edge; computers keep the sidebar.
+
+SHORTCUTS = {  # (label, url name, module, action, icon)
+    'leads': ('Leads', 'lead_list', 'leads', 'view', 'users'),
+    'followups': ('Follow-ups', 'followup_calendar', 'leads', 'view', 'calendar'),
+    'tasks': ('Tasks', 'studio_mine', 'studio', 'view', 'tasks'),
+    'hours': ('My hours', 'my_time', None, None, 'clock'),
+    'projects': ('Projects', 'project_list', 'projects', 'view', 'folder'),
+    'invoices': ('Invoices', 'invoice_list', 'invoices', 'view', 'invoice'),
+    'payments': ('Payments', 'payment_list', 'payments', 'view', 'rupee'),
+    'attendance': ('Attendance', 'attendance', 'attendance', 'view', 'clock'),
+    'leave': ('Leave', 'leave_list', 'leave', 'view', 'leave'),
+    'owner': ('Dashboard', 'dashboard_owner', 'reports', 'view', 'chart'),
+    'pipeline': ('Pipeline', 'pipeline', 'deals', 'view', 'board'),
+    'clients': ('Clients', 'client_list', 'clients', 'view', 'briefcase'),
+}
+SHORTCUT_ORDER = [  # first matching role wins; then the two first shortcuts this person may open
+    (('owner', 'business_manager'), ('owner', 'leads', 'tasks')),
+    (('finance_executive', 'accountant', 'auditor'), ('invoices', 'payments')),
+    (('hr_manager',), ('attendance', 'leave')),
+    (('project_manager',), ('projects', 'tasks')),
+    (('studio_supervisor',), ('tasks', 'projects')),
+    (('sales_executive', 'sales_manager', 'telecaller'), ('leads', 'followups')),
+    (('team_member', 'image_editor', 'creative_specialist', 'ads_expert'), ('tasks', 'hours')),
+]
+SHORTCUT_FALLBACK = ('leads', 'followups', 'tasks', 'projects', 'clients', 'hours')
+
+
+def _shortcut_allowed(user, key) -> bool:
+    label, name, module, action, icon = SHORTCUTS[key]
+    if module and not permissions.has_perm(user, module, action):
+        return False
+    if name == 'dashboard_owner':
+        try:
+            from crm.modules.reports import dashboards
+            return bool(dashboards.can_open(user, 'owner'))
+        except Exception:
+            return False
+    return True
+
+
+def bar_tabs(user, current_url_name: str, unread: int = 0) -> list:
+    """Today, two shortcuts, Inbox. The Menu button is drawn by the template."""
+    current = current_url_name or ''
+    if permissions.is_client(user):
+        return [{**t, 'name': '', 'badge': unread if t['icon'] == 'bell' else 0} for t in _client_tabs(current)]
+    wanted = []
+    if permissions.is_super_admin(user):
+        wanted += ['owner', 'leads', 'tasks']
+    for roles, keys in SHORTCUT_ORDER:
+        if permissions.has_role(user, *roles):
+            wanted += list(keys)
+    wanted += list(SHORTCUT_FALLBACK)
+    picked = []
+    for key in wanted:
+        if key not in picked and _shortcut_allowed(user, key):
+            picked.append(key)
+        if len(picked) == 2:
+            break
+    tabs = [{'label': 'Today', 'name': 'my_day', 'href': reverse('crm:my_day'), 'icon': 'home', 'badge': 0, 'active': current == 'my_day'}]
+    for key in picked:
+        label, name, module, action, icon = SHORTCUTS[key]
+        try:
+            href = reverse(f'crm:{name}')
+        except NoReverseMatch:
+            continue
+        stem = name.rsplit('_', 1)[0]
+        active = current == name or (stem in ('lead', 'studio', 'project', 'invoice', 'payment', 'leave') and current.startswith(stem + '_'))
+        tabs.append({'label': label, 'name': name, 'href': href, 'icon': icon, 'badge': _nav_badge(f'crm:{name}', user), 'active': active})
+    tabs.append({'label': 'Inbox', 'name': 'my_inbox', 'href': reverse('crm:my_inbox'), 'icon': 'inbox', 'badge': unread,
+                 'active': current in ('my_inbox', 'notification_list', 'approval_list', 'approval_detail')})
+    return tabs
+
+
+def quick_actions(user) -> list:
+    """The "Create" row at the top of the menu: what this person can start from anywhere."""
+    out = []
+    for label, name, module, icon in (('New lead', 'lead_create', 'leads', 'users'), ('New task', 'studio_new', 'studio', 'tasks'),
+                                      ('Expense', 'expense_create', 'expenses', 'receipt'), ('Payment', 'payment_record', 'payments', 'rupee')):
+        if permissions.has_perm(user, module, 'create'):
+            try:
+                out.append({'label': label, 'href': reverse(f'crm:{name}'), 'icon': icon})
+            except NoReverseMatch:
+                continue
+    return out
