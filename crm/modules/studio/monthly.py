@@ -20,7 +20,7 @@ from django.utils import timezone
 
 from crm.core import audit, india, notify, ops, permissions
 from crm.models import (AdRecord, AuditLog, DeliveryPlan, OperationalException, WorkEvent, WorkExtra, WorkPackage,
-                        WorkPublication, WorkTask)
+                        WorkPublication, WorkQuestion, WorkTask)
 from crm.models.operations import WORK_EXCEPTIONS
 from crm.models.work import ACTIVE, CATEGORY_LABELS
 
@@ -112,6 +112,7 @@ def run() -> int:
 LATE_DAYS, VERY_LATE_DAYS = 2, 5
 UNCLAIMED_HOURS, VERY_UNCLAIMED_HOURS = 24, 72
 SILENT_DAYS = 7
+WAIT_DAYS = 3          # a question, missing production files or undelivered work: raised after this many days
 EXTRA_DAYS = 3
 AD_DAYS = 14
 QUIET_AFTER_DISMISS_DAYS = 3
@@ -156,7 +157,7 @@ def escalate() -> int:
         n += _raise('work_late', f'work_late:{a.pk}', a, f'{a.number} ({a.client_name}) is late' if not a.client_id else f'{a.number} for {a.client.display_name} is late',
                     f'Due {a.deadline:%d %b}. {a.get_status_display()}. {"With " + svc.name_of(a.assignee) if a.assignee else "Not assigned"}.',
                     'critical' if days >= VERY_LATE_DAYS else 'warning', keys)
-    for a in tasks.filter(status__in=('new', 'coordinator_review', 'ready'), assignee__isnull=True, created_at__lte=now - timedelta(hours=UNCLAIMED_HOURS)):
+    for a in tasks.filter(status='new', assignee__isnull=True, created_at__lte=now - timedelta(hours=UNCLAIMED_HOURS)):
         n += _raise('work_unassigned', f'work_unassigned:{a.pk}', a, f'{a.number} ({a.client_name}) has nobody on it' if not a.client_id else f'{a.number} for {a.client.display_name} has nobody on it',
                     f'Received {timezone.localtime(a.created_at):%d %b}. {CATEGORY_LABELS[a.category]}.',
                     'critical' if a.created_at <= now - timedelta(hours=VERY_UNCLAIMED_HOURS) else 'warning', keys)
@@ -167,6 +168,21 @@ def escalate() -> int:
               .select_related('task', 'task__client', 'task__client__owner', 'task__coordinator', 'task__requirement')):
         n += _raise('work_extra_open', f'work_extra_open:{x.pk}', x.task, f'Decide the extra on {x.task.number} for {x.task.client.display_name}',
                     x.detail, 'warning', keys)
+    for q in (WorkQuestion.objects.filter(answered_at__isnull=True, created_at__lte=now - timedelta(days=WAIT_DAYS), task__archived_at__isnull=True)
+              .exclude(task__status__in=('delivered', 'cancelled'))
+              .select_related('task', 'task__client', 'task__client__owner', 'task__coordinator', 'task__requirement')):
+        a = q.task
+        who = a.client.display_name if q.audience == 'client' and a.client_id else 'the team'
+        n += _raise('work_question_open', f'work_question_open:{q.pk}', a, f'A question on {a.number} has waited {(now - q.created_at).days} days for {who}',
+                    q.body[:300], 'critical' if q.created_at <= now - timedelta(days=VERY_LATE_DAYS) else 'warning', keys)
+    for a in tasks.filter(svc.needs_production_q(), status_changed_at__lte=now - timedelta(days=WAIT_DAYS)):
+        n += _raise('work_production', f'work_production:{a.pk}', a, f'{a.number} for {a.client.display_name} is approved but has no production files',
+                    f'Approved on {timezone.localtime(a.status_changed_at):%d %b}. {"With " + svc.name_of(a.assignee) if a.assignee else "Not assigned"}.',
+                    'critical' if a.status_changed_at <= now - timedelta(days=VERY_LATE_DAYS) else 'warning', keys)
+    for a in tasks.filter(svc.ready_to_deliver_q(), status_changed_at__lte=now - timedelta(days=WAIT_DAYS)):
+        n += _raise('work_undelivered', f'work_undelivered:{a.pk}', a, f'{a.number} for {a.client.display_name} is ready but not delivered',
+                    f'Approved on {timezone.localtime(a.status_changed_at):%d %b}. Deliver it to the client.',
+                    'critical' if a.status_changed_at <= now - timedelta(days=VERY_LATE_DAYS) else 'warning', keys)
     cutoff = now - timedelta(days=AD_DAYS)
     for ad in (AdRecord.objects.filter(status='live', task__archived_at__isnull=True, went_live_at__lte=cutoff)
                .exclude(checkins__created_at__gt=cutoff)

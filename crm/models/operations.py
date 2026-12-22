@@ -17,8 +17,11 @@ EXCEPTION_KINDS = [
     ('retainer_resume', 'Retainer is paid up and can resume'), ('amend_mismatch', 'Amendment needs reconciling'),
     ('work_late', 'Client work is late'), ('work_unassigned', 'Client work nobody has taken'), ('work_client_silent', 'Client has not answered'),
     ('work_extra_open', 'Outside-package decision waiting'), ('ad_unattended', 'Live ad nobody is checking'),
+    ('work_question_open', 'Question nobody has answered'), ('work_production', 'Approved work waiting for production files'),
+    ('work_undelivered', 'Finished work not delivered'),
 ]
-WORK_EXCEPTIONS = ('work_late', 'work_unassigned', 'work_client_silent', 'work_extra_open', 'ad_unattended')
+WORK_EXCEPTIONS = ('work_late', 'work_unassigned', 'work_client_silent', 'work_extra_open', 'ad_unattended', 'work_question_open',
+                   'work_production', 'work_undelivered')
 EXCEPTION_SEVERITIES = [('info', 'For information'), ('warning', 'Needs attention'), ('critical', 'Critical')]
 
 

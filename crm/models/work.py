@@ -630,6 +630,53 @@ class WorkQuestion(models.Model):
         return self.answered_at is None
 
 
+class WorkTime(models.Model):
+    """Time spent on a task. A session starts by itself when the person doing the work starts or resumes it and stops when the work
+    leaves their hands; one person has one running session at a time. Time can also be added by hand. Sessions are never edited."""
+    SOURCES = [('auto', 'Timer'), ('manual', 'Added by hand')]
+    task = models.ForeignKey(WorkTask, on_delete=models.PROTECT, related_name='times')
+    user = models.ForeignKey(USER, on_delete=models.PROTECT, related_name='+')
+    started_at = models.DateTimeField(default=timezone.now, db_index=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    minutes = models.PositiveIntegerField(default=0)
+    source = models.CharField(max_length=10, choices=SOURCES, default='auto')
+    note = models.CharField(max_length=300, blank=True)
+    added_by = models.ForeignKey(USER, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+
+    class Meta:
+        ordering = ['-started_at', '-id']
+        constraints = [models.UniqueConstraint(fields=['user'], condition=models.Q(ended_at__isnull=True, source='auto'), name='crm_work_time_one_running')]
+
+    def __str__(self):
+        return f'{self.task}: {self.user} {self.minutes} min'
+
+    @property
+    def running(self) -> bool:
+        return self.source == 'auto' and self.ended_at is None
+
+
+class WorkPin(models.Model):
+    """A comment pinned to a spot on a picture: where (as a share of its width and height) and what should change there. A client's
+    pin is seen by the team; a team pin stays inside the team. Resolved pins stay on record."""
+    version = models.ForeignKey(WorkVersion, on_delete=models.PROTECT, related_name='pins')
+    number = models.PositiveSmallIntegerField()
+    x = models.FloatField()
+    y = models.FloatField()
+    body = models.TextField()
+    author = models.ForeignKey(USER, on_delete=models.PROTECT, related_name='+')
+    client_visible = models.BooleanField(default=False)
+    created_at = models.DateTimeField(default=timezone.now)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolved_by = models.ForeignKey(USER, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+
+    class Meta:
+        ordering = ['number']
+        constraints = [models.UniqueConstraint(fields=['version', 'number'], name='crm_work_pin_number')]
+
+    def __str__(self):
+        return f'{self.version.code} pin {self.number}'
+
+
 class WorkEvent(models.Model):
     """The timeline. Every action on a photo or a submission writes one row here: who, what, before and after, and when.
     Rows can be added and never changed or removed."""

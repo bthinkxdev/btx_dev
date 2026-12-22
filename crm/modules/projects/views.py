@@ -586,3 +586,16 @@ def task_create(request):
             except ValidationError as exc:
                 form.add_error(None, ' '.join(exc.messages))
     return render(request, 'crm/projects/task_create.html', {'projects': projects, 'p': p, 'form': form})
+
+
+@staff_required
+def to_task_centre(request, pk=None):
+    """Project tasks were folded into the Task Centre: one place for every task."""
+    messages.info(request, 'All tasks are in the Task Centre now.')
+    return redirect('crm:studio_mine')
+
+
+@staff_required
+def to_time_report(request):
+    messages.info(request, 'Time is recorded on each task in the Task Centre now.')
+    return redirect('crm:studio_time')

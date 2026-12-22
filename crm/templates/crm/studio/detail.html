@@ -220,6 +220,27 @@
       </dl>
     </section>
 
+    {% if time %}
+    <section class="card order-4" aria-labelledby="h-timecard">
+      <div class="card-header"><h2 id="h-timecard" class="card-title">Time spent</h2><span class="text-sm font-semibold text-gray-800 dark:text-white/90">{{ time.text }}</span></div>
+      <div class="card-body space-y-3 text-sm">
+        {% for p in time.people %}<p class="flex justify-between gap-3"><span>{{ p.user|uname }}{% if p.running %} <span class="badge badge-green">Timer running</span>{% endif %}</span><span class="font-medium">{{ p.minutes|default:0 }} min</span></p>
+        {% empty %}<p class="muted">No time yet. The timer starts by itself when the work starts and stops when it is sent for review.</p>{% endfor %}
+        {% if can_time and is_editor %}
+        <form method="post" action="{% url 'crm:studio_action' task.pk my_timer|yesno:'timer_stop,timer_start' %}">{% csrf_token %}{% idem %}
+          <button class="btn btn-secondary btn-sm">{% if my_timer %}{% icon 'stop' 16 %} Pause my timer{% else %}{% icon 'clock' 16 %} Start my timer{% endif %}</button></form>
+        {% endif %}
+        {% if can_time %}
+        <details><summary class="btn-link cursor-pointer">Add time the timer missed</summary>
+          <form method="post" action="{% url 'crm:studio_action' task.pk 'time_add' %}" class="mt-2 space-y-2">{% csrf_token %}{% idem %}
+            <div class="flex gap-2"><input type="number" name="minutes" min="1" max="720" required class="form-input w-28" placeholder="Minutes" aria-label="Minutes">
+              <input name="note" required minlength="3" maxlength="300" class="form-input" placeholder="What was it for?" aria-label="What was it for"></div>
+            <button class="btn btn-secondary btn-sm">Add time</button></form></details>
+        {% endif %}
+      </div>
+    </section>
+    {% endif %}
+
     <section class="card order-3" aria-label="Instructions">
       <div class="card-header"><h2 class="card-title">{% if is_client %}What you asked for{% elif task.category == 'photo_edit' %}Editing instructions{% else %}What was asked for{% endif %}</h2>{% if can_coord and not task.archived_at %}<button type="button" class="btn-link text-sm" @click="$store.modal.show('instructions')">Edit</button>{% endif %}</div>
       <div class="card-body space-y-3 text-sm">
@@ -381,7 +402,7 @@
         <button type="button" class="btn btn-secondary btn-sm justify-center" @click="$store.modal.show('upload')">Add reference</button>
         {% if task.category == 'photo_edit' %}<button type="button" class="btn btn-secondary btn-sm justify-center" @click="$store.modal.show('replace')">Replace photo</button>{% endif %}
         {% if is_supervisor and task.status != 'cancelled' %}<button type="button" class="btn btn-sm btn-primary justify-center" @click="$store.modal.show('intervene')">Step in</button>{% endif %}
-        {% if task.has_client_step and task.status in 'new,coordinator_review,ready' %}<button type="button" class="btn btn-secondary btn-sm justify-center" @click="rv = 'clarify'; rt = 'Ask the client before work starts'; $store.modal.show('reason')">Ask the client</button>
+        {% if task.has_client_step and task.status in 'new' %}<button type="button" class="btn btn-secondary btn-sm justify-center" @click="rv = 'clarify'; rt = 'Ask the client before work starts'; $store.modal.show('reason')">Ask the client</button>
         {% elif can_ask %}<button type="button" class="btn btn-secondary btn-sm justify-center" @click="$store.modal.show('ask')">Ask a question</button>{% endif %}
         {% if can_allow_draft %}<button type="button" class="btn btn-primary btn-sm justify-center" @click="rv = 'allow_draft'; rt = 'Allow one more draft'; $store.modal.show('reason')">Allow another draft</button>{% endif %}
         {% if task.is_meeting and task.status != 'approved' and task.status != 'cancelled' %}<button type="button" class="btn btn-secondary btn-sm justify-center" @click="$store.modal.show('meeting')">Change time or place</button>{% endif %}

@@ -30,7 +30,7 @@ class WordingBase(DeliveryBase):
         task, who = self.working(category)
         sales = self.u['sales']
         svc.transition(task, 'clarification', who, reason='Which logo should we use?')
-        svc.transition(task, 'ready', sales)
+        svc.transition(task, 'new', sales)
         svc.assign(task, who, sales)
         svc.transition(task, 'editing', who)
         svc.transition(task, 'on_hold', sales, reason='Waiting for the offer')

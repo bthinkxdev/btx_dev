@@ -499,14 +499,12 @@ class SpecialistTests(RequirementCase):
 # =========================================================== the coordinator checks the request first
 
 class CoordinatorReviewTests(RequirementCase):
-    def test_a_request_can_be_reviewed_before_it_is_assigned(self):
+    """One waiting room: a request waits in New request until the coordinator assigns it or asks the client a question."""
+
+    def test_a_request_is_assigned_straight_from_new_request(self):
         task = self.request().tasks.get()
         sales = self.fresh(self.u['sales'])
-        svc.transition(task, 'coordinator_review', sales)
-        task.refresh_from_db()
-        self.assertEqual(task.status, 'coordinator_review')
-        self.assertEqual(task.client_label, 'Being checked')
-        svc.transition(task, 'ready', sales)
+        self.assertEqual(task.client_label, 'Received')
         svc.assign(task, self.designer, sales)
         task.refresh_from_db()
         self.assertEqual(task.status, 'assigned')
@@ -514,30 +512,25 @@ class CoordinatorReviewTests(RequirementCase):
     def test_a_missing_detail_sends_it_back_to_the_client_with_a_question(self):
         task = self.request().tasks.get()
         sales = self.fresh(self.u['sales'])
-        svc.transition(task, 'coordinator_review', sales)
         svc.transition(task, 'clarification', sales, reason='Please send the logo file and the offer end date')
         self.assertTrue(Notification.objects.filter(user=self.client_user, event_type='work_question').exists())
         svc.comment(task, self.client_user, 'Logo attached on WhatsApp, offer ends 5 November')
         task.refresh_from_db()
         self.assertEqual(task.status, 'new')
 
-    def test_the_review_buttons_appear_for_a_new_request(self):
+    def test_the_assign_button_appears_for_a_new_request(self):
         task = self.request().tasks.get()
         html = self.web(self.u['sales']).get(reverse('crm:studio_detail', args=[task.pk])).content.decode()
-        self.assertIn('Check the request', html)
-        self.web(self.u['sales']).post(reverse('crm:studio_action', args=[task.pk, 'review_start']))
-        task.refresh_from_db()
-        self.assertEqual(task.status, 'coordinator_review')
-        html = self.web(self.u['sales']).get(reverse('crm:studio_detail', args=[task.pk])).content.decode()
-        self.assertIn('Ready for assignment', html)
+        self.assertIn('Assign to', html)
+        self.assertNotIn('Check the request', html)
 
-    def test_the_new_statuses_are_in_the_lists_and_counts(self):
-        task = self.request().tasks.get()
-        svc.transition(task, 'coordinator_review', self.fresh(self.u['sales']))
+    def test_the_overview_counts_what_waits(self):
+        self.request().tasks.get()
         c = svc.counts_for(self.fresh(self.u['sales']))
-        self.assertEqual(c['coordinator_review'], 1)
+        self.assertEqual(c['unassigned'], 1)
         html = self.web(self.u['sales']).get(reverse('crm:studio_home')).content.decode()
-        self.assertIn('Under coordinator review', html)
+        self.assertIn('Ready to deliver', html)
+        self.assertNotIn('Under coordinator review', html)
 
 
 # =========================================================== the administrator does everything, again
@@ -550,8 +543,6 @@ class AdminCoversPhaseTwoTests(RequirementCase):
         self.assertEqual((req.on_behalf, task.supervisor_id), (True, owner.pk))
         svc.add_note(task, owner, 'coordinator', 'Client prefers blue')
         svc.add_note(task, owner, 'supervisor', 'Finish today')
-        svc.transition(task, 'coordinator_review', owner)
-        svc.transition(task, 'ready', owner)
         svc.assign(task, owner, owner)                                                          # to themselves
         svc.add_note(task, owner, 'production', 'Working on it now')
         svc.transition(task, 'editing', owner)

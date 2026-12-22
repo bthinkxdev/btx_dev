@@ -1,8 +1,7 @@
-"""Project, task and ticket tools."""
+"""Project, task and ticket tools. Tasks are the Task Centre's: one task engine for all work."""
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -12,7 +11,7 @@ from crm.mcp import context, helpers, serialize
 from crm.modules.projects import services as svc
 
 PROJECT_FIELDS = ('name', 'client', 'manager', 'status', 'start_date', 'due_date', 'created_at')
-TASK_FIELDS = ('project', 'title', 'assignee', 'status', 'due_date', 'created_at')
+TASK_FIELDS = ('number', 'title', 'client', 'category', 'status', 'assignee', 'deadline', 'priority', 'created_at')
 TICKET_FIELDS = ('client', 'subject', 'status', 'priority', 'assignee', 'created_at')
 
 
@@ -51,58 +50,74 @@ def register(mcp):
         svc.add_member(p, user, user=member, allocation_percent=allocation_percent)
         return {'ok': True}
 
-    @helpers.sync_tool(mcp)
-    def list_tasks(project_id: int = 0, status: str = '', limit: int = 100) -> list[dict]:
-        """List tasks, optionally filtered by project and/or status."""
-        from crm.models import Task
-        user = context.current_user()
-        qs = permissions.scoped(Task.objects.all(), user, 'tasks', 'view')
-        if project_id:
-            qs = qs.filter(project_id=project_id)
-        if status:
-            qs = qs.filter(status=status)
-        return serialize.rows(qs.order_by('-id'), TASK_FIELDS, limit=limit)
+    # ---- tasks: every task lives in the Task Centre (design, video, ads, websites, meetings, the team's own work)
 
     @helpers.sync_tool(mcp)
-    def create_task(project_id: int, title: str, assignee_username: str = '', due_date_iso: str = '') -> dict:
-        """Create a task on a project. assignee_username, if given, must already be a project member."""
-        from crm.models import Project, Task
+    def list_tasks(status: str = '', client_id: int = 0, assignee_username: str = '', open_only: bool = True, limit: int = 100) -> list[dict]:
+        """List Task Centre tasks the current user may see. Filter by status (e.g. new, assigned, editing, internal_review,
+        client_review, revision_requested, approved, delivered), client, or assignee. open_only hides finished work."""
+        from crm.modules.studio import services as studio
         user = context.current_user()
-        project = helpers.get_scoped(user, Project, project_id, 'projects', 'edit')
+        qs = studio.tasks_for(user).filter(archived_at__isnull=True).select_related('client', 'assignee')
+        if status:
+            qs = qs.filter(status=status)
+        elif open_only:
+            qs = qs.filter(studio.open_q())
+        if client_id:
+            qs = qs.filter(client_id=client_id)
+        if assignee_username:
+            qs = qs.filter(assignee__username=assignee_username)
+        return serialize.rows(qs.order_by('deadline', '-id'), TASK_FIELDS, limit=limit)
+
+    @helpers.sync_tool(mcp)
+    def create_task(title: str, client_id: int = 0, category: str = 'other', description: str = '', assignee_username: str = '',
+                    due_date_iso: str = '', priority: str = 'normal') -> dict:
+        """Create a task in the Task Centre. client_id 0 means the team's own work. category is one of photo_edit, creative, video,
+        advertisement, website, campaign, other. A client's design task is counted against their monthly plan."""
+        from crm.models import Client
+        from crm.modules.studio import services as studio
+        user = context.current_user()
+        permissions.require(user, 'studio', 'create')
+        client = helpers.get_scoped(user, Client, client_id, 'clients', 'view') if client_id else None
         assignee = get_user_model().objects.get(username=assignee_username) if assignee_username else None
-        task = Task(project=project, title=title, assignee=assignee,
-                   due_date=date.fromisoformat(due_date_iso) if due_date_iso else None)
         try:
-            task = svc.save_task(task, user, is_new=True)
-        except ValidationError as exc:
-            raise ValueError(' '.join(exc.messages))
-        return serialize.row(task, TASK_FIELDS)
+            req = studio.create_requirement(client=client, actor=user, category=category, title=title, description=description,
+                                            preferred_deadline=date.fromisoformat(due_date_iso) if due_date_iso else None, priority=priority,
+                                            source='other', requested_by='BEE', skip_brief=True, quick=True, assignee=assignee,
+                                            ask_ok=not (permissions.is_super_admin(user) or permissions.has_perm(user, 'studio', 'override')))
+        except studio.WorkError as exc:
+            raise ValueError(str(exc))
+        return serialize.row(req.tasks.get(), TASK_FIELDS)
 
     @helpers.sync_tool(mcp)
     def set_task_status(task_id: int, status: str, reason: str = '') -> dict:
-        """Move a task to a new status (todo/in_progress/blocked/in_review/done/cancelled)."""
-        from crm.models import Task
+        """Move a Task Centre task to another status, by the same rules as the task page (who may make each move, and a reason
+        where one is needed, e.g. for cancelled, on_hold, revision_requested)."""
+        from crm.models import WorkTask
+        from crm.modules.studio import services as studio
         user = context.current_user()
-        task = helpers.get_scoped(user, Task, task_id, 'tasks', 'edit')
+        task = studio.tasks_for(user).filter(pk=task_id).first()
+        if task is None:
+            raise ValueError('No such task, or you cannot see it.')
         try:
-            svc.set_task_status(task, user, status, reason=reason)
-        except ValidationError as exc:
-            raise ValueError(' '.join(exc.messages))
-        task.refresh_from_db()
-        return serialize.row(task, TASK_FIELDS)
+            studio.transition(task, status, user, reason=reason)
+        except studio.WorkError as exc:
+            raise ValueError(str(exc))
+        return serialize.row(WorkTask.objects.get(pk=task.pk), TASK_FIELDS)
 
     @helpers.sync_tool(mcp)
-    def log_time(project_id: int, hours: str, entry_date_iso: str = '', task_id: int = 0) -> dict:
-        """Log a timesheet entry for the current period against a project (and optionally a task)."""
-        from crm.core import india
-        from crm.models import Project, Task
+    def log_time(task_id: int, minutes: int, note: str) -> dict:
+        """Add time worked on a Task Centre task that its timer did not record, with what it was for."""
+        from crm.modules.studio import services as studio
         user = context.current_user()
-        project = helpers.get_scoped(user, Project, project_id, 'projects', 'view')
-        task = helpers.get_scoped(user, Task, task_id, 'tasks', 'view') if task_id else None
-        entry = svc.log_time(user, project=project, task=task,
-                             entry_date=date.fromisoformat(entry_date_iso) if entry_date_iso else india.today(),
-                             hours=Decimal(hours))
-        return {'ok': True, 'entry_id': entry.pk}
+        task = studio.tasks_for(user).filter(pk=task_id).first()
+        if task is None:
+            raise ValueError('No such task, or you cannot see it.')
+        try:
+            t = studio.add_time(task, user, minutes, note)
+        except studio.WorkError as exc:
+            raise ValueError(str(exc))
+        return {'ok': True, 'entry_id': t.pk, 'total_on_task': studio.time_on(task)['text']}
 
     @helpers.sync_tool(mcp)
     def list_tickets(status: str = '', limit: int = 50) -> list[dict]:

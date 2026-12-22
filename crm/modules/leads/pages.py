@@ -108,9 +108,7 @@ def my_day(request):
         from crm.modules.studio import services as studio
         work = studio.my_tasks(u, 'to_me').filter(studio.open_q())
         ctx['work_tasks'], ctx['work_task_count'] = list(work.select_related('client').order_by('deadline', 'pk')[:MY_DAY_ROWS]), work.count()
-    from crm.models import Task
-    ctx['my_tasks'] = list(Task.objects.filter(assignee=u, status__in=['todo', 'in_progress', 'blocked', 'in_review'])
-                           .select_related('project').order_by('due_date')[:MY_DAY_ROWS]) if permissions.has_perm(u, 'tasks', 'view') else []
+    ctx['my_tasks'] = []          # every task lives in the Task Centre (work_tasks above); project tasks were retired
     return render(request, 'crm/leads/my_day.html', ctx)
 
 

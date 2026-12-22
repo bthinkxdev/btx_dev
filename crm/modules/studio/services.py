@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from crm.core import audit, india, notify, numbering, permissions
-from crm.models import ClientAccess, WorkNote, WorkNoteAck, WorkQuestion, WorkSeen, WorkTask, WorkEvent, Requirement, WorkVersion, WorkVoice
+from crm.models import ClientAccess, WorkNote, WorkNoteAck, WorkPin, WorkQuestion, WorkTime, WorkSeen, WorkTask, WorkEvent, Requirement, WorkVersion, WorkVoice
 from crm.models.work import (ACTIVE, CATEGORIES, CLIENT_LABELS, DONE, NOTE_LABELS, NOUNS, PRIORITIES, SOURCE_LABELS, STATUS_LABELS,
                              WORKING)
 
@@ -42,25 +42,26 @@ class WorkError(Exception):
 #   E = the editor the photo is assigned to (a coordinator may also act for them)
 #   K = the client's own login (a coordinator may act for them, with a reason)
 FLOW = {
-    'new': {'coordinator_review': 'C', 'clarification': 'C', 'ready': 'C', 'on_hold': 'C', 'cancelled': 'C'},
-    'coordinator_review': {'clarification': 'C', 'ready': 'C', 'new': 'C', 'on_hold': 'C', 'cancelled': 'C'},
-    'clarification': {'new': 'C', 'coordinator_review': 'C', 'ready': 'C', 'on_hold': 'C', 'cancelled': 'C'},
-    'ready': {'coordinator_review': 'C', 'clarification': 'C', 'on_hold': 'C', 'cancelled': 'C'},                      # assigning moves it on
-    'assigned': {'editing': 'EC', 'clarification': 'EC', 'ready': 'C', 'on_hold': 'C', 'cancelled': 'C'},
+    # One waiting room: a new task waits in "New request" until someone takes it. Assigning moves it on.
+    'new': {'clarification': 'C', 'on_hold': 'C', 'cancelled': 'C'},
+    'clarification': {'new': 'C', 'on_hold': 'C', 'cancelled': 'C'},
+    'assigned': {'editing': 'EC', 'clarification': 'EC', 'new': 'C', 'on_hold': 'C', 'cancelled': 'C'},
     'editing': {'internal_review': 'EC', 'clarification': 'EC', 'on_hold': 'C', 'cancelled': 'C'},
     'internal_review': {'client_review': 'C', 'changes_internal': 'C', 'on_hold': 'C', 'cancelled': 'C'},
     'changes_internal': {'editing': 'EC', 'internal_review': 'EC', 'clarification': 'EC', 'on_hold': 'C', 'cancelled': 'C'},
     'supervisor_review': {'client_review': 'S', 'changes_internal': 'S', 'on_hold': 'C', 'cancelled': 'C'},          # S = supervisor or administrator
     'client_review': {'approved': 'KC', 'revision_requested': 'KC', 'on_hold': 'C', 'cancelled': 'C'},
-    'revision_requested': {'revision_in_progress': 'EC', 'ready': 'C', 'on_hold': 'C', 'cancelled': 'C'},
+    'revision_requested': {'revision_in_progress': 'EC', 'new': 'C', 'on_hold': 'C', 'cancelled': 'C'},
     'revision_in_progress': {'internal_review': 'EC', 'clarification': 'EC', 'on_hold': 'C', 'cancelled': 'C'},
     'approved': {'scheduled': 'C', 'delivered': 'C', 'revision_requested': 'KC'},
     'scheduled': {'delivered': 'C', 'revision_requested': 'KC', 'on_hold': 'C', 'cancelled': 'C'},
-    'delivered': {},
+    'delivered': {'revision_requested': 'KC'},           # reopened: something was wrong after delivery, said with a reason
     'on_hold': {},                                    # resume() sends it back to where it was
     'cancelled': {'new': 'C'},
 }
 REASON_NEEDED = {'clarification', 'on_hold', 'cancelled', 'changes_internal', 'revision_requested'}
+# Kept only so old history still reads right. No task moves into them any more: they were folded into "New request".
+RETIRED_STATUSES = ('coordinator_review', 'ready')
 
 
 def moves_from(task) -> dict:
@@ -709,7 +710,7 @@ def transition(task, to: str, actor, *, reason: str = '', note: str = '', _quiet
                     client_summary=(line + (f' {reason}' if reason and to in ('clarification', 'revision_requested') else '')).strip(),
                     field='status', old=frm, new=to, reason=reason or note, version=shared)
         audit.log('work.status', a, actor=actor, changes={'from': frm, 'to': to, 'reason': reason})
-        if to in ('approved', 'revision_requested') and frm in ('client_review', 'approved', 'scheduled'):
+        if to in ('approved', 'revision_requested') and frm in ('client_review', 'approved', 'scheduled', 'delivered'):
             from . import release
             release.record_approval(a, actor, kinds, 'approved' if to == 'approved' else 'revision', reason, evidence)
         if to == 'editing' and a.deliverable_id:
@@ -719,6 +720,7 @@ def transition(task, to: str, actor, *, reason: str = '', note: str = '', _quiet
         if to == 'revision_requested':
             from . import packages
             packages.check_revision(a)                  # past the included rounds: raised for a person to decide, never refused
+        _timers_follow(a, frm, to, now)
         if not _quiet:
             _notify_status(a, to, actor, ev, reason)
     return a
@@ -880,7 +882,8 @@ def _notify_status(a, to, actor, ev, reason):
     elif to == 'revision_in_progress':
         _tell(clients, actor, f'Revision started on {name}', 'We are making the changes you asked for.', a, ev, 'work_editing')
     elif to == 'approved':
-        _tell(coords + editor, actor, f'{name} approved by {a.client.display_name}', '', a, ev, 'work_approved')
+        nxt = ('Deliver it to the client.' if a.category in NO_PRODUCTION else 'Upload the production files next, then it can be delivered.')
+        _tell(coords + editor, actor, f'{name} approved by {a.client.display_name}', nxt, a, ev, 'work_approved')
         _tell(clients, actor, 'Final photo approved' if photo else f'Your {n} is approved', f'{name} is approved.', a, ev, 'work_approved_client')
     elif to == 'delivered':
         _tell(clients, actor, 'Your final photo is ready to download' if photo else f'Your {n} has been delivered', f'{name} has been delivered.', a, ev, 'work_delivered')
@@ -897,7 +900,7 @@ def resume(task, actor, reason: str = '') -> WorkTask:
             raise WorkError(f'Only a {noun(a)} on hold can be resumed.')
         if not is_coordinator(actor, a):
             permissions.denied(actor, MODULE, 'edit', detail=f'resume {a}')
-        to = a.resume_status if a.resume_status in STATUS_LABELS and a.resume_status != 'on_hold' else 'ready'
+        to = a.resume_status if a.resume_status in STATUS_LABELS and a.resume_status not in ('on_hold',) + RETIRED_STATUSES else 'new'
         now = timezone.now()
         a.status, a.resume_status, a.status_changed_at = to, '', now
         a.save(update_fields=['status', 'resume_status', 'status_changed_at', 'updated_at'])
@@ -947,6 +950,8 @@ def assign(task, editor, actor, *, deadline=None, priority: str | None = None, r
         else:
             frm = None
         a.save(update_fields=['assignee', 'assigned_by', 'assigned_at', 'status', 'status_changed_at', 'updated_at'])
+        if previous is not None and previous.pk != editor.pk:
+            _stop(WorkTime.objects.filter(task=a, user=previous, source='auto', ended_at__isnull=True), timezone.now())
         ev = _changed(a, actor, 'assignment', 'assignee', 'who is doing it', name_of(previous) if previous else '', name_of(editor), reason)
         if a.awaiting_ok and is_supervisor(actor, a):              # a supervisor who chooses who does it has accepted the task
             _clear_ok(a, actor)
@@ -1582,6 +1587,180 @@ def proof_text(v) -> str:
     return f'{name} · Draft {v.draft} · Preview' if v.draft else f'{name} · Preview'
 
 
+# ---------------------------------------------------------------- time on a task
+
+TIMED_STATES = ('editing', 'revision_in_progress')     # the timer runs by itself while the work is in the hands of the person doing it
+MAX_SESSION_MINUTES = 8 * 60                            # a timer left running overnight never counts more than a working day
+
+
+def _stop(qs, now) -> int:
+    n = 0
+    for t in qs.select_for_update():
+        t.ended_at = now
+        t.minutes = max(0, min(int((now - t.started_at).total_seconds() // 60), MAX_SESSION_MINUTES))
+        t.save(update_fields=['ended_at', 'minutes'])
+        n += 1
+    return n
+
+
+def _start(task, user, now) -> WorkTime:
+    """One running timer per person: starting one stops whatever else they had running."""
+    running = WorkTime.objects.filter(user=user, source='auto', ended_at__isnull=True)
+    same = running.filter(task=task).first()
+    if same:
+        return same
+    _stop(running, now)
+    return WorkTime.objects.create(task=task, user=user, started_at=now, source='auto')
+
+
+def _timers_follow(a, frm, to, now):
+    if to in TIMED_STATES and a.assignee_id:
+        _start(a, a.assignee, now)
+    elif to not in TIMED_STATES:
+        _stop(WorkTime.objects.filter(task=a, source='auto', ended_at__isnull=True), now)
+
+
+def can_time(user, task) -> bool:
+    return bool(actor_kinds(user, task) & {'E', 'C'}) and not task.archived_at and task.status not in ('delivered', 'cancelled')
+
+
+def timer(task, actor, on: bool) -> WorkTime | None:
+    """Start or pause your own timer on this task, for work done outside the automatic steps."""
+    if 'E' not in actor_kinds(actor, task):
+        raise WorkError('Only the person doing the work runs the timer on it.')
+    now = timezone.now()
+    with transaction.atomic():
+        if on:
+            if task.archived_at or task.status in ('delivered', 'cancelled', 'on_hold'):
+                raise WorkError(f'This {noun(task)} is not open for work.')
+            return _start(task, actor, now)
+        _stop(WorkTime.objects.filter(task=task, user=actor, source='auto', ended_at__isnull=True), now)
+    return None
+
+
+def add_time(task, actor, minutes, note: str, *, person=None) -> WorkTime:
+    """Time worked that the timer did not see. The person doing the work adds their own; a coordinator can add it for them."""
+    kinds = actor_kinds(actor, task)
+    person = person or actor
+    if not kinds & {'E', 'C'} or (person.pk != actor.pk and 'C' not in kinds):
+        permissions.denied(actor, MODULE, 'edit', detail=f'time on {task}')
+    try:
+        minutes = int(minutes)
+    except (TypeError, ValueError):
+        raise WorkError('Enter the time in minutes.')
+    if not 1 <= minutes <= 12 * 60:
+        raise WorkError('Enter between 1 minute and 12 hours.')
+    note = (note or '').strip()
+    if len(note) < 3:
+        raise WorkError('Say what the time was for.')
+    now = timezone.now()
+    t = WorkTime.objects.create(task=task, user=person, started_at=now - timedelta(minutes=minutes), ended_at=now, minutes=minutes,
+                                source='manual', note=note[:300], added_by=actor)
+    _event(task.requirement, 'time', actor, f'{name_of(actor)} added {minutes_text(minutes)} for {name_of(person)}: {note}', task=task,
+           visibility='internal', field='time', new=minutes, reason=note, bump=False)
+    audit.log('work.time', task, actor=actor, changes={'minutes': minutes, 'person': person.pk})
+    return t
+
+
+def minutes_text(m: int) -> str:
+    h, mm = divmod(int(m or 0), 60)
+    return f'{h}h {mm:02d}m' if h else f'{mm}m'
+
+
+def _live_minutes(t, now) -> int:
+    if t.running:
+        return min(int((now - t.started_at).total_seconds() // 60), MAX_SESSION_MINUTES)
+    return t.minutes
+
+
+def time_on(task) -> dict:
+    """Time spent on this task: in all, by person, and who has a timer running now."""
+    now = timezone.now()
+    rows = list(task.times.select_related('user'))
+    people = {}
+    for t in rows:
+        p = people.setdefault(t.user_id, {'user': t.user, 'minutes': 0, 'running': False})
+        p['minutes'] += _live_minutes(t, now)
+        p['running'] = p['running'] or t.running
+    total = sum(p['minutes'] for p in people.values())
+    return {'total': total, 'text': minutes_text(total), 'people': sorted(people.values(), key=lambda p: -p['minutes']),
+            'rows': rows[:30], 'running_ids': {t.user_id for t in rows if t.running}}
+
+
+def close_forgotten_timers() -> int:
+    """A timer nobody stopped is closed at a working day's length."""
+    cutoff = timezone.now() - timedelta(minutes=MAX_SESSION_MINUTES)
+    with transaction.atomic():
+        return _stop(WorkTime.objects.filter(source='auto', ended_at__isnull=True, started_at__lt=cutoff), timezone.now())
+
+
+def time_report(user, start, end) -> dict:
+    """Minutes worked between two dates, by person and by client, inside what this person may see. Someone without the assign
+    permission sees only their own time."""
+    from django.db.models import Sum
+    qs = WorkTime.objects.filter(task__in=tasks_for(user), started_at__date__gte=start, started_at__date__lt=end)
+    if not (permissions.has_perm(user, MODULE, 'assign') or permissions.is_super_admin(user)):
+        qs = qs.filter(user=user)
+    qs = qs.exclude(source='auto', ended_at__isnull=True)
+    by_person = list(qs.values('user', 'user__first_name', 'user__last_name', 'user__username')
+                     .annotate(minutes=Sum('minutes'), tasks=Count('task', distinct=True)).order_by('-minutes'))
+    by_client = list(qs.values('task__client__display_name').annotate(minutes=Sum('minutes'), tasks=Count('task', distinct=True)).order_by('-minutes'))
+    by_task = list(qs.values('task', 'task__number', 'task__title', 'task__client__display_name')
+                   .annotate(minutes=Sum('minutes')).order_by('-minutes')[:30])
+    for r in by_person + by_client + by_task:
+        r['text'] = minutes_text(r['minutes'] or 0)
+    return {'people': by_person, 'clients': by_client, 'tasks': by_task, 'total': minutes_text(sum((r['minutes'] or 0) for r in by_person))}
+
+
+# ---------------------------------------------------------------- comments pinned on a picture
+
+def pins_for(user, version):
+    qs = version.pins.select_related('author', 'resolved_by')
+    return qs.filter(client_visible=True) if permissions.is_client(user) else qs
+
+
+def can_pin(user, version) -> bool:
+    if not version.is_image or version.task.archived_at or version.task.status == 'cancelled':
+        return False
+    return version_visible_to(user, version) and (not permissions.is_client(user) or 'K' in actor_kinds(user, version.task))
+
+
+def add_pin(version, actor, x, y, body: str) -> WorkPin:
+    body = (body or '').strip()
+    if len(body) < 2:
+        raise WorkError('Write what should change at that spot.')
+    try:
+        x, y = float(x), float(y)
+    except (TypeError, ValueError):
+        raise WorkError('Click on the picture where the change is needed.')
+    if not (0 <= x <= 1 and 0 <= y <= 1):
+        raise WorkError('Click on the picture where the change is needed.')
+    if not can_pin(actor, version):
+        permissions.denied(actor, MODULE, 'view', detail=f'pin on {version.code}')
+    client = permissions.is_client(actor)
+    with transaction.atomic():
+        v = WorkVersion.objects.select_for_update().select_related('task', 'task__requirement').get(pk=version.pk)
+        number = (v.pins.order_by('-number').values_list('number', flat=True).first() or 0) + 1
+        pin = WorkPin.objects.create(version=v, number=number, x=round(x, 4), y=round(y, 4), body=body[:2000], author=actor, client_visible=client)
+        text = f'{name_of(actor)} pinned a comment on {v.code} (point {number}): {body[:300]}'
+        ev = _event(v.task.requirement, 'pin', actor, text, task=v.task, visibility='client' if client else 'internal',
+                    client_summary=text if client else '', version=v)
+    a = v.task
+    _tell(([a.assignee] if a.assignee_id else []) + (coordinators_for(a) if client else []), actor,
+          f'Comment on {v.code}', body[:200], a, ev, 'work_pin')
+    return pin
+
+
+def resolve_pin(pin, actor) -> WorkPin:
+    kinds = actor_kinds(actor, pin.version.task)
+    if not (kinds & {'E', 'C'} or pin.author_id == actor.pk):
+        permissions.denied(actor, MODULE, 'edit', detail=f'resolve pin {pin.pk}')
+    if pin.resolved_at is None:
+        pin.resolved_at, pin.resolved_by = timezone.now(), actor
+        pin.save(update_fields=['resolved_at', 'resolved_by'])
+    return pin
+
+
 def client_can_download(v) -> bool:
     """A client downloads only what is theirs to keep: a picture they approved, the final files once delivered, and their own files and
     the references shared with them. A draft they have not approved can be looked at, watermarked, never downloaded."""
@@ -1636,6 +1815,12 @@ def decide_image(version, actor, decision: str, reason: str = '', suggestion: st
         v.decided_by, v.decided_at = actor, timezone.now()
         v.save(update_fields=['decision', 'decision_reason', 'decision_suggestion', 'decided_by', 'decided_at'])
         who = name_of(actor)
+        if decision == 'rejected':
+            points = [f'point {p.number}: {p.body}' for p in v.pins.filter(client_visible=True, resolved_at__isnull=True)]
+            if points:
+                v.decision_suggestion = (suggestion + ('\n' if suggestion else '') + 'On the picture: ' + '; '.join(points))[:2000]
+                v.save(update_fields=['decision_suggestion'])
+                suggestion = v.decision_suggestion
         if decision == 'approved':
             text = f'{who} approved {v.code}.'
         else:
@@ -1823,8 +2008,9 @@ def counts_for(user) -> dict:
         'internal_review': by.get('internal_review', 0), 'supervisor_review': by.get('supervisor_review', 0), 'client_review': by.get('client_review', 0),
         'revision': by.get('revision_requested', 0), 'approved': by.get('approved', 0), 'delivered': by.get('delivered', 0),
         'on_hold': by.get('on_hold', 0), 'overdue': qs.filter(status__in=ACTIVE, deadline__lt=today).count(),
-        'unassigned': qs.filter(status__in=('new', 'ready'), assignee__isnull=True).count(),
+        'unassigned': qs.filter(status='new', assignee__isnull=True).count(),
         'submissions': requirements_for(user).count(),
+        'ready_to_deliver': qs.filter(ready_to_deliver_q()).count(), 'needs_production': qs.filter(needs_production_q()).count(),
     }
     c['being_edited'] = c['assigned'] + c['editing']
     c['finished'] = c['approved'] + c['delivered']
@@ -2229,7 +2415,7 @@ def intervene(task, to: str, actor, *, reason: str) -> WorkTask:
         a = _lock(task)
         if 'S' not in actor_kinds(actor, a):
             permissions.denied(actor, MODULE, 'override', detail=f'step in on {a}')
-        if to not in STATUS_LABELS:
+        if to not in STATUS_LABELS or to in RETIRED_STATUSES:
             raise WorkError('Choose a stage.')
         if len(reason) < 5:
             raise WorkError('Say why you are stepping in, in a few words, so everyone can see.')

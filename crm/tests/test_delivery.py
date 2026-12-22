@@ -127,14 +127,14 @@ class ProjectTests(CrmTestCase):
         t = Task.objects.create(project=p, title='Build', assignee=self.u['dev'])
         self.login('pm')
         for url in [reverse('crm:project_list'), reverse('crm:project_detail', args=[p.pk]), reverse('crm:project_create'),
-                    reverse('crm:task_list'), reverse('crm:task_list') + '?view=board', reverse('crm:task_detail', args=[t.pk]),
-                    reverse('crm:timesheet'), reverse('crm:timesheet_approvals'), reverse('crm:blockers'), reverse('crm:ticket_list'),
-                    reverse('crm:ticket_create'), reverse('crm:task_create') + f'?project={p.pk}']:
+                    reverse('crm:ticket_list'), reverse('crm:ticket_create')]:
             self.assertEqual(self.client.get(url).status_code, 200, url)
         for tab in ('tasks', 'milestones', 'team', 'time', 'changes', 'activity'):
             self.assertEqual(self.client.get(reverse('crm:project_detail', args=[p.pk]) + f'?tab={tab}').status_code, 200, tab)
-        r = self.client.post(reverse('crm:task_status', args=[t.pk]), {'to': 'in_progress'}, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
-        self.assertTrue(r.json()['ok'])
+        # one task engine: the old project-task pages send people to the Task Centre
+        for url in [reverse('crm:task_list'), reverse('crm:task_detail', args=[t.pk]), reverse('crm:task_create'), reverse('crm:blockers'),
+                    reverse('crm:timesheet'), reverse('crm:timesheet_approvals')]:
+            self.assertEqual(self.client.get(url).status_code, 302, url)
 
 
 class ExpenseTests(CrmTestCase):

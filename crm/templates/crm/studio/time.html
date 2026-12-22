@@ -1,0 +1,26 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}Time on tasks{% endblock %}
+{% block page_header %}
+<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+  <div><h1 class="page-title">Time on tasks <span class="font-normal text-gray-500">· {{ start|date:"F Y" }}</span></h1>
+    <p class="muted mt-1 text-sm">{% if everyone %}Everyone's time on the tasks you can see.{% else %}Your own time.{% endif %} The timer runs while a task is being worked on; time added by hand is included.</p></div>
+  <div class="flex gap-2"><a class="btn btn-secondary btn-sm" href="?month={{ prev|date:'Y-m' }}">&larr; {{ prev|date:"M Y" }}</a>
+    {% if next %}<a class="btn btn-secondary btn-sm" href="?month={{ next|date:'Y-m' }}">{{ next|date:"M Y" }} &rarr;</a>{% endif %}</div>
+</div>
+{% endblock %}
+{% block content %}
+<div class="grid grid-cols-1 gap-5 xl:grid-cols-2">
+  <section class="card" aria-labelledby="h-p"><div class="card-header"><h2 id="h-p" class="card-title">By person</h2><span class="text-sm font-semibold">{{ report.total }}</span></div>
+    <div class="overflow-x-auto"><table class="table-base w-full"><thead><tr><th class="th">Person</th><th class="th">Tasks</th><th class="th text-right">Time</th></tr></thead><tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+    {% for r in report.people %}<tr><td class="td">{% if r.user__first_name %}{{ r.user__first_name }} {{ r.user__last_name }}{% else %}{{ r.user__username }}{% endif %}</td><td class="td">{{ r.tasks }}</td><td class="td text-right font-medium">{{ r.text }}</td></tr>
+    {% empty %}<tr><td class="td muted" colspan="3">No time recorded this month.</td></tr>{% endfor %}</tbody></table></div></section>
+  <section class="card" aria-labelledby="h-c"><div class="card-header"><h2 id="h-c" class="card-title">By client</h2></div>
+    <div class="overflow-x-auto"><table class="table-base w-full"><thead><tr><th class="th">Client</th><th class="th">Tasks</th><th class="th text-right">Time</th></tr></thead><tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+    {% for r in report.clients %}<tr><td class="td">{{ r.task__client__display_name|default:"Internal" }}</td><td class="td">{{ r.tasks }}</td><td class="td text-right font-medium">{{ r.text }}</td></tr>
+    {% empty %}<tr><td class="td muted" colspan="3">Nothing yet.</td></tr>{% endfor %}</tbody></table></div></section>
+  <section class="card xl:col-span-2" aria-labelledby="h-t"><div class="card-header"><h2 id="h-t" class="card-title">Tasks that took longest</h2></div>
+    <div class="overflow-x-auto"><table class="table-base w-full"><thead><tr><th class="th">Task</th><th class="th">Client</th><th class="th text-right">Time</th></tr></thead><tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+    {% for r in report.tasks %}<tr><td class="td"><a class="btn-link" href="{% url 'crm:studio_detail' r.task %}">{{ r.task__number }}</a> {{ r.task__title|truncatechars:60 }}</td><td class="td">{{ r.task__client__display_name|default:"Internal" }}</td><td class="td text-right font-medium">{{ r.text }}</td></tr>
+    {% empty %}<tr><td class="td muted" colspan="3">Nothing yet.</td></tr>{% endfor %}</tbody></table></div></section>
+</div>
+{% endblock %}

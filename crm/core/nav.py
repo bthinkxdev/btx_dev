@@ -58,6 +58,7 @@ NAV = [
             ('All tasks', 'crm:studio_list', 'studio', 'view'),
             ('Overview', 'crm:studio_home', 'studio', 'view'),
             ('Team load', 'crm:studio_team', 'studio', 'assign'),
+            ('Time on tasks', 'crm:studio_time', 'studio', 'view'),
             ('Request questions', 'crm:studio_brief_settings', 'studio', 'configure'),
             ('Escalations', 'crm:studio_escalations', 'studio', 'approve'),
             ('Ads', 'crm:studio_ads', 'studio', 'assign'),
@@ -121,10 +122,6 @@ NAV = [
         ]),
         ('projects', 'Projects', 'tasks', [
             ('Project portfolio', 'crm:project_list', 'projects', 'view'),
-            ('Project tasks', 'crm:task_list', 'tasks', 'view'),
-            ('Timesheets', 'crm:timesheet', 'tasks', 'view'),
-            ('Timesheet approvals', 'crm:timesheet_approvals', 'tasks', 'approve'),
-            ('Blockers and overdue', 'crm:blockers', 'tasks', 'view'),
         ]),
         ('tickets', 'Support tickets', 'ticket', [('Tickets', 'crm:ticket_list', 'tickets', 'view')]),
     ]),
@@ -180,7 +177,6 @@ MOBILE_TABS = [
     ('Pipeline', 'crm:pipeline', 'deals', 'view', 'board'),
     ('Dashboard', 'crm:dashboard_finance', 'invoices', 'view', 'grid'),
     ('Projects', 'crm:project_list', 'projects', 'view', 'tasks'),
-    ('Project tasks', 'crm:task_list', 'tasks', 'view', 'tasks'),
     ('Approvals', 'crm:approval_list', None, None, 'shield'),
 ]
 

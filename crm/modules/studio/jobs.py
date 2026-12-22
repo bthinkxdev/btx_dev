@@ -18,6 +18,8 @@ logger = logging.getLogger('crm.work')
 DRAFT_GRACE_MINUTES = 30
 UNASSIGNED_HOURS = 4
 CLIENT_WAIT_DAYS = 3
+QUESTION_HOURS = 24
+FINISH_HOURS = 24
 
 
 def stale_drafts() -> int:
@@ -59,7 +61,7 @@ def reminders() -> int:
                               dedupe_key=f'imglatedigest:{today:%Y%m%d}')
 
     cutoff = now - timedelta(hours=UNASSIGNED_HOURS)
-    for a in qs.filter(status__in=('new', 'ready'), assignee__isnull=True, created_at__lt=cutoff):
+    for a in qs.filter(status='new', assignee__isnull=True, created_at__lt=cutoff):
         made += notify.notify(services.coordinators_for(a), f'{a.number} has no {services.assignee_label(a.category).lower()} yet', body=f'{a.client.display_name} sent it more than {UNASSIGNED_HOURS} hours ago.' if a.has_client_step else f'{a.title}. Created more than {UNASSIGNED_HOURS} hours ago.',
                               url=services.url_for(a), event_type='work_unassigned', level='warning', dedupe_key=f'imgunassigned:{a.pk}:{today:%Y%m%d}')
 
@@ -71,6 +73,28 @@ def reminders() -> int:
         made += notify.notify(list(services.client_users(a.client)), f'Your {a.noun} {a.number} is waiting for you',
                               body='Please approve it or ask for a change.', url=services.url_for(a), event_type='work_client_nudge',
                               dedupe_key=f'imgnudge:{a.pk}:{today.isocalendar()[1]}')
+    # questions nobody has answered for a day: the people asked are reminded once a day
+    from crm.models import WorkQuestion
+    for q in (WorkQuestion.objects.filter(answered_at__isnull=True, created_at__lt=now - timedelta(hours=QUESTION_HOURS), task__archived_at__isnull=True)
+              .exclude(task__status__in=('delivered', 'cancelled')).select_related('task', 'task__client', 'task__assignee', 'task__coordinator')):
+        a = q.task
+        if q.audience == 'client' and a.client_id:
+            people, body = list(services.client_users(a.client)), 'We are waiting for your answer. Work goes faster once you reply.'
+        else:
+            people = [u for u in ([a.assignee] if a.assignee_id else []) + services.coordinators_for(a) if u.pk != q.asked_by_id]
+            body = f'Asked by {services.name_of(q.asked_by)}: {q.body[:150]}'
+        made += notify.notify(people, f'A question on {a.number} is waiting for an answer', body=body, url=services.url_for(a),
+                              event_type='work_question_wait', level='warning', dedupe_key=f'qwait:{q.pk}:{today:%Y%m%d}')
+    # approved but no production files yet: the person doing the work is reminded
+    for a in qs.filter(services.needs_production_q(), status_changed_at__lt=now - timedelta(hours=FINISH_HOURS)):
+        made += notify.notify([a.assignee] if a.assignee_id else services.coordinators_for(a), f'{a.number} is approved: upload the production files',
+                              body=f'{a.client.display_name} approved it. Upload the clean files so it can be delivered.', url=services.url_for(a),
+                              event_type='work_production_wait', level='warning', dedupe_key=f'prodwait:{a.pk}:{today:%Y%m%d}')
+    # everything is in but nobody delivered it: the coordinator is reminded
+    for a in qs.filter(services.ready_to_deliver_q(), status_changed_at__lt=now - timedelta(hours=FINISH_HOURS)):
+        made += notify.notify(services.coordinators_for(a), f'{a.number} is ready to deliver', body=f'{a.client.display_name}. Deliver it to the client.',
+                              url=services.url_for(a), event_type='work_deliver_wait', level='warning', dedupe_key=f'delwait:{a.pk}:{today:%Y%m%d}')
+    services.close_forgotten_timers()
     from . import ads
     made += ads.remind()
     return made

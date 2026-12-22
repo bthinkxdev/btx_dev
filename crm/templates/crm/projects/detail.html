@@ -17,7 +17,7 @@
     </div>
   </div>
   <div class="flex flex-wrap gap-2 border-t border-gray-100 px-5 py-4 sm:px-6 dark:border-gray-800">
-    {% if can_task and p.status in 'planned,active,on_hold' %}<button type="button" class="btn btn-primary btn-sm" @click="$store.modal.show('task')">{% icon 'plus' 16 %} Add task</button>{% endif %}
+    {% if can_task and p.status in 'planned,active,on_hold' %}<a class="btn btn-primary btn-sm" href="{% url 'crm:studio_new' %}">{% icon 'plus' 16 %} New task in the Task Centre</a>{% endif %}
     {% if can_edit %}
       <a href="{% url 'crm:project_edit' p.pk %}" class="btn btn-secondary btn-sm">{% icon 'edit' 16 %} Edit</a>
       <button type="button" class="btn btn-secondary btn-sm" @click="$store.modal.show('milestone')">Add milestone</button>
@@ -30,7 +30,7 @@
       {% if is_pm and p.status in 'active,on_hold' %}<button type="button" class="btn btn-secondary btn-sm" @click="$store.modal.show('close')">Close project</button>{% endif %}
       {% if p.status in 'planned,active,on_hold' %}<form method="post" action="{% url 'crm:project_action' p.pk 'cancel' %}" data-confirm="Cancel this project?" data-confirm-reason="required" data-confirm-danger="1">{% csrf_token %}<button class="btn btn-danger-outline btn-sm">Cancel project</button></form>{% endif %}
     {% endif %}
-    <a href="{% url 'crm:task_list' %}?view=board&project={{ p.pk }}" class="btn btn-secondary btn-sm">{% icon 'board' 16 %} Task board</a>
+    <a href="{% url 'crm:studio_mine' %}" class="btn btn-secondary btn-sm">{% icon 'tasks' 16 %} Task Centre</a>
   </div>
   <nav class="flex gap-6 overflow-x-auto border-t border-gray-100 px-5 sm:px-6 dark:border-gray-800" aria-label="Project sections">
     <a href="?tab=overview" class="tab {% if tab == 'overview' %}tab-active{% else %}tab-inactive{% endif %}">Overview</a>

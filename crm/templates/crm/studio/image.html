@@ -22,7 +22,16 @@
 {% block content %}
 <section class="card overflow-hidden" aria-label="{{ v.code }}">
   <div class="relative flex min-h-64 items-center justify-center bg-gray-100 dark:bg-gray-800">
-    {% if v.media == 'image' %}<img src="{% url 'crm:studio_file' v.pk %}" alt="{{ v.code }} {{ v.label }}" class="max-h-[78vh] w-auto max-w-full object-contain">
+    {% if v.media == 'image' %}<div class="relative inline-block" x-data="{ px: null, py: null, show: true }">
+      <img src="{% url 'crm:studio_file' v.pk %}" alt="{{ v.code }} {{ v.label }}" class="block max-h-[78vh] w-auto max-w-full object-contain {% if can_pin %}cursor-crosshair{% endif %}"
+        {% if can_pin %}@click="const r = $event.target.getBoundingClientRect(); px = (($event.clientX - r.left) / r.width).toFixed(4); py = (($event.clientY - r.top) / r.height).toFixed(4); $nextTick(() => $refs.pinbody && $refs.pinbody.focus())"{% endif %}>
+      {% for p in pins %}<a href="#pin-{{ p.number }}" x-show="show" class="absolute flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white text-xs font-bold text-white shadow {% if p.resolved_at %}bg-gray-500/80{% else %}bg-error-600{% endif %}" style="left: {% widthratio p.x 1 100 %}%; top: {% widthratio p.y 1 100 %}%" title="{{ p.body }}">{{ p.number }}</a>{% endfor %}
+      {% if can_pin %}<span x-show="px !== null" x-cloak class="absolute h-7 w-7 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-brand-500 shadow" :style="`left: ${px * 100}%; top: ${py * 100}%`"></span>
+      <form method="post" action="{% url 'crm:studio_image_pin' v.pk %}" x-show="px !== null" x-cloak class="absolute inset-x-2 bottom-2 flex gap-2 rounded-lg bg-white p-2 shadow-lg dark:bg-gray-900">{% csrf_token %}
+        <input type="hidden" name="x" :value="px"><input type="hidden" name="y" :value="py">
+        <input name="body" x-ref="pinbody" required minlength="2" maxlength="2000" class="form-input" placeholder="What should change here?" aria-label="What should change here">
+        <button class="btn btn-primary btn-sm">Pin</button><button type="button" class="btn btn-secondary btn-sm" @click="px = null">Cancel</button></form>{% endif %}
+    </div>
     {% elif v.media == 'video' %}<video controls preload="metadata" playsinline class="max-h-[78vh] w-full bg-black"><source src="{% url 'crm:studio_file' v.pk %}" type="{{ v.mime_type }}">Your browser cannot play this video.</video>
     {% else %}<div class="p-10 text-center"><p class="text-gray-500">{% icon 'document' 40 %}</p><p class="mt-2 break-all text-sm font-medium text-gray-800 dark:text-white/90">{{ v.download_name }}</p><p class="muted mt-1 text-theme-xs">{{ v.size|filesizeformat }}</p></div>{% endif %}
     {% if prev %}<a href="{% url 'crm:studio_image' prev.pk %}" class="absolute left-2 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-xl text-white hover:bg-black/70" aria-label="Previous: {{ prev.code }}">&lsaquo;</a>{% endif %}
@@ -37,6 +46,19 @@
     </span>
   </div>
 </section>
+
+{% if pins or can_pin %}
+<section class="card mt-4" aria-labelledby="h-pins">
+  <div class="card-header"><h2 id="h-pins" class="card-title">Comments on the picture</h2>{% if can_pin %}<span class="muted text-theme-xs">Click the picture to pin a comment to that spot.</span>{% endif %}</div>
+  <ol class="divide-y divide-gray-100 text-sm dark:divide-gray-800">
+    {% for p in pins %}<li id="pin-{{ p.number }}" class="flex flex-wrap items-start justify-between gap-2 px-4 py-3 {% if p.resolved_at %}opacity-60{% endif %}">
+      <p><span class="mr-2 inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-white {% if p.resolved_at %}bg-gray-500{% else %}bg-error-600{% endif %}">{{ p.number }}</span>{{ p.body }}
+        <span class="muted block text-theme-xs">{{ p.author|uname }} · {{ p.created_at|dt }}{% if not is_client and not p.client_visible %} · team only{% endif %}{% if p.resolved_at %} · done by {{ p.resolved_by|uname }}{% endif %}</span></p>
+      {% if not p.resolved_at and can_resolve %}<form method="post" action="{% url 'crm:studio_pin_resolve' p.pk %}">{% csrf_token %}<button class="btn btn-secondary btn-sm">{% icon 'check' 14 %} Done</button></form>{% endif %}
+    </li>{% empty %}<li class="muted px-4 py-3">No comments yet.</li>{% endfor %}
+  </ol>
+</section>
+{% endif %}
 
 {% if v.note and not is_client %}<p class="card mt-4 p-4 text-sm text-gray-700 dark:text-gray-300"><strong>Designer's note:</strong> {{ v.note }}</p>{% endif %}
 

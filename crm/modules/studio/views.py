@@ -3,7 +3,7 @@ their permissions and their link to a client, never from a separate app."""
 from __future__ import annotations
 
 import logging
-from datetime import date
+from datetime import date, timedelta
 
 from django.contrib import messages
 from django.db.models import Q
@@ -97,7 +97,7 @@ def home(request):
     mine = permissions.has_perm(u, MODULE, 'assign') or permissions.has_perm(u, MODULE, 'approve')
     if mine:
         ctx['attention'] = list(base.filter(Q(status='internal_review') | Q(status='revision_requested') |
-                                            Q(status__in=('new', 'ready'), assignee__isnull=True) | Q(status='clarification') | Q(status='coordinator_review') |
+                                            Q(status='new', assignee__isnull=True) | Q(status='clarification') |
                                             Q(status__in=ACTIVE, deadline__lt=india.today()) | svc.ready_to_deliver_q()).order_by('deadline', '-priority', 'id')[:15])
     if permissions.has_perm(u, MODULE, 'edit'):
         queue = list(base.filter(Q(status__in=('assigned', 'editing', 'changes_internal', 'revision_requested', 'revision_in_progress')) | svc.needs_production_q(),
@@ -146,7 +146,7 @@ class WorkList(ListPage):
     default_sort = '-last_activity_at'
     sort_fields = {'updated': 'last_activity_at', 'deadline': 'deadline', 'client': 'client__display_name', 'created': 'created_at'}
     staff_filters = [
-        Filter('status', 'Status', STATUSES),
+        Filter('status', 'Status', [(k, l) for k, l in STATUSES if k not in svc.RETIRED_STATUSES]),
         Filter('category', 'Kind of work', CATEGORIES),
         Filter('priority', 'Priority', PRIORITIES),
         Filter('client', 'Client', _client_choices, lookup='client_id'),
@@ -155,14 +155,14 @@ class WorkList(ListPage):
     ]
     client_filters = [Filter('status', 'Status', [(k, v) for k, v in CLIENT_LABELS.items()], apply=lambda qs, v, r: qs.filter(status=v))]
     all_quick = {
-        'attention': ('Needs my action', lambda qs, r: qs.filter(Q(status='internal_review') | Q(status='revision_requested') | Q(status='clarification') | Q(status='coordinator_review') |
-                                                                 Q(status__in=('new', 'ready'), assignee__isnull=True) | svc.ready_to_deliver_q())),
+        'attention': ('Needs my action', lambda qs, r: qs.filter(Q(status='internal_review') | Q(status='revision_requested') | Q(status='clarification') |
+                                                                 Q(status='new', assignee__isnull=True) | svc.ready_to_deliver_q())),
         'deliver': ('Ready to deliver', lambda qs, r: qs.filter(svc.ready_to_deliver_q())),
         'production': ('Waiting for production files', lambda qs, r: qs.filter(svc.needs_production_q())),
         'mine': ('Mine', lambda qs, r: qs.filter(Q(assignee=r.user) | Q(coordinator=r.user) | Q(client__owner=r.user))),
         'active': ('In progress', lambda qs, r: qs.filter(status__in=ACTIVE)),
         'overdue': ('Overdue', lambda qs, r: qs.filter(status__in=ACTIVE, deadline__lt=india.today())),
-        'unassigned': ('Not assigned', lambda qs, r: qs.filter(status__in=('new', 'ready', 'clarification'), assignee__isnull=True)),
+        'unassigned': ('Not assigned', lambda qs, r: qs.filter(status__in=('new', 'clarification'), assignee__isnull=True)),
         'review': ('Internal review', lambda qs, r: qs.filter(status='internal_review')),
         'approval': ('Supervisor approval', lambda qs, r: qs.filter(Q(status='supervisor_review') | Q(awaiting_ok=True)).exclude(status='cancelled')),
         'internal': ('Internal tasks', lambda qs, r: qs.filter(client__isnull=True)),
@@ -204,7 +204,7 @@ class WorkList(ListPage):
 # ---------------------------------------------------------------- my tasks: the page people live on
 
 MINE_TABS = [('to_me', 'To me'), ('by_me', 'By me'), ('approve', 'To approve')]
-ROW_VERBS = {'approve_task', 'decline_task', 'start', 'finish', 'changes', 'send_supervisor', 'send_client', 'complete', 'deliver', 'resume', 'review_start', 'ready'}
+ROW_VERBS = {'approve_task', 'decline_task', 'start', 'finish', 'changes', 'send_supervisor', 'send_client', 'complete', 'deliver', 'resume', 'ready'}
 ROW_FORMS = {'finish': ('note', 'What was done?'), 'changes': ('reason', 'What should change?'), 'decline_task': ('reason', 'Why not?')}
 
 
@@ -661,7 +661,8 @@ def detail(request, pk):
         'priorities': PRIORITIES, 'version_kinds': VERSION_KINDS,
         'is_supervisor': 'S' in kinds, 'notes': notes, 'replaced_ids': replaced_ids, 'note_kinds': svc.writable_note_kinds(u, task),
         'brief': task.requirement.brief if task.requirement.brief else [], 'source_label': dict(SOURCES).get(task.requirement.source, ''),
-        'stage_choices': [(k, l) for k, l in STATUSES if k != task.status and (task.has_client_step or k not in svc.CLIENT_ONLY_STAGES)], 'noun': svc.noun(task),
+        'stage_choices': [(k, l) for k, l in STATUSES if k != task.status and k not in svc.RETIRED_STATUSES
+                          and (task.has_client_step or k not in svc.CLIENT_ONLY_STAGES)], 'noun': svc.noun(task),
         'my_acks': set(task.notes.filter(acks__user=u).values_list('pk', flat=True)) if not client_view else set(),
         'label': task.client_label if client_view else task.status_label,
         'tone': task.client_tone if client_view else task.tone,
@@ -688,6 +689,8 @@ def detail(request, pk):
         'can_allow_draft': 'S' in kinds and task.drafts_sent >= task.draft_limit and task.status in svc.WORK_STAGES + ('revision_requested', 'assigned'),
         'production_count': sum(1 for v in versions if v.kind == 'final'),
         'to_decide': [v for v in versions if v.can_decide],
+        'time': svc.time_on(task) if not client_view else None, 'can_time': (not client_view) and svc.can_time(u, task),
+        'my_timer': (not client_view) and task.times.filter(user=u, source='auto', ended_at__isnull=True).exists(),
         'watermarked': task.has_client_step,
         'accept': ('image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif' if task.category == 'photo_edit'
                    else 'image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,' + storage.big_accept()),
@@ -745,6 +748,9 @@ def _steps(user, task, kinds, latest_edit) -> list:
         steps += [{'verb': 'approve', 'label': f'Approve {draft}' if draft else 'Approve', 'style': 'btn-primary',
                    'confirm': f'Approve {draft}? We will then prepare the final files for you.' if draft else f'Approve this {n} as final?'},
                   {'verb': 'revision', 'label': 'Ask for a change', 'style': 'btn-secondary', 'modal': 'revision'}]
+    if s == 'delivered' and kinds & {'K', 'C'}:            # something was wrong after delivery: reopen it on the same task, with the reason
+        steps.append({'verb': 'revision', 'label': 'Something is wrong? Ask for a change' if 'K' in kinds else 'Reopen for changes',
+                      'style': 'btn-secondary', 'modal': 'revision'})
     if 'E' in kinds or 'C' in kinds:
         if s == 'assigned' and task.assignee_id:
             if task.is_meeting:
@@ -766,14 +772,10 @@ def _steps(user, task, kinds, latest_edit) -> list:
     approve_label = 'Approve and send to client' if client_step else 'Approve'
     may_approve = 'S' in kinds and (task.assignee_id != user.pk or permissions.is_super_admin(user))
     if 'C' in kinds:
-        if s == 'new':
-            steps.append({'verb': 'review_start', 'label': 'Check the request' if client_step else 'Check the task', 'style': 'btn-primary'})
-        if s == 'coordinator_review':
-            steps.append({'verb': 'ready', 'label': 'Ready for assignment', 'style': 'btn-primary'})
-        if s in ('new', 'ready', 'coordinator_review') and not task.assignee_id:
-            steps.append({'verb': 'assign', 'label': f'Assign to {_a_an(who)}', 'style': 'btn-secondary' if s == 'new' else 'btn-primary', 'modal': 'assign'})
+        if s in ('new', 'clarification') and not task.assignee_id:
+            steps.append({'verb': 'assign', 'label': f'Assign to {_a_an(who)}', 'style': 'btn-primary', 'modal': 'assign'})
         if s == 'clarification':
-            steps.append({'verb': 'ready', 'label': 'Question answered: ready', 'style': 'btn-primary'})
+            steps.append({'verb': 'ready', 'label': 'Question answered', 'style': 'btn-secondary'})
         if s == 'internal_review':
             send = {'verb': 'send_client', 'style': 'btn-primary', 'label': 'Send to client',
                     'confirm': 'Send this edited photo to the client now?' if photo else f'Send this {n} to the client now?'}
@@ -854,6 +856,21 @@ def _act_upload(request, a):
     if review:
         return f'Draft {v.draft} was sent for review.' if v.draft else 'Uploaded and sent for review.'
     return {'edit': f'Added to Draft {v.draft}.' if v.draft else 'Uploaded.', 'final': 'Production file added.'}.get(kind, 'Reference added.')
+
+
+def _act_timer_start(request, a):
+    svc.timer(a, request.user, True)
+    return 'Your timer is running on this task.'
+
+
+def _act_timer_stop(request, a):
+    svc.timer(a, request.user, False)
+    return 'Your timer is paused.'
+
+
+def _act_time_add(request, a):
+    svc.add_time(a, request.user, request.POST.get('minutes'), request.POST.get('note', ''))
+    return 'Time added.'
 
 
 def _act_ask(request, a):
@@ -1098,7 +1115,6 @@ ACTIONS = {
     'publish_cancel': _act_publish_cancel,
     'intervene': _act_intervene,
     'supervisor': _act_supervisor,
-    'review_start': _act_simple('coordinator_review', 'You are checking this request.'),
     'send_review': _act_simple('internal_review', 'Sent for internal review.'),
     'send_client': _act_simple('client_review', 'Sent to the client for review.'),
     'send_supervisor': _act_simple('supervisor_review', 'Sent to the supervisor for approval.'),
@@ -1111,11 +1127,14 @@ ACTIONS = {
     'approve': _act_simple('approved', 'Approved. Thank you.'),
     'revision': _act_simple('revision_requested', 'We have your request.', 'what'),
     'clarify': _act_simple('clarification', 'The client was asked.'),
-    'ready': _act_simple('ready', 'Ready for assignment.'),
+    'ready': _act_simple('new', 'Answered. It is waiting to be assigned.'),
     'hold': _act_simple('on_hold', 'Put on hold.'),
     'cancel': _act_simple('cancelled', 'Cancelled.'),
     'reopen': _act_simple('new', 'Reopened.'),
     'deliver': _act_simple('delivered', 'Marked delivered. The client was told.'),
+    'timer_start': _act_timer_start,
+    'timer_stop': _act_timer_stop,
+    'time_add': _act_time_add,
 }
 
 
@@ -1257,7 +1276,56 @@ def image_view(request, pk):
         'v': v, 'task': task, 'is_client': client_view, 'prev': prev, 'next': nxt, 'position': position, 'count': len(same), 'group': group,
         'can_dl': svc.can_download(u, v), 'can_decide': svc.can_decide_image(u, v), 'share_url': share,
         'watermarked': svc.needs_proof(u, v), 'pending': [x for x in same if x.kind == 'edit' and x.client_visible and not x.decision],
+        'pins': list(svc.pins_for(u, v)), 'can_pin': svc.can_pin(u, v),
+        'can_resolve': bool(svc.actor_kinds(u, task) & {'E', 'C'}),
     })
+
+
+@staff_required
+@require_POST
+def image_pin(request, pk):
+    permissions.require(request.user, MODULE, 'view', request)
+    v = _version(request, pk)
+    if v is None:
+        return _gone(request, 'This file')
+    try:
+        svc.add_pin(v, request.user, request.POST.get('x'), request.POST.get('y'), request.POST.get('body', ''))
+        messages.success(request, 'Comment pinned.')
+    except svc.WorkError as exc:
+        messages.error(request, str(exc))
+    return redirect('crm:studio_image', pk=v.pk)
+
+
+@staff_required
+@require_POST
+def pin_resolve(request, pk):
+    from crm.models import WorkPin
+    permissions.require(request.user, MODULE, 'view', request)
+    pin = WorkPin.objects.select_related('version', 'version__task').filter(pk=pk).first()
+    if pin is None or not svc.version_visible_to(request.user, pin.version):
+        return _gone(request, 'This comment')
+    svc.resolve_pin(pin, request.user)
+    messages.success(request, f'Point {pin.number} is marked done.')
+    return redirect('crm:studio_image', pk=pin.version_id)
+
+
+@staff_required
+def time_report(request):
+    """Time spent on tasks this month (or another month): by person, by client, and the tasks that took longest."""
+    permissions.require(request.user, MODULE, 'view', request)
+    if _is_client(request):
+        raise Http404
+    today = india.today()
+    try:
+        year, month = (int(x) for x in request.GET.get('month', f'{today:%Y-%m}').split('-'))
+        start = date(year, month, 1)
+    except (ValueError, TypeError):
+        start = today.replace(day=1)
+    end = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
+    prev = (start - timedelta(days=1)).replace(day=1)
+    return render(request, 'crm/studio/time.html', {'report': svc.time_report(request.user, start, end), 'start': start,
+                                                    'prev': prev, 'next': end if end <= today else None,
+                                                    'everyone': permissions.has_perm(request.user, MODULE, 'assign') or permissions.is_super_admin(request.user)})
 
 
 @staff_required
