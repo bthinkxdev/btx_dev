@@ -1,0 +1,13 @@
+{# The @ people list and the # record list that opens above a message box. Needs target (main / side / edit). #}
+<div class="tc-picker" x-show="picker.open && picker.target === '{{ target }}'" x-cloak @click.stop role="listbox">
+  <div class="px-3 py-1.5 text-xs font-semibold" style="color:var(--ink-4)" x-text="picker.kind === 'mention' ? 'Mention someone' : 'Link a record (try “invoice: 12” or a client name)'"></div>
+  <template x-for="(it, k) in picker.items" :key="(it.kind || it.type) + ':' + (it.id || it.label)">
+    <button type="button" class="tc-pick" :class="k === picker.index && 'is-on'" @mouseenter="picker.index = k" @click="pick(it)" role="option">
+      <template x-if="picker.kind === 'mention' && it.type === 'user'"><span class="tc-avatar xs" :style="'background:' + it.color" x-text="it.initials"></span></template>
+      <template x-if="picker.kind === 'mention' && it.type !== 'user'"><span class="tc-glyph">@</span></template>
+      <template x-if="picker.kind === 'record'"><span class="tc-glyph">#</span></template>
+      <span class="min-w-0 flex-1 truncate" x-text="picker.kind === 'mention' ? it.label : it.title"></span>
+      <small x-text="picker.kind === 'mention' ? (it.hint || (it.here === false ? 'not in this conversation' : '')) : it.noun"></small>
+    </button>
+  </template>
+</div>

@@ -9,6 +9,7 @@ from pages.sitemaps import sitemaps
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('crm/chat/', include('teamchat.urls')),
     path('crm/', include('crm.urls')),
     path('leadfinder/', include('leadfinder.urls')),
     path('chat/', include('crm.modules.chatbot.public_urls')),

@@ -1,0 +1,166 @@
+{% load crm_tags %}{# The side panel: a thread, details and people, pins, files, search, mentions, saved, scheduled. #}
+<div class="tc-head">
+  <div class="min-w-0 flex-1">
+    <div class="tc-title" x-text="{ thread: 'Thread', info: 'Details', pins: 'Pinned messages', files: 'Files', search: 'Search messages', activity: 'Mentions and replies', saved: 'Saved and reminders', scheduled: 'Scheduled messages' }[panel]"></div>
+    <div class="tc-sub" x-show="current && ['thread', 'info', 'pins', 'files'].includes(panel)" x-text="current && current.title"></div>
+  </div>
+  <button type="button" class="tc-icon-btn" @click="panel = null; thread = null" aria-label="Close the panel">{% icon 'x' 20 %}</button>
+</div>
+
+{# ---------------------------------------------------------------- thread #}
+<template x-if="panel === 'thread'">
+  <div class="flex min-h-0 flex-1 flex-col">
+    <div class="tc-scroll" x-ref="threadList">
+      <template x-if="thread">
+        <div class="border-b pb-2" style="border-color:var(--line)">
+          <template x-for="(m, i) in [thread]" :key="'root' + m.id">
+            <div>{% include "teamchat/_message.html" with ctx="side" list="[thread]" %}</div>
+          </template>
+          <div class="px-4 text-xs font-semibold" style="color:var(--ink-4)" x-text="threadMsgs.length ? threadMsgs.length + (threadMsgs.length === 1 ? ' reply' : ' replies') : 'No replies yet'"></div>
+        </div>
+      </template>
+      <template x-for="(m, i) in threadMsgs" :key="m.id">
+        <div>{% include "teamchat/_message.html" with ctx="side" list="threadMsgs" %}</div>
+      </template>
+    </div>
+    <div class="tc-typing" x-text="current && thread ? typingNames(current.id, thread.id) : ''"></div>
+    <template x-if="current && current.can_reply">
+      <div>{% include "teamchat/_composer.html" with target="side" ref="sideInput" %}</div>
+    </template>
+  </div>
+</template>
+
+{# ---------------------------------------------------------------- details and people #}
+<template x-if="panel === 'info' && current">
+  <div class="tc-scroll space-y-4 p-4 text-sm">
+    <div>
+      <div class="text-base font-bold" style="color:var(--ink)" x-text="current.title"></div>
+      <div style="color:var(--ink-3)" x-text="{ channel: 'Channel · everyone can find and join it', private: 'Private channel · only the people in it can read it', direct: current.self ? 'Your own notes' : 'Direct message · only the two of you', group: 'Group message · only the people in it', record: 'Record discussion · everyone who can open the record' }[current.kind]"></div>
+      <p class="mt-2 whitespace-pre-line" style="color:var(--ink-2)" x-show="current.topic" x-text="current.topic"></p>
+      <p class="mt-2 whitespace-pre-line" style="color:var(--ink-3)" x-show="current.description" x-text="current.description"></p>
+    </div>
+
+    <div class="space-y-1">
+      <div class="text-xs font-semibold uppercase" style="color:var(--ink-4)">Alerts</div>
+      <div class="flex flex-wrap gap-1.5">
+        <template x-for="o in [['all', 'Every message'], ['mentions', 'Only mentions'], ['none', 'Muted']]" :key="o[0]">
+          <button type="button" class="btn btn-sm" :class="current.notify === o[0] ? 'btn-primary' : 'btn-secondary'" @click="setNotify(o[0])" :disabled="!current.member" x-text="o[1]"></button>
+        </template>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap gap-2">
+      <button type="button" class="btn btn-secondary btn-sm" @click="toggleStar()" x-show="current.member" x-text="current.starred ? 'Remove star' : 'Star'"></button>
+      <button type="button" class="btn btn-secondary btn-sm" @click="startEditChannel()" x-show="current.can_manage && current.kind !== 'direct'">Edit details</button>
+      <button type="button" class="btn btn-secondary btn-sm" @click="startAddPeople()" x-show="current.can_manage && (current.kind === 'private' || current.kind === 'group' || (current.kind === 'channel' && !current.is_default)) && !current.team">Add people</button>
+      <button type="button" class="btn btn-secondary btn-sm" @click="archive(false)" x-show="current.can_manage && !current.archived && (current.kind === 'channel' || current.kind === 'private') && !current.is_default && !current.team">Archive</button>
+      <button type="button" class="btn btn-secondary btn-sm" @click="archive(true)" x-show="current.can_manage && current.archived">Restore</button>
+      <button type="button" class="btn btn-secondary btn-sm" @click="leave()" x-show="current.member && !current.is_default && !current.team && current.kind !== 'record'" x-text="current.kind === 'direct' ? 'Close conversation' : 'Leave'"></button>
+      <button type="button" class="btn btn-secondary btn-sm" @click="startExport()" x-show="me.is_owner">Export…</button>
+    </div>
+    <p class="text-xs" style="color:var(--ink-4)" x-show="current.team">This is the team’s channel. People join and leave it when they join or leave the team in HR.</p>
+
+    <div>
+      <div class="mb-1 text-xs font-semibold uppercase" style="color:var(--ink-4)" x-text="(current.member_count || 0) + (current.member_count === 1 ? ' person' : ' people')"></div>
+      <template x-for="p in (current.members || [])" :key="p.id">
+        <div class="tc-person-row">
+          <span class="tc-avatar sm" :style="'background:' + p.color"><span x-text="p.initials"></span><span :class="presenceClass((personById(p.id) || {}).presence)"></span></span>
+          <span class="min-w-0 flex-1">
+            <span class="block truncate font-medium" style="color:var(--ink)" x-text="p.name + (p.id === me.id ? ' (you)' : '')"></span>
+            <span class="block truncate text-xs" style="color:var(--ink-4)" x-text="((personById(p.id) || {}).presence || {}).note || (p.owner ? 'Made this conversation' : '')"></span>
+          </span>
+          <button type="button" class="text-xs font-semibold" style="color:var(--brand-ink)" x-show="p.id !== me.id" @click="dm(p)">Message</button>
+          <button type="button" class="ml-2 text-xs" style="color:var(--ink-4)" x-show="current.can_manage && p.id !== me.id && (current.kind === 'private' || current.kind === 'group' || current.kind === 'channel') && !current.team && !current.is_default" @click="removeMember(p)">Remove</button>
+        </div>
+      </template>
+      <p class="mt-1 text-xs" style="color:var(--ink-4)" x-show="current.member_count > (current.members || []).length" x-text="'and ' + (current.member_count - current.members.length) + ' more'"></p>
+    </div>
+  </div>
+</template>
+
+{# ---------------------------------------------------------------- pins #}
+<template x-if="panel === 'pins'">
+  <div class="tc-scroll">
+    <p class="p-4 text-sm" style="color:var(--ink-3)" x-show="!panelData.pins.length">Nothing is pinned here. Pin important messages from a message’s menu so everyone can find them.</p>
+    <template x-for="r in panelData.pins" :key="r.id">
+      <button type="button" class="block w-full border-b px-4 py-3 text-left hover:bg-[var(--surface-2)]" style="border-color:var(--line)" @click="jump(r)">
+        <div class="text-xs" style="color:var(--ink-4)"><b style="color:var(--ink-2)" x-text="authorName(r)"></b> · <span x-text="when(r.created_at)"></span></div>
+        <div class="tc-text line-clamp-4 text-sm" x-html="r.html || (r.files && r.files.length ? '📎 ' + r.files.length + ' file(s)' : '')"></div>
+      </button>
+    </template>
+  </div>
+</template>
+
+{# ---------------------------------------------------------------- files #}
+<template x-if="panel === 'files'">
+  <div class="tc-scroll">
+    <p class="p-4 text-sm" style="color:var(--ink-3)" x-show="!panelData.files.length">No files have been shared here yet.</p>
+    <template x-for="f in panelData.files" :key="f.id">
+      <div class="flex items-center gap-3 border-b px-4 py-2.5" style="border-color:var(--line)">
+        <template x-if="f.kind === 'image' && f.thumb"><button type="button" class="tc-thumb" style="width:48px;height:48px" @click="openViewer({ kind: 'image', view: f.url, name: f.name, download: f.download }, [{ kind: 'image', view: f.url, name: f.name, download: f.download }])"><img :src="f.thumb" :alt="f.name"></button></template>
+        <template x-if="!(f.kind === 'image' && f.thumb)"><span class="tc-doc" style="padding:6px"><span class="tc-ext" x-text="f.kind === 'voice' ? 'VOICE' : f.kind === 'video' ? 'VIDEO' : fileIcon(f)"></span></span></template>
+        <div class="min-w-0 flex-1 text-sm">
+          <div class="truncate font-medium" style="color:var(--ink)" x-text="f.name"></div>
+          <div class="text-xs" style="color:var(--ink-4)" x-text="bytes(f.size) + ' · ' + (f.author ? f.author.short : '') + ' · ' + when(f.created_at)"></div>
+        </div>
+        <button type="button" class="text-xs font-semibold" style="color:var(--brand-ink)" @click="jump({ conversation: current.id, id: f.message })">Show</button>
+        <a :href="f.download" class="ml-2 text-xs font-semibold" style="color:var(--brand-ink)">Download</a>
+      </div>
+    </template>
+  </div>
+</template>
+
+{# ---------------------------------------------------------------- search #}
+<template x-if="panel === 'search'">
+  <div class="flex min-h-0 flex-1 flex-col">
+    <form class="space-y-2 border-b p-3" style="border-color:var(--line)" @submit.prevent="runSearch()">
+      <input type="search" x-ref="searchInput" x-model="search.q" class="form-input w-full" placeholder="Words to find" aria-label="Words to find">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs" style="color:var(--ink-3)">
+        <label class="flex items-center gap-1" x-show="current"><input type="checkbox" x-model="search.here"> Only in <span class="font-semibold" x-text="current && current.title"></span></label>
+        <label class="flex items-center gap-1"><input type="checkbox" x-model="search.hasFile"> Has a file</label>
+        <select x-model="search.from" class="form-select py-1 text-xs" aria-label="From">
+          <option value="">From anyone</option>
+          <template x-for="p in people" :key="p.id"><option :value="p.id" x-text="p.name"></option></template>
+        </select>
+        <label class="flex items-center gap-1">After <input type="date" x-model="search.after" class="form-input py-1 text-xs"></label>
+        <label class="flex items-center gap-1">Before <input type="date" x-model="search.before" class="form-input py-1 text-xs"></label>
+      </div>
+      <button type="submit" class="btn btn-primary btn-sm" :disabled="search.busy" x-text="search.busy ? 'Searching…' : 'Search'"></button>
+    </form>
+    <div class="tc-scroll">
+      <p class="p-4 text-sm" style="color:var(--ink-3)" x-show="search.done && !panelData.search.length">Nothing found. Try fewer words or remove a filter.</p>
+      {% include "teamchat/_results.html" with items="panelData.search" %}
+    </div>
+  </div>
+</template>
+
+{# ---------------------------------------------------------------- mentions and replies #}
+<template x-if="panel === 'activity'">
+  <div class="tc-scroll">
+    <p class="p-4 text-sm" style="color:var(--ink-3)" x-show="!panelData.activity.length">When someone mentions you, or replies in a thread you are part of, it shows here.</p>
+    {% include "teamchat/_results.html" with items="panelData.activity" %}
+  </div>
+</template>
+
+{# ---------------------------------------------------------------- saved #}
+<template x-if="panel === 'saved'">
+  <div class="tc-scroll">
+    <p class="p-4 text-sm" style="color:var(--ink-3)" x-show="!panelData.saved.length">Save a message from its menu to come back to it, or ask to be reminded about it.</p>
+    {% include "teamchat/_results.html" with items="panelData.saved" %}
+  </div>
+</template>
+
+{# ---------------------------------------------------------------- scheduled #}
+<template x-if="panel === 'scheduled'">
+  <div class="tc-scroll">
+    <p class="p-4 text-sm" style="color:var(--ink-3)" x-show="!panelData.scheduled.length">Nothing is scheduled. Write a message, then choose “Send later…” from the + menu.</p>
+    <template x-for="s in panelData.scheduled" :key="s.id">
+      <div class="border-b px-4 py-3 text-sm" style="border-color:var(--line)">
+        <div class="text-xs" style="color:var(--ink-4)"><b style="color:var(--ink-2)" x-text="s.where"></b> · <span x-text="'sends ' + when(s.send_at)"></span></div>
+        <div class="mt-1 whitespace-pre-line" style="color:var(--ink-2)" x-text="s.body"></div>
+        <div class="mt-1 text-xs" style="color:var(--danger, #dc2626)" x-show="s.error" x-text="'Could not send: ' + s.error"></div>
+        <button type="button" class="mt-1 text-xs font-semibold" style="color:var(--brand-ink)" @click="cancelScheduled(s)">Cancel</button>
+      </div>
+    </template>
+  </div>
+</template>

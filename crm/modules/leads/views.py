@@ -87,6 +87,7 @@ class LeadList(ListPage):
     template_name = 'crm/leads/list.html'
     title = 'Leads'
     search_fields = ('name__icontains', 'company__icontains', 'email__icontains', 'phone__contains', 'city__icontains')
+    code_prefix = 'L'
     select_related = ('owner', 'source', 'closed_by')
     prefetch_related = ('services',)
     default_sort = '-created_at'
@@ -95,7 +96,7 @@ class LeadList(ListPage):
     quick_filters = QUICK
     export_name = 'leads'
     export_columns = [
-        ('Name', 'name'), ('Company', 'company'), ('Phone', 'phone'), ('Email', 'email'), ('City', 'city'),
+        ('Lead no.', 'code'), ('Name', 'name'), ('Company', 'company'), ('Phone', 'phone'), ('Email', 'email'), ('City', 'city'),
         ('Source', 'source.name'), ('Owner', lambda l: l.owner.get_full_name() if l.owner else ''),
         ('Stage', lambda l: l.get_stage_display()), ('Priority', lambda l: l.get_priority_display()),
         ('Value', 'value'), ('Next follow-up', 'next_follow_up_at'), ('Last activity', 'last_activity_at'),
@@ -162,7 +163,7 @@ class LeadList(ListPage):
             'can_assign': permissions.has_perm(user, 'leads', 'assign'),
             'bulk_form': BulkForm(user=user), 'now': timezone.now(),
             'export_blocked': self.request.GET.get('export_blocked'),
-            'search_placeholder': 'Search name, company, phone, email',
+            'search_placeholder': 'Search L-number, name, company, phone, email',
             'truly_empty': not Lead.objects.exists(),
         }
 

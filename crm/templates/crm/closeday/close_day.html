@@ -35,7 +35,7 @@
   <h2 class="text-base font-semibold text-gray-800 dark:text-white/90">New leads nobody has contacted</h2>
   <p class="muted mb-3">Call or message each one and log it. A lead you cannot reach still counts once you log the attempt.</p>
   <ul class="divide-y divide-gray-100 dark:divide-gray-800">
-  {% for l in g.new_leads_left %}<li class="flex flex-wrap items-center justify-between gap-2 py-3"><a class="font-medium text-gray-800 hover:text-brand-500 dark:text-white/90" href="{% url 'crm:lead_detail' l.pk %}">{{ l.name }}{% if l.company %} · {{ l.company }}{% endif %}</a><a class="btn btn-secondary btn-sm" href="{% url 'crm:lead_detail' l.pk %}">Open</a></li>{% endfor %}
+  {% for l in g.new_leads_left %}<li class="flex flex-wrap items-center justify-between gap-2 py-3"><a class="font-medium text-gray-800 hover:text-brand-500 dark:text-white/90" href="{% url 'crm:lead_detail' l.pk %}"><span class="lead-code">{{ l.code }}</span> {{ l.name }}{% if l.company %} · {{ l.company }}{% endif %}</a><a class="btn btn-secondary btn-sm" href="{% url 'crm:lead_detail' l.pk %}">Open</a></li>{% endfor %}
   </ul>
 </div></div>
 {% endif %}

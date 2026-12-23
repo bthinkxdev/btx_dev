@@ -9,6 +9,7 @@ from . import permissions
 NAV = [
     ('MENU', [
         ('home', 'My Day', 'sun', [('My Day', 'crm:my_day', None, None)]),
+        ('teamchat', 'Team Chat', 'chat', [('Team Chat', 'teamchat:chat_home', None, None)]),
         ('dashboards', 'Dashboards', 'grid', [
             ('Owner', 'crm:dashboard_owner', 'reports', 'view', 'company'),
             ('Sales', 'crm:dashboard_sales', 'leads', 'view'),
@@ -295,7 +296,7 @@ APP_TABS = [  # (label, url name, module, action, icon): the first four this per
 ]
 
 APP_DASHBOARDS = ('dashboard_sales', 'dashboard_studio', 'dashboard_delivery')     # the first one they have is "Dashboard"
-APP_WORK = [('client_list', 'Clients', 'briefcase'), ('quotation_list', 'Quotations', 'document'), ('studio_new', 'New task', 'plus')]
+APP_WORK = [('chat_home', 'Team Chat', 'chat'), ('client_list', 'Clients', 'briefcase'), ('quotation_list', 'Quotations', 'document'), ('studio_new', 'New task', 'plus')]
 APP_TEAM = [('team_time', 'Team hours', 'clock'), ('live_board', 'Live board', 'eye'),
             ('performance_board', 'Performance', 'trophy'), ('daily_board', 'Daily reports', 'note')]
 APP_ME = [('my_time', 'My hours', 'clock'), ('leave_list', 'Leave', 'leave'), ('expense_list', 'Expenses', 'receipt'), ('my_payslips', 'Payslips', 'payroll')]
@@ -410,6 +411,9 @@ def _nav_badge(url_name: str, user) -> int:
     if url_name == 'crm:studio_mine':
         from crm.modules.studio.services import unseen_count
         return unseen_count(user)
+    if url_name == 'teamchat:chat_home':
+        from teamchat.services import badge_count
+        return badge_count(user)
     if url_name != 'crm:career_applications':
         return 0
     try:
@@ -428,7 +432,7 @@ def _lead_finder_item(current_url_name: str) -> dict:
 
 
 # ------------------------------------------------------------------ the app tab bar (every role)
-# Five places that never move: Today first, the person's two most used pages, Inbox, then Menu. Phones show them
+# Five places that never move: Today first, the person's most used page, Team Chat, Inbox, then Menu. Phones show them
 # along the bottom, tablets down the left edge; computers keep the sidebar.
 
 SHORTCUTS = {  # (label, url name, module, action, icon)
@@ -482,11 +486,13 @@ def bar_tabs(user, current_url_name: str, unread: int = 0) -> list:
         if permissions.has_role(user, *roles):
             wanted += list(keys)
     wanted += list(SHORTCUT_FALLBACK)
+    from teamchat.services import badge_count, is_chat_user
+    chat = is_chat_user(user)
     picked = []
     for key in wanted:
         if key not in picked and _shortcut_allowed(user, key):
             picked.append(key)
-        if len(picked) == 2:
+        if len(picked) == (1 if chat else 2):      # Team Chat takes the second shortcut's place
             break
     tabs = [{'label': 'Today', 'name': 'my_day', 'href': reverse('crm:my_day'), 'icon': 'home', 'badge': 0, 'active': current == 'my_day'}]
     for key in picked:
@@ -498,6 +504,9 @@ def bar_tabs(user, current_url_name: str, unread: int = 0) -> list:
         stem = name.rsplit('_', 1)[0]
         active = current == name or (stem in ('lead', 'studio', 'project', 'invoice', 'payment', 'leave') and current.startswith(stem + '_'))
         tabs.append({'label': label, 'name': name, 'href': href, 'icon': icon, 'badge': _nav_badge(f'crm:{name}', user), 'active': active})
+    if chat:
+        tabs.append({'label': 'Chat', 'name': 'chat_home', 'href': reverse('teamchat:chat_home'), 'icon': 'chat',
+                     'badge': badge_count(user), 'active': current.startswith('chat_')})
     tabs.append({'label': 'Inbox', 'name': 'my_inbox', 'href': reverse('crm:my_inbox'), 'icon': 'inbox', 'badge': unread,
                  'active': current in ('my_inbox', 'notification_list', 'approval_list', 'approval_detail')})
     return tabs

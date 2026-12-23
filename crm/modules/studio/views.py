@@ -296,6 +296,8 @@ def _task_form(request, *, category='other', values=None, error='') -> dict:
     if values is None:
         wanted = request.GET.get('client', '')
         values = {'priority': 'normal', 'source': 'whatsapp', 'client': wanted if wanted.isdigit() else 'none', 'category': category}
+        if request.GET.get('title') or request.GET.get('description'):     # "Create task" from a Team Chat message
+            values.update(title=request.GET.get('title', '')[:200], description=request.GET.get('description', '')[:4000], source='other')
     return {
         'values': values, 'error': error, 'can_direct': can_direct, 'can_assign': can_assign,
         'people': svc.assignees_for('other', internal=True) if can_assign else [], 'clients': list(_staff_pick_clients(u)[:500]),

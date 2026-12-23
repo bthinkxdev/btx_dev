@@ -13,6 +13,8 @@
 @source "../../modules";
 @source "../../templatetags";
 @source "../../static/crm/js";
+@source "../../../teamchat/templates";
+@source "../../../teamchat/static";
 
 @import "./template-base.css";
 
@@ -548,3 +550,8 @@ body {
 }
 
 @import "./app.css";
+
+/* Lead number ("L-123"): the short ID people say and search */
+.lead-code { display: inline-block; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .72rem; font-weight: 600; line-height: 1.35; padding: 0 .35rem; border-radius: .375rem; background: var(--color-gray-100); color: var(--color-gray-600); vertical-align: .1em; white-space: nowrap; }
+.dark .lead-code { background: rgb(255 255 255 / .08); color: var(--color-gray-300); }
+.lead-code-lg { font-size: .8rem; padding: .05rem .45rem; vertical-align: .2em; }

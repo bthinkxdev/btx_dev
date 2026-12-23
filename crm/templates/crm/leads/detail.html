@@ -1,5 +1,5 @@
 {% extends "crm/base.html" %}{% load crm_tags %}
-{% block title %}{{ lead.name }}{% endblock %}
+{% block title %}{{ lead.code }} {{ lead.name }}{% endblock %}
 {% block banners %}
   {% if lead.archived_at %}<div class="alert alert-info mb-5"><span class="text-blue-light-500">{% icon 'archive' 20 %}</span><p class="text-sm text-gray-700 dark:text-gray-300">Archived on {{ lead.archived_at|dt }}. {{ lead.archive_reason }}{% if lead.merged_into %} <a class="link" href="{% url 'crm:lead_detail' lead.merged_into_id %}">Open the merged lead</a>{% endif %}</p></div>{% endif %}
   {% if pending_approval %}<div class="alert alert-info mb-5"><span class="text-blue-light-500">{% icon 'clock' 20 %}</span><p class="text-sm text-gray-700 dark:text-gray-300">Awaiting approval: {{ pending_approval.title }}. <a class="link" href="{% url 'crm:approval_detail' pending_approval.pk %}">View request</a></p></div>{% endif %}
@@ -24,7 +24,7 @@
     <div class="flex items-start gap-4">
       <div class="bg-brand-50 text-brand-500 dark:bg-brand-500/15 flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-lg font-semibold">{{ lead.name|initials }}</div>
       <div>
-        <h1 class="text-xl font-semibold text-gray-800 dark:text-white/90">{{ lead.name }}</h1>
+        <h1 class="text-xl font-semibold text-gray-800 dark:text-white/90"><span class="lead-code lead-code-lg" title="Lead number. Say or search this to find the lead.">{{ lead.code }}</span> {{ lead.name }}</h1>
         <p class="muted">{{ lead.company|default:"No company" }}{% if lead.city %} · {{ lead.city }}{% endif %}</p>
         <div class="mt-2 flex flex-wrap items-center gap-2">
           {% badge lead.stage lead.get_stage_display %}

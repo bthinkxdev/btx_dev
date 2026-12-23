@@ -1,0 +1,156 @@
+{% load crm_tags %}{# One message. Used in the conversation (ctx="main") and in the thread panel (ctx="side"). Needs m, i and the list name. #}
+<template x-if="m.kind === 'system'">
+  <div class="tc-msg is-system"><span x-html="m.html"></span><span class="ml-2" style="color:var(--ink-4)" x-text="time(m.created_at)"></span></div>
+</template>
+<template x-if="m.kind !== 'system'">
+  <div class="tc-msg" {% if ctx == 'main' %}:data-mid="m.id"{% else %}:data-tid="m.id"{% endif %}
+       :class="{ 'is-head': showHead({{ list }}, i), 'is-hl': highlight === m.id, 'is-urgent': m.urgent, 'is-mine': m.mine }">
+    <div class="tc-gutter">
+      <template x-if="showHead({{ list }}, i)">
+        <span>
+          <template x-if="m.bee"><span class="tc-avatar bee">{% icon 'bee' 18 %}</span></template>
+          <template x-if="!m.bee && m.kind === 'auto'"><span class="tc-avatar auto">{% icon 'bell' 18 %}</span></template>
+          <template x-if="!m.bee && m.kind !== 'auto' && m.author"><span class="tc-avatar" :style="'background:' + m.author.color" x-text="m.author.initials"></span></template>
+        </span>
+      </template>
+      <template x-if="!showHead({{ list }}, i)"><span class="tc-hover-time" x-text="time(m.created_at)"></span></template>
+    </div>
+    <div class="tc-body">
+      <div class="tc-who" x-show="showHead({{ list }}, i)">
+        <b x-text="authorName(m)" x-show="!m.mine"></b>
+        <time :datetime="m.created_at" x-text="time(m.created_at)" :title="new Date(m.created_at).toLocaleString('en-IN')"></time>
+        <span class="tc-tag is-red" x-show="m.urgent">URGENT</span>
+      </div>
+      <div class="tc-who" x-show="!showHead({{ list }}, i) && m.urgent"><span class="tc-tag is-red">URGENT</span></div>
+      <div class="tc-tag" style="color:var(--ink-4);font-size:.72rem" x-show="m.pinned">📌 Pinned<span x-show="m.pinned_by" x-text="' by ' + m.pinned_by"></span></div>
+      <div class="tc-tag" style="color:var(--ink-4);font-size:.72rem" x-show="m.forwarded">↪ Forwarded</div>
+
+      <template x-if="editing === m.id">
+        <div class="tc-editbox relative mt-1">
+          <div class="tc-box">
+            <textarea id="tc-edit" rows="2" x-model="editText" @input="onInput('edit', $event)" @keydown="onKey('edit', $event)" aria-label="Edit message"></textarea>
+            <div class="tc-tools">
+              <button type="button" class="tc-icon-btn" @click.stop="openEmoji('edit')" aria-label="Emoji">{% icon 'smile' 18 %}</button>
+              <span class="ml-auto text-xs" style="color:var(--ink-4)">Esc to cancel · Enter to save</span>
+              <button type="button" class="btn btn-secondary btn-sm ml-2" @click="editing = null">Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm ml-1" @click="saveEdit()">Save</button>
+            </div>
+          </div>
+          {% include "teamchat/_picker.html" with target="edit" %}
+        </div>
+      </template>
+
+      <template x-if="editing !== m.id">
+        <div>
+          <div class="tc-deleted tc-bubble" x-show="m.deleted">This message was deleted.</div>
+          <div class="tc-text tc-bubble" x-show="!m.deleted && m.html" x-html="m.html"></div>
+          <span class="tc-tag" style="color:var(--ink-4);font-size:.72rem" x-show="m.edited && !m.deleted">(edited)</span>
+        </div>
+      </template>
+
+      <template x-if="m.call && !m.deleted">
+        <div class="tc-call">
+          <span class="tc-avatar" style="background:#16a34a" x-html="m.call.video ? '{% filter escapejs %}{% icon 'video' 18 %}{% endfilter %}' : '{% filter escapejs %}{% icon 'phone' 18 %}{% endfilter %}'"></span>
+          <div class="flex-1 text-sm"><div class="font-semibold" style="color:var(--ink)" x-text="m.call.video ? 'Video call' : 'Voice call'"></div><div style="color:var(--ink-3)">Opens in a new tab. Anyone here can join.</div></div>
+          <a :href="m.call.url" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Join</a>
+        </div>
+      </template>
+
+      <template x-if="m.poll && !m.deleted">
+        <div class="tc-poll">
+          <div class="font-semibold" style="color:var(--ink)" x-text="m.poll.question"></div>
+          <div class="text-xs" style="color:var(--ink-4)" x-text="(m.poll.multiple ? 'Choose any' : 'Choose one') + (m.poll.anonymous ? ' · anonymous' : '') + ' · ' + m.poll.total + (m.poll.total === 1 ? ' vote' : ' votes') + (m.poll.closed ? ' · closed' : '')"></div>
+          <template x-for="(o, k) in m.poll.options" :key="k">
+            <button type="button" class="tc-poll-opt" :class="o.mine && 'is-mine'" @click="vote(m, k)" :disabled="m.poll.closed" :title="o.voters.join(', ')">
+              <i class="tc-bar" :style="'width:' + pct(o, m.poll) + '%'"></i>
+              <span x-text="(o.mine ? '✓ ' : '') + o.text"></span><span x-text="o.count + ' · ' + pct(o, m.poll) + '%'"></span>
+            </button>
+          </template>
+          <button type="button" class="mt-2 text-xs font-semibold" style="color:var(--brand-ink)" x-show="m.poll.can_close" @click="closePoll(m)">Close the poll</button>
+        </div>
+      </template>
+
+      <template x-if="m.files && m.files.length">
+        <div class="tc-files">
+          <template x-for="f in m.files" :key="f.id">
+            <div>
+              <template x-if="f.kind === 'image'">
+                <button type="button" class="tc-thumb" @click="openViewer(f, m.files)" :title="f.name"><img :src="f.thumb || f.view" :alt="f.name" loading="lazy"></button>
+              </template>
+              <template x-if="f.kind === 'voice'"><audio controls preload="metadata" :src="f.url" style="height:36px;max-width:280px"></audio></template>
+              <template x-if="f.kind === 'video'"><video controls preload="metadata" :src="f.url" style="max-width:320px;max-height:240px;border-radius:10px"></video></template>
+              <template x-if="f.kind === 'file' || f.kind === 'video'">
+                <a class="tc-doc" :href="f.download" :class="f.kind === 'video' && 'mt-1'">
+                  <span class="tc-ext" x-text="f.kind === 'video' ? 'VIDEO' : fileIcon(f)"></span>
+                  <span class="min-w-0"><span class="tc-doc-name block" x-text="f.name"></span><span class="tc-doc-size" x-text="bytes(f.size) + ' · Download'"></span></span>
+                </a>
+              </template>
+            </div>
+          </template>
+        </div>
+      </template>
+
+      <template x-for="card in (m.cards || [])" :key="card.kind + card.id">
+        <div>
+          <template x-if="card.allowed">
+            <a class="tc-card" :href="card.url">
+              <div class="tc-card-noun" x-text="card.noun"></div>
+              <div class="tc-card-title" x-text="card.title"></div>
+              <dl><template x-for="f in card.facts" :key="f[0]"><div class="contents"><dt x-text="f[0]"></dt><dd x-text="f[1]"></dd></div></template></dl>
+            </a>
+          </template>
+          <template x-if="!card.allowed">
+            <div class="tc-card is-locked"><div class="tc-card-noun" x-text="card.noun"></div><div class="text-sm" style="color:var(--ink-3)" x-text="card.title"></div></div>
+          </template>
+        </div>
+      </template>
+
+      <div class="tc-reacts" x-show="m.reactions && m.reactions.length">
+        <template x-for="r in m.reactions" :key="r.emoji">
+          <button type="button" class="tc-react" :class="r.mine && 'is-mine'" @click="react(m, r.emoji)" :title="r.names.join(', ')"><span x-text="r.emoji"></span><span x-text="r.count"></span></button>
+        </template>
+      </div>
+
+      {% if ctx == 'main' %}
+      <template x-if="m.reply_count > 0">
+        <button type="button" class="tc-thread-link" @click="openThread(m.id)">
+          <span class="flex -space-x-1"><template x-for="p in m.repliers" :key="p.id"><span class="tc-avatar xs" :style="'background:' + p.color" x-text="p.initials"></span></template></span>
+          <span x-text="m.reply_count + (m.reply_count === 1 ? ' reply' : ' replies')"></span>
+          <span class="font-normal" style="color:var(--ink-4)" x-text="'Last reply ' + when(m.last_reply_at)"></span>
+        </button>
+      </template>
+      <div class="text-right text-xs" style="color:var(--ink-4)" x-show="seenBy(m)" x-text="seenBy(m)"></div>
+      {% endif %}
+      <div class="text-xs" style="color:var(--brand-ink)" x-show="m.remind_at" x-text="'⏰ Reminder ' + when(m.remind_at)"></div>
+    </div>
+
+    <template x-if="!m.deleted && editing !== m.id">
+      <div class="tc-actions" :class="actionsFor === '{{ ctx }}' + m.id && 'is-open'" @click.stop>
+        <template x-for="e in reactions.slice(0, 3)" :key="e"><button type="button" @click="react(m, e)" x-text="e" :aria-label="'React ' + e"></button></template>
+        <button type="button" @click="openEmoji('m' + m.id)" aria-label="More reactions">{% icon 'smile' 16 %}</button>
+        {% if ctx == 'main' %}<button type="button" @click="openThread(m.id)" aria-label="Reply in thread" title="Reply in thread">{% icon 'reply' 16 %}</button>{% endif %}
+        <button type="button" @click="actionsFor = actionsFor === '{{ ctx }}' + m.id ? null : '{{ ctx }}' + m.id" aria-label="More actions" title="More">{% icon 'kebab' 16 %}</button>
+        <div class="tc-menu" x-show="actionsFor === '{{ ctx }}' + m.id" x-cloak>
+          {% if ctx == 'main' %}<button type="button" @click="openThread(m.id); actionsFor = null">{% icon 'reply' 16 %} Reply in thread</button>{% endif %}
+          <button type="button" x-show="m.can_edit" @click="startEdit(m)">{% icon 'edit' 16 %} Edit</button>
+          <button type="button" x-show="current && current.can_post" @click="togglePin(m)">{% icon 'pin' 16 %} <span x-text="m.pinned ? 'Unpin' : 'Pin to this conversation'"></span></button>
+          <button type="button" @click="toggleSave(m)">{% icon 'bookmark' 16 %} <span x-text="m.saved ? 'Remove from Saved' : 'Save for later'"></span></button>
+          <button type="button" @click="remindFor = remindFor === m.id ? null : m.id">{% icon 'clock' 16 %} Remind me…</button>
+          <div x-show="remindFor === m.id" class="pl-7">
+            <button type="button" @click="remind(m, '30m')">In 30 minutes</button>
+            <button type="button" @click="remind(m, '1h')">In 1 hour</button>
+            <button type="button" @click="remind(m, '3h')">In 3 hours</button>
+            <button type="button" @click="remind(m, 'tomorrow')">Tomorrow at 9:30</button>
+            <button type="button" @click="remind(m, 'custom')">Pick a time…</button>
+          </div>
+          <button type="button" @click="startForward(m)">{% icon 'forward' 16 %} Forward</button>
+          <button type="button" @click="copyLink(m)">{% icon 'link' 16 %} Copy link</button>
+          <button type="button" x-show="me.can_task" @click="makeTask(m)">{% icon 'tasks' 16 %} Create a task from this</button>
+          <button type="button" x-show="m.edited && (m.mine || me.is_admin)" @click="showHistory(m)">{% icon 'undo' 16 %} Earlier versions</button>
+          <hr x-show="m.can_delete">
+          <button type="button" class="is-danger" x-show="m.can_delete" @click="remove(m)">{% icon 'trash' 16 %} Delete</button>
+        </div>
+      </div>
+    </template>
+  </div>
+</template>

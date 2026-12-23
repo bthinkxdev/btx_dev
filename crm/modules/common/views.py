@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import mimetypes
+import re
 from datetime import timedelta
 
 from django.contrib import messages
@@ -93,6 +94,11 @@ def search(request):
         u = request.user
         if permissions.has_perm(u, 'leads', 'view'):
             q = Q(name__icontains=term) | Q(company__icontains=term) | Q(email__icontains=term)
+            code = re.fullmatch(r'(?i)l\s*-?\s*(\d{1,9})', term)
+            if code:
+                q = Q(pk=int(code.group(1)))
+            elif term.isdigit() and len(term) <= 7:
+                q |= Q(pk=int(term))
             if len(digits) >= 5:
                 q |= Q(phone__contains=digits[-10:])
             for l in permissions.scoped(Lead.objects.filter(q), u, 'leads', 'view',

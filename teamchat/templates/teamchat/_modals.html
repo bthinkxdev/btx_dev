@@ -1,0 +1,261 @@
+{% load crm_tags %}{# Every dialog on the chat page. Which one is open is `modal`; its fields live in `form`. #}
+<div class="tc-modal-wrap" x-show="modal" x-cloak @click.self="modal = null">
+  <div class="tc-modal" role="dialog" aria-modal="true" @click.stop>
+
+    {# ---------------------------------------------------------- new direct or group message #}
+    <template x-if="modal === 'newMessage'">
+      <div>
+        <h3>New message</h3>
+        <p class="text-sm" style="color:var(--ink-3)">Choose one person for a direct message, or several for a group. Choose only yourself for private notes.</p>
+        <input type="search" x-model="form.q" class="form-input mt-3 w-full" placeholder="Find someone" aria-label="Find someone">
+        <div class="mt-2 max-h-72 overflow-y-auto">
+          <template x-for="p in peopleMatching(form.q)" :key="p.id">
+            <button type="button" class="tc-person-row w-full" :class="form.users.includes(p.id) && 'is-on'" @click="toggleUser(p.id)">
+              <span class="tc-avatar sm" :style="'background:' + p.color"><span x-text="p.initials"></span><span :class="presenceClass(p.presence)"></span></span>
+              <span class="min-w-0 flex-1 text-left">
+                <span class="block truncate font-medium" style="color:var(--ink)" x-text="p.name + (p.id === me.id ? ' (you)' : '')"></span>
+                <span class="block truncate text-xs" style="color:var(--ink-4)" x-text="(p.presence && p.presence.note) || ''"></span>
+              </span>
+              <span x-show="form.users.includes(p.id)">✓</span>
+            </button>
+          </template>
+        </div>
+        <div class="mt-4 flex justify-end gap-2">
+          <button type="button" class="btn btn-secondary" @click="modal = null">Cancel</button>
+          <button type="button" class="btn btn-primary" @click="openDirect()" x-text="form.users.length > 1 ? 'Start the group' : 'Open'"></button>
+        </div>
+      </div>
+    </template>
+
+    {# ---------------------------------------------------------- browse and make channels #}
+    <template x-if="modal === 'browse'">
+      <div>
+        <template x-if="!form.creating">
+          <div>
+            <h3>Channels</h3>
+            <div class="mt-2 flex gap-2">
+              <input type="search" x-model="form.q" class="form-input flex-1" placeholder="Find a channel" aria-label="Find a channel">
+              <button type="button" class="btn btn-primary" @click="form.creating = true">New channel</button>
+            </div>
+            <div class="mt-3 max-h-80 overflow-y-auto">
+              <p class="py-3 text-sm" style="color:var(--ink-3)" x-show="!browseMatching().length">No channels match.</p>
+              <template x-for="c in browseMatching()" :key="c.id">
+                <button type="button" class="tc-person-row w-full text-left" @click="modal = null; open(c.id)">
+                  <span class="tc-glyph" x-html="c.private ? '{% filter escapejs %}{% icon 'lock' 18 %}{% endfilter %}' : '{% filter escapejs %}{% icon 'hash' 18 %}{% endfilter %}'"></span>
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate font-medium" style="color:var(--ink)" x-text="c.name + (c.archived ? ' (archived)' : '')"></span>
+                    <span class="block truncate text-xs" style="color:var(--ink-4)" x-text="c.members + (c.members === 1 ? ' person' : ' people') + (c.topic ? ' · ' + c.topic : '')"></span>
+                  </span>
+                  <span class="text-xs font-semibold" style="color:var(--brand-ink)" x-text="c.member ? 'Joined' : 'View'"></span>
+                </button>
+              </template>
+            </div>
+            <div class="mt-4 flex justify-end"><button type="button" class="btn btn-secondary" @click="modal = null">Close</button></div>
+          </div>
+        </template>
+        <template x-if="form.creating">
+          <form @submit.prevent="createChannel()">
+            <h3>New channel</h3>
+            <label class="mt-3 block text-sm font-medium" style="color:var(--ink-2)">Name
+              <input type="text" x-model="form.name" class="form-input mt-1 w-full" placeholder="e.g. website-launch" maxlength="60" required>
+            </label>
+            <p class="mt-1 text-xs" style="color:var(--ink-4)">Lowercase, with dashes instead of spaces. You can change it later.</p>
+            <label class="mt-3 block text-sm font-medium" style="color:var(--ink-2)">What it is for (optional)
+              <input type="text" x-model="form.topic" class="form-input mt-1 w-full" maxlength="250">
+            </label>
+            <label class="mt-3 flex items-start gap-2 text-sm" style="color:var(--ink-2)">
+              <input type="checkbox" x-model="form.private" class="mt-1">
+              <span><b>Private</b> — only the people you add can find and read it.</span>
+            </label>
+            <div class="mt-3 text-sm font-medium" style="color:var(--ink-2)">Add people now (optional)</div>
+            <input type="search" x-model="form.uq" class="form-input mt-1 w-full" placeholder="Find someone" aria-label="Find someone to add">
+            <div class="mt-1 max-h-44 overflow-y-auto">
+              <template x-for="p in peopleMatching(form.uq, true)" :key="p.id">
+                <button type="button" class="tc-person-row w-full" :class="form.users.includes(p.id) && 'is-on'" @click="toggleUser(p.id)">
+                  <span class="tc-avatar xs" :style="'background:' + p.color" x-text="p.initials"></span>
+                  <span class="flex-1 truncate text-left text-sm" x-text="p.name"></span><span x-show="form.users.includes(p.id)">✓</span>
+                </button>
+              </template>
+            </div>
+            <div class="mt-4 flex justify-end gap-2">
+              <button type="button" class="btn btn-secondary" @click="form.creating = false">Back</button>
+              <button type="submit" class="btn btn-primary">Create</button>
+            </div>
+          </form>
+        </template>
+      </div>
+    </template>
+
+    {# ---------------------------------------------------------- add people #}
+    <template x-if="modal === 'addPeople'">
+      <div>
+        <h3 x-text="'Add people to ' + (current ? current.title : '')"></h3>
+        <input type="search" x-model="form.q" class="form-input mt-3 w-full" placeholder="Find someone" aria-label="Find someone">
+        <div class="mt-2 max-h-72 overflow-y-auto">
+          <template x-for="p in peopleMatching(form.q, true).filter(function (x) { return !(current.members || []).some(function (y) { return y.id === x.id; }); })" :key="p.id">
+            <button type="button" class="tc-person-row w-full" :class="form.users.includes(p.id) && 'is-on'" @click="toggleUser(p.id)">
+              <span class="tc-avatar sm" :style="'background:' + p.color" x-text="p.initials"></span>
+              <span class="flex-1 truncate text-left font-medium" style="color:var(--ink)" x-text="p.name"></span><span x-show="form.users.includes(p.id)">✓</span>
+            </button>
+          </template>
+        </div>
+        <p class="mt-2 text-xs" style="color:var(--ink-4)">They will see the earlier messages too.</p>
+        <div class="mt-4 flex justify-end gap-2">
+          <button type="button" class="btn btn-secondary" @click="modal = null">Cancel</button>
+          <button type="button" class="btn btn-primary" @click="addPeople()">Add</button>
+        </div>
+      </div>
+    </template>
+
+    {# ---------------------------------------------------------- channel details #}
+    <template x-if="modal === 'editChannel' && current">
+      <form @submit.prevent="saveChannel()">
+        <h3>Edit details</h3>
+        <template x-if="(current.kind === 'channel' || current.kind === 'private') && !current.is_default && !current.team">
+          <label class="mt-3 block text-sm font-medium" style="color:var(--ink-2)">Name
+            <input type="text" x-model="form.name" class="form-input mt-1 w-full" maxlength="60">
+          </label>
+        </template>
+        <label class="mt-3 block text-sm font-medium" style="color:var(--ink-2)">Topic
+          <input type="text" x-model="form.topic" class="form-input mt-1 w-full" maxlength="250" placeholder="Shown under the name">
+        </label>
+        <label class="mt-3 block text-sm font-medium" style="color:var(--ink-2)">Description
+          <textarea x-model="form.description" class="form-input mt-1 w-full" rows="3" maxlength="2000"></textarea>
+        </label>
+        <template x-if="current.is_admin && (current.kind === 'channel' || current.kind === 'private')">
+          <label class="mt-3 flex items-start gap-2 text-sm" style="color:var(--ink-2)">
+            <input type="checkbox" x-model="form.admins_only" class="mt-1">
+            <span><b>Only administrators post</b> — others can read, react and reply in threads.</span>
+          </label>
+        </template>
+        <template x-if="current.kind === 'channel' || current.kind === 'private'">
+          <div class="mt-4">
+            <div class="text-sm font-medium" style="color:var(--ink-2)">Automatic posts from the CRM</div>
+            <p class="text-xs" style="color:var(--ink-4)">Off by default. Each one posts a short message here when it happens.</p>
+            <template x-for="a in autoPosts" :key="a.key">
+              <label class="mt-1.5 flex items-center gap-2 text-sm" style="color:var(--ink-2)">
+                <input type="checkbox" :value="a.key" x-model="form.auto_posts"> <span x-text="a.label"></span>
+              </label>
+            </template>
+          </div>
+        </template>
+        <div class="mt-4 flex justify-end gap-2">
+          <button type="button" class="btn btn-secondary" @click="modal = null">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save</button>
+        </div>
+      </form>
+    </template>
+
+    {# ---------------------------------------------------------- poll #}
+    <template x-if="modal === 'poll'">
+      <form @submit.prevent="createPoll()">
+        <h3>New poll</h3>
+        <label class="mt-3 block text-sm font-medium" style="color:var(--ink-2)">Question
+          <input type="text" x-model="form.question" class="form-input mt-1 w-full" maxlength="300" required>
+        </label>
+        <div class="mt-3 text-sm font-medium" style="color:var(--ink-2)">Choices</div>
+        <template x-for="(o, k) in form.options" :key="k">
+          <div class="mt-1.5 flex gap-2">
+            <input type="text" x-model="form.options[k]" class="form-input flex-1" maxlength="120" :placeholder="'Choice ' + (k + 1)">
+            <button type="button" class="btn btn-secondary btn-sm" x-show="form.options.length > 2" @click="form.options.splice(k, 1)" aria-label="Remove this choice">{% icon 'x' 14 %}</button>
+          </div>
+        </template>
+        <button type="button" class="mt-2 text-sm font-semibold" style="color:var(--brand-ink)" x-show="form.options.length < 10" @click="form.options.push('')">+ Add a choice</button>
+        <label class="mt-3 flex items-center gap-2 text-sm" style="color:var(--ink-2)"><input type="checkbox" x-model="form.multiple"> People can choose more than one</label>
+        <label class="mt-1.5 flex items-center gap-2 text-sm" style="color:var(--ink-2)"><input type="checkbox" x-model="form.anonymous"> Anonymous (only counts are shown)</label>
+        <div class="mt-4 flex justify-end gap-2">
+          <button type="button" class="btn btn-secondary" @click="modal = null">Cancel</button>
+          <button type="submit" class="btn btn-primary">Post the poll</button>
+        </div>
+      </form>
+    </template>
+
+    {# ---------------------------------------------------------- send later #}
+    <template x-if="modal === 'schedule'">
+      <form @submit.prevent="doSchedule()">
+        <h3>Send later</h3>
+        <div class="mt-2 max-h-32 overflow-y-auto whitespace-pre-line rounded-lg p-2 text-sm" style="background:var(--surface-2);color:var(--ink-2)" x-text="form.body"></div>
+        <div class="mt-3 flex flex-wrap gap-1.5">
+          <button type="button" class="btn btn-secondary btn-sm" @click="var d = new Date(); d.setHours(d.getHours() + 1, 0, 0, 0); form.when = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + 'T' + String(d.getHours()).padStart(2, '0') + ':00'">In about an hour</button>
+          <button type="button" class="btn btn-secondary btn-sm" @click="var d = new Date(); d.setDate(d.getDate() + 1); form.when = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + 'T09:30'">Tomorrow 9:30</button>
+        </div>
+        <label class="mt-3 block text-sm font-medium" style="color:var(--ink-2)">When
+          <input type="datetime-local" x-model="form.when" class="form-input mt-1 w-full" required>
+        </label>
+        <div class="mt-4 flex justify-end gap-2">
+          <button type="button" class="btn btn-secondary" @click="modal = null">Cancel</button>
+          <button type="submit" class="btn btn-primary">Schedule</button>
+        </div>
+      </form>
+    </template>
+
+    {# ---------------------------------------------------------- reminder at a chosen time #}
+    <template x-if="modal === 'remind'">
+      <form @submit.prevent="saveReminder(form.message, form.when)">
+        <h3>Remind me about this message</h3>
+        <label class="mt-3 block text-sm font-medium" style="color:var(--ink-2)">When
+          <input type="datetime-local" x-model="form.when" class="form-input mt-1 w-full" required>
+        </label>
+        <div class="mt-4 flex justify-end gap-2">
+          <button type="button" class="btn btn-secondary" @click="modal = null">Cancel</button>
+          <button type="submit" class="btn btn-primary">Remind me</button>
+        </div>
+      </form>
+    </template>
+
+    {# ---------------------------------------------------------- forward #}
+    <template x-if="modal === 'forward'">
+      <form @submit.prevent="doForward()">
+        <h3>Forward the message</h3>
+        <div class="tc-text mt-2 max-h-28 overflow-y-auto rounded-lg p-2 text-sm" style="background:var(--surface-2)" x-html="form.message && form.message.html"></div>
+        <input type="search" x-model="form.q" class="form-input mt-3 w-full" placeholder="Find a conversation" aria-label="Find a conversation">
+        <div class="mt-1 max-h-48 overflow-y-auto">
+          <template x-for="c in convTargets()" :key="c.id">
+            <button type="button" class="tc-person-row w-full text-left" :class="form.target === c.id && 'is-on'" @click="form.target = c.id">
+              <span class="flex-1 truncate text-sm" x-text="(c.kind === 'channel' || c.kind === 'private' ? '#' : '') + (c.kind === 'channel' || c.kind === 'private' ? c.name : c.title)"></span>
+              <span x-show="form.target === c.id">✓</span>
+            </button>
+          </template>
+        </div>
+        <label class="mt-3 block text-sm font-medium" style="color:var(--ink-2)">Add a note (optional)
+          <input type="text" x-model="form.note" class="form-input mt-1 w-full" maxlength="500">
+        </label>
+        <div class="mt-4 flex justify-end gap-2">
+          <button type="button" class="btn btn-secondary" @click="modal = null">Cancel</button>
+          <button type="submit" class="btn btn-primary">Forward</button>
+        </div>
+      </form>
+    </template>
+
+    {# ---------------------------------------------------------- edit history #}
+    <template x-if="modal === 'history'">
+      <div>
+        <h3>Earlier versions</h3>
+        <div class="mt-2 max-h-80 space-y-2 overflow-y-auto">
+          <template x-for="(e, k) in (form.edits || [])" :key="k">
+            <div class="rounded-lg p-2 text-sm" style="background:var(--surface-2)">
+              <div class="text-xs" style="color:var(--ink-4)" x-text="(e.action || 'Changed') + ' ' + when(e.at) + (e.by ? ' by ' + e.by : '') + ' · it said:'"></div>
+              <div class="mt-1 whitespace-pre-line" style="color:var(--ink-2)" x-text="e.body"></div>
+            </div>
+          </template>
+        </div>
+        <div class="mt-4 flex justify-end"><button type="button" class="btn btn-secondary" @click="modal = null">Close</button></div>
+      </div>
+    </template>
+
+    {# ---------------------------------------------------------- export (owner only) #}
+    <template x-if="modal === 'export'">
+      <form @submit.prevent="doExport()">
+        <h3>Export this conversation</h3>
+        <p class="mt-1 text-sm" style="color:var(--ink-3)">For a legal or HR need only. The export includes deleted messages and is recorded in the audit log with your reason.</p>
+        <label class="mt-3 block text-sm font-medium" style="color:var(--ink-2)">Why are you exporting it?
+          <textarea x-model="form.reason" class="form-input mt-1 w-full" rows="3" minlength="10" maxlength="500" required></textarea>
+        </label>
+        <div class="mt-4 flex justify-end gap-2">
+          <button type="button" class="btn btn-secondary" @click="modal = null">Cancel</button>
+          <button type="submit" class="btn btn-primary">Export as CSV</button>
+        </div>
+      </form>
+    </template>
+  </div>
+</div>

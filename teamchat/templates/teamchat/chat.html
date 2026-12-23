@@ -1,0 +1,171 @@
+{% extends "crm/base.html" %}
+{% load crm_tags %}
+{% block title %}Team Chat{% endblock %}
+{% block body_class %}tc-page{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% asset 'teamchat/chat.css' %}">{% endblock %}
+{% block content %}
+<div class="tc-shell" x-ref="shell" x-data="teamChat({ openId: '{{ open_id }}', openMessage: '{{ open_message|escapejs }}', openReply: '{{ open_reply|escapejs }}', wsPath: '{{ ws_path }}' })"
+     @keydown.escape.window="if (viewer) viewer = null; else if (modal) modal = null; else if (emojiFor) emojiFor = null; else if (actionsFor) actionsFor = null"
+     @click="actionsFor = null; remindFor = null">
+
+  <template x-if="error"><div class="tc-empty"><p class="font-semibold" x-text="error"></p><a href="" class="btn btn-secondary mt-3">Reload</a></div></template>
+
+  {# ------------------------------------------------------------------ conversation list #}
+  <aside class="tc-side" :class="{ 'is-hidden-mobile': !mobileList }" x-show="!error">
+    <div class="tc-head">
+      <div class="min-w-0 flex-1">
+        <div class="tc-title">Team Chat</div>
+        <div class="tc-sub"><span :class="wsOpen ? 'tc-dot inline is-online' : 'tc-dot inline'"></span> <span x-text="wsOpen ? 'Live' : 'Checking every 20 seconds'"></span></div>
+      </div>
+      <button type="button" class="tc-icon-btn" @click="startBrowse()" title="Channels" aria-label="Browse or make channels">{% icon 'hash' 20 %}</button>
+      <button type="button" class="tc-icon-btn" @click="startNewMessage()" title="New message" aria-label="New message">{% icon 'edit' 20 %}</button>
+    </div>
+    <div class="px-3 pt-3">
+      <input type="search" x-model="filter" class="form-input w-full" placeholder="Find a conversation" aria-label="Find a conversation">
+    </div>
+    <div class="tc-scroll pb-4">
+      <div class="tc-sec">
+        <button type="button" class="tc-item" :class="panel === 'activity' && 'is-active'" @click="showPanel('activity')"><span class="tc-glyph">{% icon 'at' 18 %}</span><span class="tc-name">Mentions and replies</span></button>
+        <button type="button" class="tc-item" :class="panel === 'saved' && 'is-active'" @click="showPanel('saved')"><span class="tc-glyph">{% icon 'bookmark' 18 %}</span><span class="tc-name">Saved and reminders</span></button>
+        <button type="button" class="tc-item" :class="panel === 'scheduled' && 'is-active'" @click="showPanel('scheduled')"><span class="tc-glyph">{% icon 'clock' 18 %}</span><span class="tc-name">Scheduled</span></button>
+        <button type="button" class="tc-item" :class="panel === 'search' && 'is-active'" @click="search.here = false; showPanel('search')"><span class="tc-glyph">{% icon 'search' 18 %}</span><span class="tc-name">Search messages</span></button>
+      </div>
+
+      <template x-for="sec in [['starred', 'Starred'], ['channels', 'Channels'], ['direct', 'Direct messages'], ['records', 'Record discussions']]" :key="sec[0]">
+        <div class="tc-sec" x-show="section(sec[0]).length || sec[0] === 'channels' || sec[0] === 'direct'">
+          <div class="tc-sec-label">
+            <span x-text="sec[1]"></span>
+            <button type="button" x-show="sec[0] === 'channels'" @click="startBrowse()" class="tc-icon-btn" style="width:24px;height:24px" aria-label="Add a channel">{% icon 'plus' 16 %}</button>
+            <button type="button" x-show="sec[0] === 'direct'" @click="startNewMessage()" class="tc-icon-btn" style="width:24px;height:24px" aria-label="New direct message">{% icon 'plus' 16 %}</button>
+          </div>
+          <template x-for="c in section(sec[0])" :key="c.id">
+            <button type="button" class="tc-item" :class="{ 'is-active': current && current.id === c.id, 'is-unread': c.unread > 0 && c.notify !== 'none' }" @click="open(c.id)">
+              <template x-if="c.kind === 'direct' && c.person">
+                <span class="tc-avatar sm" :style="'background:' + c.person.color"><span x-text="c.person.initials"></span><span :class="presenceClass(c.presence)" x-show="!c.self"></span></span>
+              </template>
+              <template x-if="c.kind === 'group'"><span class="tc-glyph">{% icon 'users' 18 %}</span></template>
+              <template x-if="c.kind === 'channel'"><span class="tc-glyph">{% icon 'hash' 18 %}</span></template>
+              <template x-if="c.kind === 'private'"><span class="tc-glyph">{% icon 'lock' 18 %}</span></template>
+              <template x-if="c.kind === 'record'"><span class="tc-glyph">{% icon 'document' 18 %}</span></template>
+              <span class="tc-name" x-text="c.kind === 'channel' || c.kind === 'private' ? c.name : c.title + (c.self ? ' (you)' : '')"></span>
+              <span x-show="c.notify === 'none'" class="text-xs" style="color:var(--ink-4)" title="Muted">🔕</span>
+              <span x-show="c.mentions > 0" class="tc-badge is-mention" x-text="c.mentions"></span>
+              <span x-show="!c.mentions && c.unread > 0 && (c.kind === 'direct' || c.kind === 'group' || c.notify === 'all')" class="tc-badge" x-text="c.unread > 99 ? '99+' : c.unread"></span>
+            </button>
+          </template>
+        </div>
+      </template>
+      <div class="tc-sec" x-show="me.is_owner">
+        <a href="{% url 'teamchat:chat_settings' %}" class="tc-item"><span class="tc-glyph">{% icon 'settings' 18 %}</span><span class="tc-name">Team Chat settings</span></a>
+      </div>
+    </div>
+  </aside>
+
+  {# ------------------------------------------------------------------ the open conversation #}
+  <section class="tc-main" :class="{ 'is-hidden-mobile': mobileList }" x-show="!error"
+           @dragover.prevent="dragging = !!current" @dragleave.self="dragging = false" @drop="onDrop('main', $event)">
+    <template x-if="!current">
+      <div class="tc-empty">
+        <div class="tc-avatar" style="width:56px;height:56px;background:var(--brand)">{% icon 'chat' 28 %}</div>
+        <p class="mt-4 text-base font-semibold" style="color:var(--ink)" x-text="loadingConv ? 'Opening…' : 'Pick a conversation'"></p>
+        <p class="mt-1 text-sm">Channels for teams and topics, direct messages, and a discussion on every task, client and invoice.</p>
+        <div class="mt-4 flex gap-2"><button type="button" class="btn btn-primary" @click="startNewMessage()">New message</button><button type="button" class="btn btn-secondary" @click="startBrowse()">Browse channels</button></div>
+      </div>
+    </template>
+
+    <template x-if="current">
+      <div class="flex min-h-0 flex-1 flex-col" style="position:relative">
+        <div class="tc-head">
+          <button type="button" class="tc-icon-btn md:hidden" @click="back()" aria-label="Back to conversations">{% icon 'arrow_left' 20 %}</button>
+          <template x-if="current.kind === 'direct' && current.person">
+            <span class="tc-avatar sm" :style="'background:' + current.person.color"><span x-text="current.person.initials"></span><span :class="presenceClass(current.presence)" x-show="!current.self"></span></span>
+          </template>
+          <div class="min-w-0 flex-1 cursor-pointer" @click="showPanel('info')">
+            <div class="tc-title"><span x-text="current.title"></span><span x-show="current.archived" class="ml-2 text-xs font-medium" style="color:var(--ink-4)">Archived</span></div>
+            <div class="tc-sub">
+              <template x-if="current.kind === 'direct' && current.presence"><span x-text="(current.presence.state === 'online' ? 'Online' : current.presence.state === 'away' ? 'Away' : 'Offline') + (current.presence.note ? ' · ' + current.presence.note : '')"></span></template>
+              <template x-if="current.kind !== 'direct'"><span x-text="(current.topic || (current.member_count + (current.member_count === 1 ? ' person' : ' people')))"></span></template>
+            </div>
+          </div>
+          <button type="button" class="tc-icon-btn hidden sm:inline-flex" :class="current.starred && 'is-on'" @click="toggleStar()" :title="current.starred ? 'Remove star' : 'Star'" aria-label="Star">{% icon 'star' 18 %}</button>
+          <button type="button" class="tc-icon-btn is-soon" disabled title="Voice calls are coming soon" aria-label="Voice calls are coming soon">{% icon 'phone' 18 %}</button>
+          <button type="button" class="tc-icon-btn is-soon hidden sm:inline-flex" disabled title="Video calls are coming soon" aria-label="Video calls are coming soon">{% icon 'video' 18 %}</button>
+          <button type="button" class="tc-icon-btn" :class="panel === 'pins' && 'is-on'" @click="showPanel('pins')" title="Pinned messages" aria-label="Pinned messages">{% icon 'pin' 18 %}<span class="tc-count" x-show="current.pinned" x-text="current.pinned"></span></button>
+          <button type="button" class="tc-icon-btn hidden sm:inline-flex" :class="panel === 'files' && 'is-on'" @click="showPanel('files')" title="Files" aria-label="Files shared here">{% icon 'paperclip' 18 %}</button>
+          <button type="button" class="tc-icon-btn hidden sm:inline-flex" :class="panel === 'search' && 'is-on'" @click="search.here = true; showPanel('search')" title="Search here" aria-label="Search in this conversation">{% icon 'search' 18 %}</button>
+          <button type="button" class="tc-icon-btn" :class="panel === 'info' && 'is-on'" @click="showPanel('info')" title="Details and people" aria-label="Details and people">{% icon 'info' 18 %}</button>
+        </div>
+
+        <template x-if="current.record">
+          <div class="tc-recordbar">
+            <template x-if="current.record.allowed">
+              <a :href="current.record.url" class="tc-card" style="max-width:none">
+                <div class="tc-card-noun" x-text="current.record.noun + ' · open the record'"></div>
+                <div class="tc-card-title" x-text="current.record.title"></div>
+                <dl><template x-for="f in current.record.facts" :key="f[0]"><div class="contents"><dt x-text="f[0]"></dt><dd x-text="f[1]"></dd></div></template></dl>
+              </a>
+            </template>
+          </div>
+        </template>
+
+        <div class="tc-scroll" x-ref="list" @scroll.passive="onScroll()">
+          <div class="py-3 text-center text-xs" style="color:var(--ink-4)" x-show="loadingOlder">Loading earlier messages…</div>
+          <div class="px-4 pt-6 pb-2" x-show="!moreBefore && !loadingConv">
+            <div class="text-lg font-bold" style="color:var(--ink)" x-text="current.kind === 'direct' ? current.title : current.title"></div>
+            <p class="text-sm" style="color:var(--ink-3)" x-text="current.kind === 'direct' ? (current.self ? 'Your own notes. Only you see these.' : 'The start of your direct messages with ' + current.title + '.') : current.kind === 'record' ? 'Everyone who can open this record can read and join this discussion.' : (current.description || 'The start of ' + current.title + '.')"></p>
+          </div>
+          <template x-for="(m, i) in messages" :key="m.id">
+            <div>
+              <div class="tc-day" x-show="showDay(messages, i)"><span x-text="dayLabel(m)"></span></div>
+              <div class="tc-new" x-show="dividerAt && m.id === dividerAt">New messages</div>
+              {% include "teamchat/_message.html" with ctx="main" list="messages" %}
+            </div>
+          </template>
+          <div style="height:8px"></div>
+        </div>
+        <button type="button" class="tc-jump" x-show="newBelow > 0" @click="scrollBottom(); markRead()" x-text="newBelow + ' new message' + (newBelow > 1 ? 's' : '') + ' ↓'"></button>
+        <div class="tc-typing" x-text="typingNames(current.id)"></div>
+
+        <template x-if="!current.member && current.kind === 'channel' && !current.archived">
+          <div class="tc-banner"><span class="flex-1">You are looking at <b x-text="current.title"></b>. Join to post and get alerts.</span><button type="button" class="btn btn-primary btn-sm" @click="join()">Join</button></div>
+        </template>
+        <template x-if="current.archived"><div class="tc-banner">This channel is archived. You can read it, but nobody can post.</div></template>
+        <template x-if="!current.archived && !current.can_post && current.admins_only"><div class="tc-banner">Only administrators post here. You can react and reply in threads.</div></template>
+        <template x-if="current.can_post">
+          <div>{% include "teamchat/_composer.html" with target="main" ref="mainInput" %}</div>
+        </template>
+        <div class="tc-drop" x-show="dragging">Drop files to attach them</div>
+      </div>
+    </template>
+  </section>
+
+  {# ------------------------------------------------------------------ side panel #}
+  <aside class="tc-panel" x-show="panel" x-cloak>
+    {% include "teamchat/_panel.html" %}
+  </aside>
+
+  {% include "teamchat/_modals.html" %}
+
+  <div class="tc-emoji" x-show="emojiFor" x-cloak @click.stop>
+    <template x-for="e in emojiList" :key="e"><button type="button" @click="emojiPick(e)" x-text="e"></button></template>
+  </div>
+
+  <div class="tc-viewer" x-show="viewer" x-cloak @click.self="viewer = null">
+    <template x-if="viewer && viewer.list.length">
+      <div class="flex flex-col items-center gap-3">
+        <img :src="viewer.list[viewer.index].view" :alt="viewer.list[viewer.index].name">
+        <div class="flex items-center gap-3 text-sm text-white">
+          <button type="button" class="rounded-lg bg-white/15 px-3 py-1.5" x-show="viewer.list.length > 1" @click="viewerStep(-1)">‹ Previous</button>
+          <span x-text="viewer.list[viewer.index].name"></span>
+          <a class="rounded-lg bg-white/15 px-3 py-1.5" :href="viewer.list[viewer.index].download">Download original</a>
+          <button type="button" class="rounded-lg bg-white/15 px-3 py-1.5" x-show="viewer.list.length > 1" @click="viewerStep(1)">Next ›</button>
+          <button type="button" class="rounded-lg bg-white/15 px-3 py-1.5" @click="viewer = null">Close</button>
+        </div>
+      </div>
+    </template>
+  </div>
+
+  <div class="tc-toast" x-show="toast" x-transition x-text="toast" role="status" x-cloak></div>
+</div>
+{% endblock %}
+{% block extra_js %}<script src="{% asset 'teamchat/chat.js' %}"></script>{% endblock %}

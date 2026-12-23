@@ -1,0 +1,61 @@
+from django.urls import path
+
+from . import api, views
+
+app_name = 'teamchat'
+
+urlpatterns = [
+    path('', views.home, name='chat_home'),
+    path('c/<int:pk>/', views.home, name='chat_conversation'),
+    path('r/<slug:kind>/<str:object_id>/', views.record, name='chat_record'),
+    path('dm/<int:user_id>/', views.direct, name='chat_direct'),
+    path('f/<int:pk>/', views.file, name='chat_file'),
+    path('settings/', views.chat_settings, name='chat_settings'),
+
+    path('api/bootstrap/', api.bootstrap, name='api_bootstrap'),
+    path('api/sidebar/', api.sidebar, name='api_sidebar'),
+    path('api/presence/', api.presence, name='api_presence'),
+    path('api/people/', api.people, name='api_people'),
+    path('api/channels/', api.channels, name='api_channels'),
+    path('api/channels/new/', api.channel_new, name='api_channel_new'),
+    path('api/direct/', api.direct, name='api_direct'),
+    path('api/mention-options/', api.mention_options, name='api_mention_options'),
+    path('api/record-options/', api.record_options, name='api_record_options'),
+    path('api/search/', api.search, name='api_search'),
+    path('api/saved/', api.saved, name='api_saved'),
+    path('api/activity/', api.activity, name='api_activity'),
+    path('api/scheduled/', api.scheduled, name='api_scheduled'),
+    path('api/scheduled/<int:item_id>/cancel/', api.cancel_scheduled, name='api_scheduled_cancel'),
+    path('api/record/<slug:kind>/<str:object_id>/', api.record_open, name='api_record_open'),
+    path('api/record/<slug:kind>/<str:object_id>/count/', api.record_count, name='api_record_count'),
+
+    path('api/c/<int:pk>/', api.conversation, name='api_conversation'),
+    path('api/c/<int:pk>/messages/', api.messages, name='api_messages'),
+    path('api/c/<int:pk>/read/', api.read, name='api_read'),
+    path('api/c/<int:pk>/prefs/', api.prefs, name='api_prefs'),
+    path('api/c/<int:pk>/join/', api.join, name='api_join'),
+    path('api/c/<int:pk>/leave/', api.leave, name='api_leave'),
+    path('api/c/<int:pk>/members/', api.add_members, name='api_add_members'),
+    path('api/c/<int:pk>/members/<int:user_id>/remove/', api.remove_member, name='api_remove_member'),
+    path('api/c/<int:pk>/update/', api.update, name='api_update'),
+    path('api/c/<int:pk>/archive/', api.archive, name='api_archive'),
+    path('api/c/<int:pk>/pins/', api.pins, name='api_pins'),
+    path('api/c/<int:pk>/files/', api.files, name='api_files'),
+    path('api/c/<int:pk>/typing/', api.typing, name='api_typing'),
+    path('api/c/<int:pk>/call/', api.call, name='api_call'),
+    path('api/c/<int:pk>/poll/', api.poll, name='api_poll'),
+    path('api/c/<int:pk>/schedule/', api.schedule, name='api_schedule'),
+    path('api/c/<int:pk>/export/', api.export, name='api_export'),
+
+    path('api/m/<int:msg_id>/', api.message, name='api_message'),
+    path('api/m/<int:msg_id>/edit/', api.message_edit, name='api_message_edit'),
+    path('api/m/<int:msg_id>/delete/', api.message_delete, name='api_message_delete'),
+    path('api/m/<int:msg_id>/react/', api.message_react, name='api_message_react'),
+    path('api/m/<int:msg_id>/pin/', api.message_pin, name='api_message_pin'),
+    path('api/m/<int:msg_id>/save/', api.message_save, name='api_message_save'),
+    path('api/m/<int:msg_id>/forward/', api.message_forward, name='api_message_forward'),
+    path('api/m/<int:msg_id>/history/', api.message_history, name='api_message_history'),
+    path('api/m/<int:msg_id>/task/', api.message_task, name='api_message_task'),
+    path('api/poll/<int:poll_id>/vote/', api.poll_vote, name='api_poll_vote'),
+    path('api/poll/<int:poll_id>/close/', api.poll_close, name='api_poll_close'),
+]

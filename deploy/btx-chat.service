@@ -1,0 +1,16 @@
+# /etc/systemd/system/btx-chat.service — Team Chat's live connection (/ws/chat/), next to gunicorn (btx_dev).
+# nginx's "location /ws/" already forwards to 127.0.0.1:8081. Pages and sending messages stay on gunicorn.
+[Unit]
+Description=Team Chat live connection for BTX Dev
+After=network.target redis-server.service
+
+[Service]
+User=root
+Group=www-data
+WorkingDirectory=/opt/btx_dev
+ExecStart=/opt/btx_dev/venv/bin/uvicorn config.asgi:application --host 127.0.0.1 --port 8081 --workers 1 --proxy-headers --log-level warning
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

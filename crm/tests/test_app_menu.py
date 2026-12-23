@@ -48,7 +48,7 @@ class AppMenuTests(CrmTestCase):
     def test_more_starts_with_work_and_has_leave_and_payslips(self):
         _, menu = self.menu('sales')
         self.assertEqual(menu['sections'][0]['label'], 'Work')
-        self.assertEqual(self.labels(menu, 'Work')[:3], ['Dashboard', 'Clients', 'Quotations'])
+        self.assertEqual(self.labels(menu, 'Work')[:4], ['Dashboard', 'Team Chat', 'Clients', 'Quotations'])
         self.assertEqual(self.labels(menu, 'Me'), ['My hours', 'Leave', 'Expenses', 'Payslips'])
 
     def test_a_sales_manager_has_their_team_up_front(self):
@@ -115,7 +115,8 @@ class TabBarTests(CrmTestCase):
             self.assertLessEqual(len(got), 4, key)
 
     def test_shortcuts_follow_the_job(self):
-        self.assertEqual(self.labels('sales'), ['Today', 'Leads', 'Follow-ups', 'Inbox'])
+        # One job shortcut, then Team Chat in the second slot.
+        self.assertEqual(self.labels('sales'), ['Today', 'Leads', 'Chat', 'Inbox'])
         self.assertIn('Tasks', self.labels('dev'))
         self.assertNotIn('Leads', self.labels('dev'))
 

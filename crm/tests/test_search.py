@@ -56,3 +56,31 @@ class LeadOrderTests(CrmTestCase):
     def test_follow_up_sort_still_available(self):
         html = self.html(sort='next')
         self.assertLess(html.index('Older Lead'), html.index('Newest Lead'))
+
+
+class LeadNumberTests(CrmTestCase):
+    """Every lead has a short number ("L-12") that shows on the list and the lead page, and finds the lead when searched."""
+
+    def setUp(self):
+        super().setUp()
+        self.login('owner')
+        src = LeadSource.objects.first() or LeadSource.objects.create(name='Web', kind='website')
+        self.lead = Lead.objects.create(name='Numbered Lead', phone='9000000101', source=src,
+                                        next_follow_up_at=timezone.now() + timedelta(days=1))
+        self.other = Lead.objects.create(name='Other Lead', phone='9000000102', source=src,
+                                         next_follow_up_at=timezone.now() + timedelta(days=1))
+
+    def test_the_number_shows_on_the_list_and_the_lead_page(self):
+        code = f'L-{self.lead.pk}'
+        self.assertEqual(self.lead.code, code)
+        self.assertIn(code, str(self.lead))
+        self.assertContains(self.client.get(reverse('crm:lead_list'), {'view': 'table'}), code)
+        self.assertContains(self.client.get(reverse('crm:lead_detail', args=[self.lead.pk])), code)
+
+    def test_searching_the_number_finds_the_lead(self):
+        for term in (f'L-{self.lead.pk}', f'l{self.lead.pk}', f'L {self.lead.pk}'):
+            html = self.client.get(reverse('crm:lead_list'), {'view': 'table', 'q': term}).content.decode()
+            self.assertIn('Numbered Lead', html, term)
+            self.assertNotIn('Other Lead', html, term)
+        top = self.client.get(reverse('crm:search'), {'q': f'L-{self.lead.pk}'}).content.decode()
+        self.assertIn('Numbered Lead', top)

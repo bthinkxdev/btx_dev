@@ -127,7 +127,7 @@
       <ul class="md-list">
         {% for l in waiting %}
         <li class="md-row">
-          <a href="{% url 'crm:lead_detail' l.pk %}" class="md-who"><span class="md-name">{{ l.name }}</span>
+          <a href="{% url 'crm:lead_detail' l.pk %}" class="md-who"><span class="md-name"><span class="lead-code">{{ l.code }}</span> {{ l.name }}</span>
             <span class="md-sub{% if l.sla_seconds < 0 %} md-late{% endif %}">{% if l.sla_seconds < 0 %}Waiting too long{% else %}Contact within {% widthratio l.sla_seconds 60 1 %} min{% endif %}{% if l.source %} · {{ l.source.name }}{% endif %}</span></a>
           <div class="md-acts">
             {% if l.phone %}<a href="tel:{{ l.phone }}" data-contact="call" data-lead="{{ l.pk }}" data-page="my_day" class="md-act md-main">{% icon 'phone' 18 %} Call</a>

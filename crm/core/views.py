@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 from datetime import date
 from functools import wraps
 
@@ -145,6 +146,7 @@ class ListPage(PermissionMixin, View):
     action = 'view'
     owner_fields: tuple | None = None
     search_fields: tuple = ()
+    code_prefix: str = ''             # e.g. 'L': "L-12" or "12" in the search box finds record 12
     filters: list = []
     quick_filters: dict = {}          # key -> (label, callable(qs, request))
     sort_fields: dict = {}            # param -> order_by expression
@@ -176,6 +178,10 @@ class ListPage(PermissionMixin, View):
         if quick and quick in self.quick_filters:
             qs = self.quick_filters[quick][1](qs, request)
         term = request.GET.get('q', '').strip()
+        if term and self.code_prefix:
+            code = re.fullmatch(rf'(?i){re.escape(self.code_prefix)}\s*-?\s*(\d{{1,9}})', term)
+            if code:
+                return self.apply_date_range(qs.filter(pk=int(code.group(1))))
         if term and self.search_fields:
             # Every word must match somewhere ("john acme" finds John at Acme); a phone field
             # also matches the digits alone, so "+91 98765-43210" finds "9876543210".
@@ -188,6 +194,8 @@ class ListPage(PermissionMixin, View):
                     q |= Q(**{f: word})
                     if 'phone' in f and len(digits) >= 3 and digits != word:
                         q |= Q(**{f: digits}) | Q(**{f: digits[-10:]})
+                if self.code_prefix and word.isdigit() and len(word) <= 7:
+                    q |= Q(pk=int(word))
                 qs = qs.filter(q)
         qs = self.apply_date_range(qs)
         for flt in self.filters:

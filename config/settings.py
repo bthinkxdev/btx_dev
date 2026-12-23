@@ -58,6 +58,7 @@ INSTALLED_APPS = [
     'pages',
     'crm',
     'leadfinder',
+    'teamchat',
 ]
 
 MIDDLEWARE = [
@@ -225,6 +226,15 @@ if REDIS_URL:
           'TIMEOUT': 300,
       }
   }
+
+# Team Chat live delivery (WebSockets through Django Channels). Redis carries messages between the web process and the chat
+# process; without Redis (a fresh local checkout, tests) it stays inside one process and the page falls back to checking.
+ASGI_APPLICATION = 'config.asgi.application'
+if REDIS_URL:
+  CHANNEL_LAYERS = {'default': {'BACKEND': 'channels_redis.core.RedisChannelLayer', 'CONFIG': {'hosts': [REDIS_URL], 'prefix': 'btx-chat'}}}
+else:
+  CHANNEL_LAYERS = {'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}}
+TEAMCHAT_SYNC_TASKS = False      # tests turn this on so BEE replies and alerts run in line
 
 # Celery (optional) — uses Redis when REDIS_URL is set.
 CELERY_BROKER_URL = os.environ.get('CELERY_BROKER_URL', '').strip() or (REDIS_URL or '')

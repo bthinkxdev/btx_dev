@@ -1,0 +1,57 @@
+{% load crm_tags %}{# The message box. target is "main" (the conversation) or "side" (a thread); ref is the textarea's x-ref. #}
+<div class="tc-compose" @dragover.prevent @drop.stop="onDrop('{{ target }}', $event)">
+  <div class="relative">
+    {% include "teamchat/_picker.html" with target=target %}
+    <div class="tc-box">
+      <template x-if="{{ target }}.files.length">
+        <div class="tc-pending">
+          <template x-for="(f, k) in {{ target }}.files" :key="k">
+            <span class="tc-chip">
+              <template x-if="f.url"><img :src="f.url" :alt="f.name"></template>
+              <span class="max-w-[160px] truncate" x-text="f.name"></span>
+              <span style="color:var(--ink-4)" x-text="bytes(f.size)"></span>
+              <button type="button" @click="removeFile('{{ target }}', k)" :aria-label="'Remove ' + f.name">{% icon 'x' 14 %}</button>
+            </span>
+          </template>
+        </div>
+      </template>
+
+      <template x-if="recording && recording.target === '{{ target }}'">
+        <div class="tc-rec">
+          <span class="flex-1" x-text="'Recording a voice note… ' + recording.seconds + 's (up to 2 minutes)'"></span>
+          <button type="button" class="btn btn-secondary btn-sm" @click="cancelRecord()">Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" @click="toggleRecord('{{ target }}')">Send</button>
+        </div>
+      </template>
+
+      <textarea x-ref="{{ ref }}" rows="1" x-model="{{ target }}.text"
+                :placeholder="{% if target == 'side' %}'Reply in the thread…'{% else %}current.kind === 'direct' ? 'Message ' + current.title : current.kind === 'record' ? 'Discuss this ' + (current.record ? current.record.noun.toLowerCase() : 'record') + '…' : 'Message ' + current.title{% endif %}"
+                @input="onInput('{{ target }}', $event)" @keydown="onKey('{{ target }}', $event)" @paste="onPaste('{{ target }}', $event)"
+                aria-label="{% if target == 'side' %}Reply in the thread{% else %}Write a message{% endif %}"></textarea>
+
+      <div class="tc-tools" x-data="{ more: false }" @click.outside="more = false">
+        <label class="tc-icon-btn cursor-pointer" title="Attach files" aria-label="Attach files">
+          {% icon 'paperclip' 18 %}
+          <input type="file" multiple class="sr-only" @change="addFiles('{{ target }}', $event.target.files); $event.target.value = ''">
+        </label>
+        <button type="button" class="tc-icon-btn" @click.stop="openEmoji('{{ target }}')" title="Emoji" aria-label="Emoji">{% icon 'smile' 18 %}</button>
+        <button type="button" class="tc-icon-btn" @click="startMention('{{ target }}', '@')" title="Mention someone" aria-label="Mention someone">{% icon 'at' 18 %}</button>
+        <button type="button" class="tc-icon-btn" @click="startMention('{{ target }}', '#')" title="Link a task, client or invoice" aria-label="Link a record">{% icon 'hash' 18 %}</button>
+        <button type="button" class="tc-icon-btn" @click="toggleRecord('{{ target }}')" :class="recording && 'is-on'" title="Voice note" aria-label="Record a voice note">{% icon 'mic' 18 %}</button>
+        <div class="relative">
+          <button type="button" class="tc-icon-btn" @click="more = !more" title="More" aria-label="More options">{% icon 'plus' 18 %}</button>
+          <div class="tc-menu" x-show="more" x-cloak style="bottom:110%;top:auto;left:0;right:auto">
+            {% if target == 'main' %}<button type="button" @click="more = false; startPoll()">{% icon 'poll' 16 %} Poll</button>{% endif %}
+            <button type="button" @click="more = false; startSchedule('{{ target }}')">{% icon 'clock' 16 %} Send later…</button>
+            <button type="button" @click="more = false; {{ target }}.urgent = !{{ target }}.urgent">{% icon 'bell' 16 %} <span x-text="{{ target }}.urgent ? 'Not urgent' : 'Mark as urgent'"></span></button>
+          </div>
+        </div>
+        <span class="tc-tag is-red ml-1" x-show="{{ target }}.urgent">URGENT · alerts even in quiet hours</span>
+        <span class="ml-auto hidden text-xs sm:inline" style="color:var(--ink-4)">Enter to send · Shift+Enter for a new line</span>
+        <button type="button" class="tc-send ml-2" @click="send('{{ target }}')" :disabled="{{ target }}.sending || (!{{ target }}.text.trim() && !{{ target }}.files.length)" aria-label="Send">
+          {% icon 'send' 18 %}
+        </button>
+      </div>
+    </div>
+  </div>
+</div>

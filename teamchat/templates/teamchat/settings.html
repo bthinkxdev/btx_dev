@@ -1,0 +1,59 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}Team Chat settings{% endblock %}
+{% block page_header %}{% include "crm/components/page_header.html" with title="Team Chat settings" %}{% endblock %}
+{% block content %}
+<form method="post" novalidate data-dirty-check class="card max-w-3xl">{% csrf_token %}
+  <div class="card-body space-y-6">
+    {% if errors %}<div class="alert alert-danger"><ul class="list-disc pl-5 text-sm">{% for e in errors.values %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+
+    <section>
+      <h2 class="text-base font-semibold" style="color:var(--ink)">Quiet hours</h2>
+      <p class="text-sm" style="color:var(--ink-3)">No phone alerts between these times. Messages still arrive, and anything marked urgent still alerts.</p>
+      <div class="mt-3 grid grid-cols-2 gap-4 sm:max-w-sm">
+        <label class="block text-sm font-medium" style="color:var(--ink-2)">From<input type="time" name="quiet_start" value="{{ s.quiet_start|time:'H:i' }}" class="form-input mt-1 w-full"></label>
+        <label class="block text-sm font-medium" style="color:var(--ink-2)">Until<input type="time" name="quiet_end" value="{{ s.quiet_end|time:'H:i' }}" class="form-input mt-1 w-full"></label>
+      </div>
+    </section>
+
+    <section>
+      <h2 class="text-base font-semibold" style="color:var(--ink)">Keeping messages</h2>
+      <label class="mt-2 block text-sm font-medium sm:max-w-sm" style="color:var(--ink-2)">Remove message text after (days)
+        <input type="number" name="retention_days" min="0" value="{{ s.retention_days }}" class="form-input mt-1 w-full">
+      </label>
+      <p class="mt-1 text-xs" style="color:var(--ink-4)">0 keeps everything for ever. Otherwise, messages older than this lose their text and files; who wrote what and when stays.</p>
+    </section>
+
+    <section>
+      <h2 class="text-base font-semibold" style="color:var(--ink)">Files</h2>
+      <label class="mt-2 block text-sm font-medium sm:max-w-sm" style="color:var(--ink-2)">Largest file people can attach (MB, up to 50)
+        <input type="number" name="max_file_mb" min="1" max="50" value="{{ s.max_file_mb }}" class="form-input mt-1 w-full">
+      </label>
+    </section>
+
+    <section>
+      <h2 class="text-base font-semibold" style="color:var(--ink)">Calls</h2>
+      <label class="mt-2 block text-sm font-medium" style="color:var(--ink-2)">Meeting address
+        <input type="url" name="call_base_url" value="{{ s.call_base_url }}" class="form-input mt-1 w-full" placeholder="https://meet.jit.si">
+      </label>
+      <p class="mt-1 text-xs" style="color:var(--ink-4)">Voice and video calls open a meeting room here. Jitsi Meet is free and needs no account; use your own Jitsi server if you have one.</p>
+    </section>
+
+    <section class="space-y-2">
+      <h2 class="text-base font-semibold" style="color:var(--ink)">Extras</h2>
+      <label class="flex items-start gap-2 text-sm" style="color:var(--ink-2)">
+        <input type="checkbox" name="bee_enabled" class="mt-1" {% if s.bee_enabled %}checked{% endif %}>
+        <span><b>BEE in chat</b>: mention @bee to ask about the business or to summarise a thread. BEE only reads; it never changes anything, and answers only people who can use the business desk.</span>
+      </label>
+      <label class="flex items-start gap-2 text-sm" style="color:var(--ink-2)">
+        <input type="checkbox" name="digest_enabled" class="mt-1" {% if s.digest_enabled %}checked{% endif %}>
+        <span><b>Morning email</b> listing unread mentions and direct messages from the day before.</span>
+      </label>
+    </section>
+    {% if s.updated_by %}<p class="text-xs" style="color:var(--ink-4)">Last changed by {{ s.updated_by.get_full_name|default:s.updated_by.username }}, {{ s.updated_at|date:"j M Y, g:i a" }}.</p>{% endif %}
+  </div>
+  <div class="flex flex-col-reverse gap-3 border-t border-gray-100 p-5 sm:flex-row sm:justify-end dark:border-gray-800">
+    <a href="{{ back }}" class="btn btn-secondary">Back to Team Chat</a>
+    <button class="btn btn-primary" data-loading-text="Saving…">Save settings</button>
+  </div>
+</form>
+{% endblock %}

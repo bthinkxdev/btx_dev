@@ -1,0 +1,13 @@
+{# A list of messages from anywhere (search, mentions, saved). Click one to open it in its conversation. Needs items. #}
+<template x-for="r in {{ items }}" :key="'r' + r.id">
+  <button type="button" class="block w-full border-b px-4 py-3 text-left hover:bg-[var(--surface-2)]" style="border-color:var(--line)" @click="jump(r)">
+    <div class="flex items-center gap-1 text-xs" style="color:var(--ink-4)">
+      <span class="truncate font-semibold" style="color:var(--ink-2)" x-text="r.where"></span>
+      <span x-show="r.parent">· in a thread</span>
+      <span class="ml-auto shrink-0" x-text="when(r.created_at)"></span>
+    </div>
+    <div class="mt-0.5 text-xs font-semibold" style="color:var(--ink)" x-text="authorName(r)"></div>
+    <div class="tc-text line-clamp-3 text-sm" x-html="r.html"></div>
+    <div class="mt-1 text-xs" style="color:var(--brand-ink)" x-show="r.remind_at" x-text="(r.reminded ? '⏰ Reminded ' : '⏰ Reminder ') + when(r.remind_at)"></div>
+  </button>
+</template>

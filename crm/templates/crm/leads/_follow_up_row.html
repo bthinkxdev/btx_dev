@@ -1,7 +1,7 @@
 {% load crm_tags %}
 <li class="md-row">
   <a href="{% url 'crm:lead_detail' fu.lead_id %}" class="md-who">
-    <span class="md-name">{{ fu.lead.name }}{% if fu.lead.company %} · {{ fu.lead.company }}{% endif %}</span>
+    <span class="md-name"><span class="lead-code">L-{{ fu.lead_id }}</span> {{ fu.lead.name }}{% if fu.lead.company %} · {{ fu.lead.company }}{% endif %}</span>
     <span class="md-sub{% if overdue %} md-late{% endif %}">{{ fu.get_kind_display }} · {% if overdue %}{{ fu.due_at|timesince }} late{% else %}{{ fu.due_at|time:"g:i A" }}{% endif %}{% if fu.purpose %} · {{ fu.purpose }}{% endif %}</span>
   </a>
   <div class="md-acts">

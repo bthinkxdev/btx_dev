@@ -254,7 +254,13 @@ class Lead(TimeStamped, Versioned, Archivable):
         ]
 
     def __str__(self):
-        return self.name + (f' ({self.company})' if self.company else '')
+        base = self.name + (f' ({self.company})' if self.company else '')
+        return f'{self.code} · {base}' if self.pk else base
+
+    @property
+    def code(self) -> str:
+        """The number people say out loud: "L-123". It is the lead's ID, so it never changes."""
+        return f'L-{self.pk}' if self.pk else ''
 
     @property
     def is_open(self) -> bool:

@@ -72,6 +72,11 @@ JOBS = {
     'audit.checkpoint': ('crm.core.audit.write_checkpoint', 'daily', 1440),
     'integrity.nightly': ('crm.core.integrity.nightly', 'daily', 1440),
     'housekeeping.idempotency': ('crm.core.jobs.purge_idempotency_keys', 'daily', 1440),
+    'teamchat.sync_channels': ('teamchat.jobs.sync_channels', 'frequent', 15),
+    'teamchat.send_scheduled': ('teamchat.jobs.send_scheduled', 'frequent', 5),
+    'teamchat.reminders': ('teamchat.jobs.reminders', 'frequent', 5),
+    'teamchat.digest': ('teamchat.jobs.digest', 'daily', 1440),
+    'teamchat.retention': ('teamchat.jobs.retention', 'daily', 1440),
 }
 
 
