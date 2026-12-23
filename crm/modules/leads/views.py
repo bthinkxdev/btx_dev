@@ -301,9 +301,13 @@ def lead_edit(request, pk):
         messages.error(request, 'This lead is archived and cannot be edited.')
         return redirect('crm:lead_detail', pk=lead.pk)
     form = LeadForm(request.POST or None, instance=lead, user=request.user)
+    # Snapshot before validation: validating writes the new values onto the lead object.
+    original = {f: getattr(lead, f) for f in LeadForm._meta.fields if f not in ('services', 'tags', 'next_follow_up_at', 'owner')}
     if request.method == 'POST' and form.is_valid():
         fields = [f for f in form.changed_data if f not in ('row_version',)]
-        before = {f: getattr(lead, f) for f in fields if f not in ('services', 'tags', 'next_follow_up_at')}
+        if form.cleaned_data.get('value') != original['value'] and 'value' not in fields:
+            fields.append('value')  # moved with the packages
+        before = {f: original[f] for f in fields if f in original}
         dupes = [d for d in svc.find_duplicates(form.cleaned_data.get('phone', ''), form.cleaned_data.get('email', ''),
                                                 exclude_id=lead.pk)]
         with transaction.atomic():

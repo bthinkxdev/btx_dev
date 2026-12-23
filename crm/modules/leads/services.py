@@ -303,6 +303,20 @@ class LeadInput:
     value: Decimal | None = None
 
 
+def package_price(service) -> Decimal:
+    """A package's catalogue price excluding tax (inclusive prices have the GST taken out)."""
+    from decimal import ROUND_HALF_UP
+    price = D(service.default_price or 0)
+    if service.taxability == 'taxable' and service.price_mode == 'inclusive' and service.tax_rate:
+        price = (price / (1 + service.tax_rate / Decimal('100'))).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    return price
+
+
+def package_total(services) -> Decimal:
+    """What the chosen packages add up to, excluding tax: the lead's expected deal value by default."""
+    return sum((package_price(s) for s in services), Decimal('0.00'))
+
+
 def create_lead(data: LeadInput, actor=None, *, services=(), tags=(), rule: str = 'creator',
                 duplicate_reason: str = '', import_batch=None, inbox=None) -> Lead:
     phone, email = normalize_contact(data.phone, data.email)
@@ -320,7 +334,7 @@ def create_lead(data: LeadInput, actor=None, *, services=(), tags=(), rule: str 
             website=data.website or '', city=(data.city or '')[:80], state=data.state or '', notes=(data.notes or '')[:2000],
             source=data.source, campaign=data.campaign, priority=data.priority or 'warm', stage=STAGE_NEW,
             budget_min=data.budget_min, budget_max=data.budget_max, expected_close_date=data.expected_close_date,
-            referrer=data.referrer or '', value=D(data.value or data.budget_max or 0),
+            referrer=data.referrer or '', value=D(data.value or package_total(services) or data.budget_max or 0),
             probability=DEFAULT_PROBABILITY[STAGE_NEW], created_by=actor, updated_by=actor,
             next_follow_up_at=data.next_follow_up_at or sla_due(now), last_activity_at=now,
             duplicate_override_reason=duplicate_reason[:300], flagged_for_merge=bool(duplicate_reason),

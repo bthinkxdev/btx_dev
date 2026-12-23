@@ -31,7 +31,7 @@ class ClientList(ListPage):
     title = 'Clients'
     search_fields = ('display_name__icontains', 'legal_name__icontains', 'gstin__iexact', 'email__icontains', 'phone__contains')
     select_related = ('owner',)
-    default_sort = 'display_name'
+    default_sort = '-created_at'
     sort_fields = {'name': 'display_name', 'created': 'created_at'}
     filters = [
         Filter('status', 'Status', CLIENT_STATUSES),

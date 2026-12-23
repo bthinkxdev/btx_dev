@@ -69,6 +69,8 @@
           {% for cb in form.services %}<label class="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300">{{ cb.tag }} {{ cb.choice_label }}</label>{% empty %}<p class="muted">No active services. Add them in the service catalogue.</p>{% endfor %}
         </div>
         {% for e in form.services.errors %}<p class="form-error">{{ e }}</p>{% endfor %}
+        <p id="package-total" class="mt-2 text-theme-xs text-gray-500 dark:text-gray-400" hidden></p>
+        {{ form.package_prices|json_script:"package-prices" }}
       </div>
       {% field form.budget_min prefix_text="₹" %}
       {% field form.budget_max prefix_text="₹" %}
@@ -102,6 +104,39 @@
 </form>
 {% endblock %}
 {% block extra_js %}
+<script>
+  // Expected deal value follows the ticked packages (excluding tax) until someone types their own amount.
+  (function () {
+    var value = document.getElementById('id_value');
+    var data = document.getElementById('package-prices');
+    if (!value || !data) return;
+    var prices = JSON.parse(data.textContent);
+    var boxes = Array.prototype.slice.call(document.querySelectorAll('input[name="services"]'));
+    var hint = document.getElementById('package-total');
+    function num(v) { var n = parseFloat(String(v || '').replace(/,/g, '')); return isNaN(n) ? 0 : n; }
+    function total() {
+      return Math.round(boxes.reduce(function (t, b) { return t + (b.checked ? num(prices[b.value]) : 0); }, 0) * 100) / 100;
+    }
+    function rupees(n) { return '\u20b9' + n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+    var follows = !value.value || num(value.value) === 0 || Math.abs(num(value.value) - total()) < 0.005;
+    function show(t) {
+      hint.hidden = t <= 0;
+      hint.textContent = 'Selected packages: ' + rupees(t) + ' excluding tax' + (follows ? ', used as the expected deal value.' : '. You entered a different expected deal value.');
+    }
+    value.addEventListener('input', function () {
+      follows = !value.value || Math.abs(num(value.value) - total()) < 0.005;
+      show(total());
+    });
+    boxes.forEach(function (b) {
+      b.addEventListener('change', function () {
+        var t = total();
+        if (follows && t > 0) value.value = t.toFixed(2);
+        show(t);
+      });
+    });
+    show(total());
+  })();
+</script>
 <script>
   document.addEventListener('alpine:init', function () {
     Alpine.data('dupCheck', function (url, exclude) {

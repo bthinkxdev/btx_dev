@@ -44,7 +44,7 @@ class LeadCrudTest(CrmTestCase):
         })
         self.assertEqual(r.status_code, 302)
         lead = Lead.objects.get(name='Blank Value Lead')
-        self.assertEqual(lead.value, Decimal('0.00'))
+        self.assertEqual(lead.value, Decimal('10000.00'))  # the chosen package's price
 
     def test_edit_lead_with_blank_value_does_not_500(self):
         """Regression: lead_edit uses form.save(commit=False) directly; a blank 'value' field
@@ -63,7 +63,7 @@ class LeadCrudTest(CrmTestCase):
         self.assertNotEqual(r.status_code, 500)
         self.assertEqual(r.status_code, 302, r.context['form'].errors if r.status_code == 200 else '')
         lead.refresh_from_db()
-        self.assertEqual(lead.value, Decimal('2000.00'))
+        self.assertEqual(lead.value, Decimal('10000.00'))  # blank value takes the package price before the budget
 
     def test_lead_edit_validation_error_on_radio_field_does_not_500(self):
         """Regression: StyledFormMixin._style() raised KeyError: 'class' when a RadioSelect
@@ -168,3 +168,76 @@ class QuotationBuilderCrudTest(CrmTestCase):
         self.assertNotEqual(r.status_code, 500)
         self.assertEqual(r.status_code, 302, r.context['form'].errors if r.status_code == 200 else
                          (r.context['lines'].errors if r.status_code == 200 else ''))
+
+
+class LeadPackageValueTests(CrmTestCase):
+    """The expected deal value follows the ticked packages unless someone typed their own amount."""
+
+    def setUp(self):
+        super().setUp()
+        self.login('sales')
+        self.src = LeadSource.objects.filter(channel='manual').first() or LeadSource.objects.create(name='ManualP', channel='manual')
+        self.second = Service.objects.create(name='Ads Pack', code='ads-pack', category='Ads', description='x', deliverables='x',
+                                             default_price=Decimal('5900'), price_mode='inclusive', tax_rate=Decimal('18'),
+                                             floor_price=Decimal('0'))
+
+    def post(self, url, value, services, **extra):
+        data = {'name': 'Pack Lead', 'phone': '+919812340001', 'email': '', 'company': '', 'city': '', 'state': '32',
+                'services': [s.pk for s in services], 'budget_min': '', 'budget_max': '', 'value': value,
+                'expected_close_date': '', 'decision_maker': '', 'source': self.src.pk, 'campaign': '', 'referrer': '',
+                'priority': 'warm', 'next_follow_up_at': '2027-01-01T10:00', 'notes': '', 'tags': [], **extra}
+        r = self.client.post(url, data)
+        self.assertEqual(r.status_code, 302, r.context['form'].errors if r.status_code == 200 else '')
+
+    def make(self, value, services):
+        from django.utils import timezone
+        lead = Lead.objects.create(name='Pack Lead', phone='+919812340001', source=self.src, value=Decimal(value),
+                                   owner=self.u['sales'], next_follow_up_at=timezone.now() + days(1))
+        lead.services.set(services)
+        return lead
+
+    def edit(self, lead, value, services):
+        self.post(reverse('crm:lead_edit', kwargs={'pk': lead.pk}), value, services, row_version=lead.row_version)
+        lead.refresh_from_db()
+        return lead.value
+
+    def test_new_lead_takes_the_packages_total_excluding_tax(self):
+        self.post(reverse('crm:lead_create'), '', [self.service, self.second])
+        # 10,000 + 5,900 with 18% GST inside (5,000.00) = 15,000.00
+        self.assertEqual(Lead.objects.get(name='Pack Lead').value, Decimal('15000.00'))
+
+    def test_new_lead_keeps_a_typed_amount(self):
+        self.post(reverse('crm:lead_create'), '12345', [self.service, self.second])
+        self.assertEqual(Lead.objects.get(name='Pack Lead').value, Decimal('12345.00'))
+
+    def test_edit_moves_the_value_with_the_packages(self):
+        lead = self.make('10000', [self.service])
+        self.assertEqual(self.edit(lead, '10000', [self.service, self.second]), Decimal('15000.00'))
+
+    def test_edit_keeps_a_negotiated_value(self):
+        lead = self.make('8000', [self.service])
+        self.assertEqual(self.edit(lead, '8000', [self.service, self.second]), Decimal('8000.00'))
+
+    def test_edit_records_the_value_change_in_history(self):
+        from crm.models import AuditLog
+        lead = self.make('10000', [self.service])
+        self.edit(lead, '10000', [self.service, self.second])
+        log = AuditLog.objects.filter(action='lead.updated', object_id=str(lead.pk)).last()
+        self.assertIsNotNone(log)
+        self.assertIn('value', str(log.changes))
+
+    def test_form_carries_the_package_prices_for_the_live_total(self):
+        html = self.client.get(reverse('crm:lead_create')).content.decode()
+        self.assertIn('id="package-prices"', html)
+        self.assertIn('"%d": "5000.00"' % self.second.pk, html)
+
+
+class ClientListOrderTests(CrmTestCase):
+    def test_newest_client_first_by_default(self):
+        from django.utils import timezone
+        self.login('owner')
+        old = Client.objects.create(legal_name='Aaa Older Ltd', display_name='Aaa Older', owner=self.u['sales'])
+        Client.objects.filter(pk=old.pk).update(created_at=timezone.now() - days(30))
+        Client.objects.create(legal_name='Zzz Newest Ltd', display_name='Zzz Newest', owner=self.u['sales'])
+        html = self.client.get(reverse('crm:client_list')).content.decode()
+        self.assertLess(html.index('Zzz Newest'), html.index('Aaa Older'))

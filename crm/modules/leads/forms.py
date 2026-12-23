@@ -85,6 +85,8 @@ class LeadForm(VersionedModelFormMixin, CrmModelForm):
         self.user = user
         super().__init__(*args, **kwargs)
         self.fields['source'].queryset = LeadSource.objects.filter(is_active=True)
+        from crm.modules.leads.services import package_price
+        self.package_prices = {str(sv.pk): f'{package_price(sv):.2f}' for sv in self.fields['services'].queryset}
         self.fields['campaign'].queryset = Campaign.objects.filter(is_active=True).select_related('source')
         self.fields['campaign'].required = False
         can_assign = permissions.has_perm(user, 'leads', 'assign')
@@ -146,9 +148,27 @@ class LeadForm(VersionedModelFormMixin, CrmModelForm):
                 self.add_error('expected_close_date', 'Required from Qualified onward.')
             if not cleaned.get('decision_maker'):
                 self.add_error('decision_maker', 'Required from Qualified onward.')
-        if cleaned.get('value') is None:
-            cleaned['value'] = cleaned.get('budget_max') or Decimal('0.00')
+        cleaned['value'] = self._expected_value(cleaned)
         return cleaned
+
+    def _expected_value(self, cleaned):
+        """The expected deal value follows the chosen packages unless someone typed a different amount.
+
+        New lead: an empty (or zero) value becomes the packages' total. Edit: if the value was still the old
+        packages' total (or empty) and nobody changed it, it moves to the new total. A typed amount is kept."""
+        from crm.modules.leads.services import package_total
+        value = cleaned.get('value')
+        chosen = cleaned.get('services')
+        total = package_total(chosen) if chosen is not None else Decimal('0.00')
+        inst = self.instance
+        follows = value is None or value == 0
+        if inst.pk and not follows and value == inst.value and 'services' in self.changed_data:
+            follows = inst.value == package_total(inst.services.all())
+        if follows and total > 0:
+            return total
+        if value is None:
+            return cleaned.get('budget_max') or Decimal('0.00')
+        return value
 
 
 class DuplicateDecisionForm(CrmForm):
