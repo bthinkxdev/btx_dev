@@ -52,6 +52,9 @@ celerybeat.pid
 # constraints) that must be identical on every server.
 !crm/migrations/
 !crm/migrations/*.py
+# Team Chat ships its migrations too.
+!teamchat/migrations/
+!teamchat/migrations/*.py
 # The website and lead finder ship theirs too: crm migrations depend on them, so every
 # server needs the same files. Never run makemigrations on a server.
 !pages/migrations/
