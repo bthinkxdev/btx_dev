@@ -89,7 +89,7 @@ class LeadList(ListPage):
     search_fields = ('name__icontains', 'company__icontains', 'email__icontains', 'phone__contains', 'city__icontains')
     select_related = ('owner', 'source', 'closed_by')
     prefetch_related = ('services',)
-    default_sort = 'next_follow_up_at'
+    default_sort = '-created_at'
     sort_fields = {'name': 'name', 'next': 'next_follow_up_at', 'value': 'value', 'created': 'created_at',
                    'last': 'last_activity_at', 'stage': 'stage'}
     quick_filters = QUICK
