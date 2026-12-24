@@ -875,8 +875,10 @@ def _apply_lost(lead: Lead, actor, data: dict):
                                                     notes='Lead lost', completed_by=actor)
     _apply_stage(lead, STAGE_LOST, actor, f'{dict(Lead._meta.get_field("lost_reason").choices).get(data["reason"])}'
                  + (f': {data.get("notes")}' if data.get('notes') else ''))
-    if data['reason'] == 'invalid':
+    if data['reason'] in ('invalid', 'spam'):
         lead.is_invalid = True
+    if data['reason'] == 'spam':
+        lead.win_back_date = None                    # nobody to win back
     lead.next_follow_up_at = None
     lead.next_action = ''
     _save(lead, actor, ['lost_reason', 'lost_competitor', 'lost_price', 'lost_notes', 'lost_at', 'win_back_date',

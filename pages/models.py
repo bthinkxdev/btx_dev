@@ -25,6 +25,8 @@ class ContactSubmission(models.Model):
     # Read/unread, surfaced in the CRM's Website Leads list.
     is_read = models.BooleanField(default=False, db_index=True)
     read_at = models.DateTimeField(null=True, blank=True)
+    # Set when the spam screen flagged it (pages.spam): kept for review, but never made a lead or emailed.
+    spam_reason = models.CharField(max_length=60, blank=True)
 
     class Meta:
         ordering = ['-created_at']

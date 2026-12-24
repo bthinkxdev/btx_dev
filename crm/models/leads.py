@@ -55,7 +55,8 @@ PRIORITIES = [('hot', 'Hot'), ('warm', 'Warm'), ('cold', 'Cold')]
 LOST_REASONS = [
     ('price', 'Price too high'), ('competitor', 'Chose a competitor'), ('no_budget', 'No budget'),
     ('no_response', 'No response'), ('not_ready', 'Not ready / timing'), ('scope', 'Scope mismatch'),
-    ('invalid', 'Invalid or wrong number'), ('duplicate', 'Duplicate'), ('other', 'Other'),
+    ('invalid', 'Invalid or wrong number'), ('duplicate', 'Duplicate'), ('spam', 'Spam / not a real enquiry'),
+    ('other', 'Other'),
 ]
 
 

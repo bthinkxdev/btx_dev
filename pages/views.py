@@ -180,7 +180,8 @@ def terms(request):
 
 @ensure_csrf_cookie
 def contact(request):
-    return render(request, 'pages/contact.html')
+    from . import spam
+    return render(request, 'pages/contact.html', {'form_ts': spam.stamp()})
 
 
 @ensure_csrf_cookie
@@ -279,16 +280,37 @@ def _send_career_notification(app: JobApplication, request):
 
 @require_http_methods(['POST'])
 def contact_submit(request):
-    """Accept contact form POST; validate, save, email notification, return JSON for AJAX."""
+    """Accept contact form POST; screen for spam, validate, save, email notification, return JSON for AJAX."""
+    from crm.core import ratelimit
+    from crm.core.middleware import client_ip
+    from . import spam
+
+    sent = {'success': True, 'message': 'Thank you. We will get back to you within 24 hours.'}
+    stamp = spam.check_stamp(request.POST.get(spam.STAMP_FIELD))
+    if request.POST.get(spam.TRAP_FIELD) or stamp in (spam.MISSING, spam.TOO_FAST):
+        logger.info('Contact form dropped as a bot (%s)', 'trap' if request.POST.get(spam.TRAP_FIELD) else stamp)
+        return JsonResponse(sent)                    # a bot learns nothing
+    if stamp == spam.EXPIRED:
+        return JsonResponse({'success': False, 'errors': {'__all__': 'This page was open for a long time. '
+                                                                    'Please reload it and send your message again.'}},
+                            status=400)
+    if not ratelimit.hit('contact-form', client_ip(request) or '', 5, 3600):
+        return JsonResponse({'success': False, 'errors': {'__all__': 'Too many messages from this connection. '
+                                                                    'Please try again in an hour.'}}, status=429)
     form = ContactForm(request.POST)
     if form.is_valid():
-        submission = form.save()
+        submission = form.save(commit=False)
+        submission.spam_reason = spam.screen(submission.message)
+        submission.save()
+        if submission.spam_reason:
+            logger.info('Contact form %s kept as spam: %s', submission.pk, submission.spam_reason)
+            return JsonResponse(sent)
         _to_crm('contact_form', submission)
         try:
             _send_contact_notification(submission)
         except Exception:
             logger.exception('Contact notification email failed')
-        return JsonResponse({'success': True, 'message': 'Thank you. We will get back to you within 24 hours.'})
+        return JsonResponse(sent)
     errors = {k: v[0] for k, v in form.errors.items()}
     logger.warning('Contact form validation failed: %s', errors)
     return JsonResponse({'success': False, 'errors': errors}, status=400)

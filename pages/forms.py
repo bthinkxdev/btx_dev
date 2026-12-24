@@ -22,11 +22,24 @@ class ContactForm(forms.ModelForm):
             'timeline': forms.Select(attrs={'class': 'form-control', 'id': 'timeline'}),
         }
 
+    # The values the contact page offers. Anything else came from a bot posting directly.
+    BUDGETS = [('', 'Select a range...'), ('20k-50k', '₹20,000 to ₹50,000'), ('50k-1l', '₹50,000 to ₹1,00,000'),
+               ('1l-2l', '₹1,00,000 to ₹2,00,000'), ('2l+', '₹2,00,000+')]
+    PROJECTS = [('', 'How can we partner with you?'), ('online-store', 'Online Store'),
+                ('online-store-marketing', 'Online Store + Marketing'), ('complete-growth', 'Complete Growth Package'),
+                ('marketing', 'Digital Marketing & All-India Ads'), ('partner', 'Long-term Digital Partnership'),
+                ('other', 'Not sure yet / Discuss on call')]
+    TIMELINES = [('', 'When do you want to launch?'), ('asap', 'As soon as possible'), ('1-3months', '1-3 months'),
+                 ('3-6months', '3-6 months'), ('6months+', '6+ months / flexible')]
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['budget'].required = False
+        self.fields['budget'] = forms.ChoiceField(choices=self.BUDGETS, required=False)
+        self.fields['project_type'] = forms.ChoiceField(
+            choices=self.PROJECTS, error_messages={'required': 'Choose how we can help.',
+                                                   'invalid_choice': 'Choose how we can help.'})
+        self.fields['timeline'] = forms.ChoiceField(choices=self.TIMELINES, required=False)
         self.fields['company'].required = False
-        self.fields['timeline'].required = False
 
 
 class JobApplicationForm(forms.ModelForm):

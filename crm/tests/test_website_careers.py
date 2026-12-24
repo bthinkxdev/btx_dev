@@ -8,13 +8,20 @@ from django.urls import reverse
 from .base import CrmTestCase
 
 
+def loaded(seconds_ago=30):
+    """The signed page stamp of a contact page opened `seconds_ago`."""
+    import time
+    from django.core import signing
+    return signing.dumps(int(time.time()) - seconds_ago, salt='pages.spam.stamp')
+
+
 @override_settings(ALLOWED_HOSTS=['testserver'])
 class WebsiteLeadTests(CrmTestCase):
     def test_contact_form_creates_lead_and_notifies(self):
         from crm.models import Lead, Notification
         r = self.client.post(reverse('pages:contact_submit'), {
-            'name': 'Meera Joseph', 'email': 'meera@shop.test', 'company': 'Meera Sarees', 'project_type': 'E-commerce',
-            'message': 'Need an online store.', 'budget': '', 'timeline': ''})
+            'name': 'Meera Joseph', 'email': 'meera@shop.test', 'company': 'Meera Sarees', 'project_type': 'online-store',
+            'message': 'Need an online store.', 'budget': '', 'timeline': '', 'form_ts': loaded()})
         self.assertEqual(r.status_code, 200, r.content)
         lead = Lead.objects.get(email='meera@shop.test')
         self.assertEqual(lead.source.channel, 'website')
@@ -34,7 +41,8 @@ class WebsiteLeadTests(CrmTestCase):
 
     def test_repeat_submission_attaches_instead_of_duplicating(self):
         from crm.models import Lead
-        data = {'name': 'Meera Joseph', 'email': 'meera@shop.test', 'project_type': 'E-commerce', 'message': 'Hi'}
+        data = {'name': 'Meera Joseph', 'email': 'meera@shop.test', 'project_type': 'online-store', 'message': 'Hi',
+                'form_ts': loaded()}
         self.client.post(reverse('pages:contact_submit'), data)
         self.client.post(reverse('pages:contact_submit'), data)
         self.assertEqual(Lead.objects.filter(email='meera@shop.test').count(), 1)
@@ -43,8 +51,88 @@ class WebsiteLeadTests(CrmTestCase):
         from unittest import mock
         with mock.patch('crm.modules.leads.website.capture', side_effect=RuntimeError('boom')):
             r = self.client.post(reverse('pages:contact_submit'), {
-                'name': 'X Y', 'email': 'x@y.test', 'project_type': 'Web', 'message': 'm'})
+                'name': 'X Y', 'email': 'x@y.test', 'project_type': 'other', 'message': 'm', 'form_ts': loaded()})
         self.assertEqual(r.status_code, 200)
+
+
+@override_settings(ALLOWED_HOSTS=['testserver'])
+class ContactSpamTests(CrmTestCase):
+    """The contact form keeps bots and spam out of the leads list without bothering real visitors."""
+
+    def setUp(self):
+        super().setUp()
+        from django.core.cache import cache
+        cache.clear()
+
+    def post(self, **over):
+        data = {'name': 'Meera Joseph', 'email': 'meera@shop.test', 'project_type': 'online-store',
+                'message': 'We sell sarees and need an online store with payments.', 'form_ts': loaded()}
+        data.update(over)
+        return self.client.post(reverse('pages:contact_submit'), {k: v for k, v in data.items() if v is not None})
+
+    def leads(self):
+        from crm.models import Lead
+        return Lead.objects.filter(source__channel='website').count()
+
+    def test_the_page_carries_the_stamp_and_the_hidden_trap(self):
+        html = self.client.get(reverse('pages:contact')).content.decode()
+        self.assertIn('name="form_ts"', html)
+        self.assertIn('name="website"', html)
+
+    def test_bots_are_told_it_went_through_but_nothing_is_kept(self):
+        from pages.models import ContactSubmission
+        for over in ({'website': 'http://spam.test'}, {'form_ts': None}, {'form_ts': 'forged'},
+                     {'form_ts': loaded(seconds_ago=0)}):
+            r = self.post(**over)
+            self.assertEqual(r.status_code, 200)
+            self.assertTrue(r.json()['success'])
+        self.assertEqual(ContactSubmission.objects.count(), 0)
+        self.assertEqual(self.leads(), 0)
+
+    def test_a_page_left_open_for_days_asks_for_a_reload(self):
+        r = self.post(form_ts=loaded(seconds_ago=3 * 24 * 3600))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('reload', r.json()['errors']['__all__'])
+
+    def test_only_the_offered_choices_are_accepted(self):
+        r = self.post(project_type='How can we partner with you?', budget='Select a range...')
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(self.leads(), 0)
+
+    def test_spam_text_is_kept_for_review_but_never_becomes_a_lead(self):
+        from django.core import mail
+        from pages.models import ContactSubmission
+        for text in ('Read the news and earn $50,000,000 per month https://telegra.ph/x',
+                     'Jfeuwgduwefhw fuhefyugewfhqwyfuewu uwqduiqwhfqefhwduhwfe uwhidwdfefue bthinkx.com',
+                     'Hi, I just visited bthinkx.com and wondered about a video. Our prices start from just $195.',
+                     'What happens if your website publishes one 2000-word SEO article every day?'):
+            self.assertTrue(self.post(message=text).json()['success'])
+        self.assertEqual(ContactSubmission.objects.exclude(spam_reason='').count(), 4)
+        self.assertEqual(self.leads(), 0)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_a_real_enquiry_still_becomes_a_lead(self):
+        from pages.models import ContactSubmission
+        r = self.post(message='Our shop is at www.meerasarees.in, we want ads across Kerala. Budget is flexible.')
+        self.assertTrue(r.json()['success'])
+        self.assertEqual(ContactSubmission.objects.get().spam_reason, '')
+        self.assertEqual(self.leads(), 1)
+
+    def test_one_connection_can_send_five_an_hour(self):
+        for i in range(5):
+            self.assertEqual(self.post(email=f'p{i}@shop.test').status_code, 200)
+        self.assertEqual(self.post(email='p6@shop.test').status_code, 429)
+
+    def test_marking_a_lead_as_spam_closes_it_with_no_win_back(self):
+        from crm.models import Lead
+        from crm.modules.leads import services as svc
+        self.post()
+        lead = Lead.objects.get(email='meera@shop.test')
+        Lead.objects.filter(pk=lead.pk).update(owner=self.u['sales'])
+        lead.refresh_from_db()
+        svc.mark_lost(lead, self.u['owner'], reason='spam', notes='Bot')
+        lead.refresh_from_db()
+        self.assertEqual((lead.stage, lead.lost_reason, lead.is_invalid, lead.win_back_date), ('lost', 'spam', True, None))
 
 
 @override_settings(ALLOWED_HOSTS=['testserver'])

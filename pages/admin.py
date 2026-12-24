@@ -22,8 +22,8 @@ from .models import (
 
 @admin.register(ContactSubmission)
 class ContactSubmissionAdmin(admin.ModelAdmin):
-    list_display = ('name', 'email', 'project_type', 'created_at')
-    list_filter = ('project_type', 'created_at')
+    list_display = ('name', 'email', 'project_type', 'spam_reason', 'created_at')
+    list_filter = ('project_type', 'spam_reason', 'created_at')
     search_fields = ('name', 'email', 'company', 'message')
     readonly_fields = ('created_at',)
     date_hierarchy = 'created_at'
