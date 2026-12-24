@@ -21,7 +21,8 @@ NAV = [
         ('mytime', 'Working time', 'clock', [
             ('My time', 'crm:my_time', None, None),
             ('Team time', 'crm:team_time', 'attendance', 'view', 'team'),
-            ('Live board', 'crm:live_board', 'attendance', 'view', 'team'),
+            ('Team today', 'crm:team_today', 'attendance', 'view', 'team'),
+            ('Sign-offs', 'crm:signoff_queue', 'attendance', 'view', 'team'),
         ]),
         ('performance', 'Team performance', 'chart', [
             ('Team performance', 'crm:performance_board', 'attendance', 'view', 'team'),
@@ -298,7 +299,7 @@ APP_TABS = [  # (label, url name, module, action, icon): the first four this per
 
 APP_DASHBOARDS = ('dashboard_sales', 'dashboard_studio', 'dashboard_delivery')     # the first one they have is "Dashboard"
 APP_WORK = [('chat_home', 'Team Chat', 'chat'), ('client_list', 'Clients', 'briefcase'), ('quotation_list', 'Quotations', 'document'), ('studio_new', 'New task', 'plus')]
-APP_TEAM = [('team_time', 'Team hours', 'clock'), ('live_board', 'Live board', 'eye'),
+APP_TEAM = [('team_today', 'Team today', 'eye'), ('signoff_queue', 'Sign-offs', 'check'), ('team_time', 'Team hours', 'clock'),
             ('performance_board', 'Performance', 'trophy'), ('daily_board', 'Daily reports', 'note')]
 APP_ME = [('my_time', 'My hours', 'clock'), ('leave_list', 'Leave', 'leave'), ('expense_list', 'Expenses', 'receipt'), ('my_payslips', 'Payslips', 'payroll')]
 APP_DRAWERS = [  # (key, label, icon, url names in the order they are used)

@@ -1,0 +1,74 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}Daily report{% endblock %}
+{% block page_header %}
+<div class="mb-5 flex flex-wrap items-start justify-between gap-3">
+  <div>
+    <h1 class="page-title">Daily report</h1>
+    <p class="muted mt-1">{{ day|d }} ·
+      {% if report.is_sent %}sent to {{ report.sent_to|join:", " }} at {{ report.sent_at|tm }} by {{ report.author|uname }}
+      {% elif recipients %}goes to {% for u in recipients %}{{ u|uname }}{% if not forloop.last %}, {% endif %}{% endfor %}
+      {% else %}nobody to send it to: set your manager{% endif %}</p>
+  </div>
+  <div class="flex flex-wrap items-center gap-2">
+    <form method="get"><input type="date" name="day" value="{{ day|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" class="form-input h-9" onchange="this.form.submit()" aria-label="Day"></form>
+    <a class="btn btn-secondary btn-sm" href="{% url 'crm:team_today' %}?day={{ day|date:'Y-m-d' }}">{% icon 'eye' 16 %} Team today</a>
+  </div>
+</div>
+{% endblock %}
+{% block content %}
+{% with f=s.figures %}
+<div class="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+{% for key, fig in f.items %}{% if fig %}
+  <div class="card"><div class="card-body !p-3">
+    <span class="block text-lg font-semibold {% if fig.tone == 'red' %}text-error-600{% elif fig.tone == 'amber' %}text-warning-600{% elif fig.tone == 'green' %}text-success-600{% else %}text-gray-800 dark:text-white/90{% endif %}">{{ fig.value }}</span>
+    <span class="text-theme-xs text-gray-500">{{ fig.sub }}</span>
+  </div></div>
+{% endif %}{% endfor %}
+</div>
+{% endwith %}
+
+<div class="card mb-5"><div class="card-body">
+  <h2 class="mb-1 text-base font-semibold text-gray-800 dark:text-white/90">By department</h2>
+  <p class="muted mb-3 text-theme-xs">{% if report.is_sent %}As it stood when the report was sent.{% else %}Live. Frozen when you send the report.{% endif %}</p>
+  {% for dept in s.departments %}
+  <h3 class="mb-2 mt-4 text-theme-sm font-semibold uppercase tracking-wide text-gray-500">{{ dept.name }}</h3>
+  <div class="table-wrap"><table class="data-table responsive-cards"><thead><tr>
+    <th class="th">Person</th><th class="th">Worked</th><th class="th">Sign-off</th><th class="th">Tasks</th><th class="th">Sales</th></tr></thead>
+  <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+  {% for p in dept.people %}<tr>
+    <td class="td" data-label="Person"><span class="font-medium text-gray-800 dark:text-white/90">{{ p.name }}</span></td>
+    <td class="td" data-label="Worked">{% if p.in %}{{ p.in }}{% if p.out %}–{{ p.out }}{% endif %} · {{ p.worked }}{% else %}<span class="text-gray-500">Not in</span>{% endif %}</td>
+    <td class="td" data-label="Sign-off">{{ p.signoff }}</td>
+    <td class="td" data-label="Tasks">{{ p.done }} finished · {{ p.open }} open{% if p.overdue %} · <span class="text-error-600">{{ p.overdue }} late</span>{% endif %}
+      {% if p.titles %}<span class="block text-theme-xs text-gray-500">{{ p.titles|join:", " }}</span>{% endif %}</td>
+    <td class="td" data-label="Sales">{% if p.sales %}{{ p.sales.calls }} calls ({{ p.sales.connected }} connected) · {{ p.sales.fu_done }} follow-ups · {{ p.sales.won }} won · {{ p.sales.quotes }} quotations{% if p.sales.collected|floatformat:0 != "0" %} · {{ p.sales.collected|inr0 }} collected{% endif %}{% else %}<span class="text-gray-400">—</span>{% endif %}</td>
+  </tr>{% endfor %}
+  </tbody></table></div>
+  {% empty %}<p class="muted">Nobody is tracked yet.</p>{% endfor %}
+</div></div>
+
+<form method="post" class="card"><div class="card-body space-y-4">{% csrf_token %}
+  <input type="hidden" name="day" value="{{ day|date:'Y-m-d' }}">
+  <div><label class="dl-label" for="issues">Unresolved issues</label>
+    <textarea id="issues" name="issues" rows="4" class="form-textarea" placeholder="One per line" {% if report.is_sent %}readonly{% endif %}>{{ report.issues }}</textarea></div>
+  <div><label class="dl-label" for="decisions">Decisions for the CEO</label>
+    <textarea id="decisions" name="decisions" rows="3" class="form-textarea" {% if report.is_sent %}readonly{% endif %}>{{ report.decisions }}</textarea></div>
+  <div><label class="dl-label" for="priorities">Tomorrow's priorities</label>
+    <textarea id="priorities" name="priorities" rows="3" class="form-textarea" {% if report.is_sent %}readonly{% endif %}>{{ report.priorities }}</textarea></div>
+  {% if not report.is_sent %}
+  <div class="flex flex-wrap gap-2">
+    <button class="btn btn-secondary" name="action" value="save">Save</button>
+    {% if recipients %}<button class="btn btn-primary" name="action" value="send" onclick="return confirm('Send the report? It cannot be changed afterwards.')">{% icon 'send' 16 %} Send report</button>{% endif %}
+  </div>
+  {% endif %}
+</div></form>
+
+{% if earlier %}
+<div class="card mt-5"><div class="card-body">
+  <h2 class="mb-2 text-base font-semibold text-gray-800 dark:text-white/90">Earlier reports</h2>
+  <ul class="divide-y divide-gray-100 text-theme-sm dark:divide-gray-800">
+  {% for r in earlier %}<li class="flex justify-between py-2"><a class="btn-link" href="?day={{ r.day|date:'Y-m-d' }}">{{ r.day|d }}</a><span class="text-gray-500">sent {{ r.sent_at|tm }}</span></li>{% endfor %}
+  </ul>
+</div></div>
+{% endif %}
+{% endblock %}

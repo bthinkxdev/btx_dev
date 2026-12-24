@@ -8,7 +8,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -600,3 +600,18 @@ def assignment_undo(request, pk):
     except ValidationError as exc:
         messages.error(request, ' '.join(exc.messages))
     return redirect('crm:lead_detail', pk=a.lead_id)
+
+
+@staff_required
+@require_POST
+def contact_intent(request):
+    """The CRM call or WhatsApp button was pressed. Recorded as intent only; the logged activity that follows proves it."""
+    from crm.models.contact import ContactIntent
+    channel = request.POST.get('channel', '')
+    if channel not in ('call', 'whatsapp') or not request.POST.get('lead', '').isdigit():
+        return JsonResponse({'ok': False}, status=400)
+    lead = get_scoped(request, Lead, int(request.POST['lead']), 'leads', 'view')
+    recent = timezone.now() - timedelta(seconds=10)
+    if not ContactIntent.objects.filter(user=request.user, lead=lead, channel=channel, clicked_at__gte=recent).exists():
+        ContactIntent.objects.create(user=request.user, lead=lead, channel=channel, page=request.POST.get('page', '')[:30])
+    return HttpResponse(status=204)

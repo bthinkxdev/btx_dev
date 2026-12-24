@@ -19,7 +19,7 @@ first contact to the ledger. It is checked every night by the integrity checks i
 | Deliver | `studio` (Task Centre), `projects` (portfolio and support tickets), `works` |
 | Money | `billing` (invoices, credit notes), `payments`, `expenses`, `accounting` (ledger, reports) |
 | People | `hr`, `payroll`, `worktime` (attendance, breaks), `performance`, `careers` |
-| Run the business | `common` (search, My Day, notifications), `closeday`, `reports`, `desk` (BEE), `mcpconnect`, `administration`, `auth` |
+| Run the business | `common` (search, My Day, notifications), `signoff`, `teamday`, `reports`, `desk` (BEE), `mcpconnect`, `administration`, `auth` |
 
 ## Lead to cash
 

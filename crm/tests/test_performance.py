@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from crm.core import india
 from crm.models import (AuditLog, Client, Employee, FollowUp, Holiday, Lead, LeadActivity, LeadSource, LeaveRequest, LeaveType, Notification,
-                        Payment, SalesTarget, Shift, StaffDayStat, Task, WorkingDayException)
+                        Payment, SalesTarget, Shift, StaffDayStat, WorkingDayException, WorkTask)
 from crm.modules.leads import services as leads
 from crm.modules.performance import jobs, metrics
 from crm.modules.worktime import services as wt
@@ -286,13 +286,17 @@ class MetricTests(PerfCase):
         self.assertEqual((r['calls'], r['calls_connected'], r['call_minutes'], r['meetings'], r['messages'], r['notes']), (2, 1, 7, 1, 1, 1))
 
     def test_tasks(self):
-        from crm.modules.projects import services as ps
-        proj = ps.create_project(self.u['pm'], client=self.client_obj, name='Store', manager=self.u['pm'], start_date=date(2026, 10, 1),
-                                 due_date=date(2026, 12, 1))
-        Task.objects.create(project=proj, title='a', assignee=self.s, due_date=date(2026, 10, 8), status='done', completed_at=at(9, day=date(2026, 10, 8)), created_by=self.u['pm'])
-        Task.objects.create(project=proj, title='b', assignee=self.s, due_date=date(2026, 10, 8), status='done', completed_at=at(9, day=date(2026, 10, 10)), created_by=self.u['pm'])
-        Task.objects.create(project=proj, title='c', assignee=self.s, due_date=date(2026, 10, 9), status='todo', created_by=self.u['pm'])
-        Task.objects.create(project=proj, title='d', assignee=self.s, due_date=date(2026, 10, 9), status='cancelled', created_by=self.u['pm'])
+        from crm.modules.studio import services as studio
+
+        def task(title, deadline, status, changed=None):
+            t = studio.create_requirement(client=None, actor=self.u['owner'], category='other', title=title, description='Internal work',
+                                          needs_approval=False, assignee=self.s).tasks.get()
+            WorkTask.objects.filter(pk=t.pk).update(deadline=deadline, status=status, status_changed_at=changed or at(9, day=deadline))
+
+        task('a', date(2026, 10, 8), 'approved', at(9, day=date(2026, 10, 8)))         # on time
+        task('b', date(2026, 10, 8), 'delivered', at(9, day=date(2026, 10, 10)))       # late
+        task('c', date(2026, 10, 9), 'editing')                                         # still open past its deadline
+        task('d', date(2026, 10, 9), 'cancelled')
         r = metrics.compute([self.s.pk], OCT)
         self.assertEqual((r['tasks'], r['tasks_done'], r['tasks_late'], r['tasks_overdue'], r['tasks_cancelled']), (3, 2, 1, 1, 1))
 

@@ -47,7 +47,7 @@ STATUS_COLORS = {
     'accepted': 'green', 'converted': 'green', 'done': 'green', 'completed': 'green', 'processed': 'green',
     'succeeded': 'green', 'delivered': 'green', 'matched': 'green', 'posted': 'green', 'resolved': 'green',
     'claimed': 'green', 'merged': 'green', 'imported': 'green', 'recorded': 'green', 'holiday': 'grey',
-    'not_duplicate': 'grey',
+    'not_duplicate': 'grey', 'passed': 'green', 'returned': 'amber', 'missed': 'red',
     # failure / negative
     'failed': 'red', 'rejected': 'red', 'lost': 'red', 'cancelled': 'red', 'void': 'red', 'terminated': 'red',
     'bounced': 'red', 'absent': 'red', 'written_off': 'red', 'abandoned': 'red',

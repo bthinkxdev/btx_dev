@@ -109,16 +109,13 @@ class CompanySettings(Versioned):
     leave_cuts_pay = models.BooleanField('An approved leave day cuts one day of pay', default=True,
                                          help_text='One day of pay is the monthly salary divided by the working days (Monday to Friday, less holidays) of that month.')
 
-    # Close Day: the end-of-day gate for sales people (soft for the first week, then hard).
-    closeday_mode = models.CharField('Close Day', max_length=6, default='off', choices=[
-        ('off', 'Off'), ('soft', 'Soft launch (warn, never block)'), ('hard', 'On (must close the day to sign out)')])
-    closeday_soft_started_on = models.DateField(null=True, blank=True, editable=False)
-    closeday_soft_days = models.PositiveSmallIntegerField('Soft launch length (days)', default=7)
-    closeday_evidence_min = models.PositiveSmallIntegerField(
-        'Screenshots needed when every follow-up was moved', default=2,
-        help_text='If someone moved all the follow-ups due today to other days, they must upload this many call or chat screenshots.')
-    closeday_new_lead_days = models.PositiveSmallIntegerField(
-        'Untouched new leads that block closing (assigned in the last N days)', default=2)
+    # End-of-day sign-off: staff ask their manager to sign off their day before they can sign out.
+    signoff_required = models.BooleanField('Staff need a sign-off to sign out', default=False,
+                                           help_text='Everyone whose time is tracked asks their manager to sign off the day.')
+    signoff_escalate_minutes = models.PositiveSmallIntegerField('Send a waiting sign-off up a level after (minutes)', default=30)
+    signoff_new_lead_days = models.PositiveSmallIntegerField(
+        'New leads to show as not contacted (assigned in the last N days)', default=2,
+        help_text="Shown to the manager on a salesperson's sign-off.")
     lost_approval_threshold = MoneyField(default=Decimal('100000.00'))
     win_back_days = models.PositiveIntegerField(default=90)
 

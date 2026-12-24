@@ -18,14 +18,18 @@ from .base import USER, MoneyField, TimeStamped
 # What kind of work a requirement and its tasks are. Each category can have its own brief fields and number series.
 CATEGORIES = [
     ('photo_edit', 'Photo editing'), ('creative', 'Creative design'), ('video', 'Video'), ('advertisement', 'Advertising'),
-    ('website', 'Website'), ('campaign', 'Campaign'), ('meeting', 'Meeting'), ('other', 'Other'),
+    ('website', 'Website'), ('campaign', 'Campaign'), ('development', 'Development'), ('bug', 'Bug'), ('qa', 'QA / testing'),
+    ('meeting', 'Meeting'), ('other', 'Other'),
 ]
 CATEGORY_LABELS = dict(CATEGORIES)
-# What a client may ask for themselves, and what can have a brief, a package or a quality check. A meeting is the team's own.
-CLIENT_CATEGORIES = [c for c in CATEGORIES if c[0] != 'meeting']
+# The team's own engineering work. Never asked for by a client; a bug uses the task's priority as its severity.
+ENGINEERING = ('development', 'bug', 'qa')
+# What a client may ask for themselves, and what can have a brief, a package or a quality check. Meetings and engineering are the team's own.
+CLIENT_CATEGORIES = [c for c in CATEGORIES if c[0] != 'meeting' and c[0] not in ENGINEERING]
 # What to call one piece of work in a sentence. A client with a video must never read about their 'photo'. Each takes a plain 's'.
 NOUNS = {'photo_edit': 'photo', 'creative': 'design', 'video': 'video', 'advertisement': 'ad', 'website': 'website update',
-         'campaign': 'campaign', 'meeting': 'meeting', 'other': 'request'}
+         'campaign': 'campaign', 'development': 'development task', 'bug': 'bug', 'qa': 'test', 'meeting': 'meeting', 'other': 'request'}
+TEST_RESULTS = [('passed', 'Passed'), ('failed', 'Failed'), ('blocked', 'Blocked')]
 
 # ---- the statuses. Order is the normal journey of a task.
 STATUSES = [
@@ -202,6 +206,7 @@ class WorkTask(TimeStamped):
     archived_at = models.DateTimeField(null=True, blank=True, db_index=True)
     archived_by = models.ForeignKey(USER, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
     archive_reason = models.CharField(max_length=300, blank=True)
+    test_result = models.CharField(max_length=8, choices=TEST_RESULTS, blank=True, help_text='A QA task: the latest test run.')
 
     class Meta:
         ordering = ['-id']

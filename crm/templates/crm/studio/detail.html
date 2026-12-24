@@ -201,6 +201,7 @@
         {% if task.assignee %}{% if task.assigned_by %}<div class="flex justify-between gap-3"><dt class="dl-label">Given by</dt><dd class="dl-value">{{ task.assigned_by|uname }}</dd></div>{% endif %}
         <div class="flex justify-between gap-3"><dt class="dl-label">Opened</dt><dd class="dl-value">{% if opened_at %}{{ opened_at|dt }}{% else %}<span class="text-warning-600">Not opened yet</span>{% endif %}</dd></div>{% endif %}
         <div class="flex justify-between gap-3"><dt class="dl-label">Coordinator</dt><dd class="dl-value">{% if task.coordinator %}{{ task.coordinator|uname }}{% elif task.client_id %}{{ task.client.owner|uname }}{% endif %}</dd></div>
+        {% if task.category == 'qa' %}<div class="flex justify-between gap-3"><dt class="dl-label">Test result</dt><dd class="dl-value">{% if task.test_result %}{% badge task.test_result task.get_test_result_display %}{% else %}<span class="text-gray-500">Not tested yet</span>{% endif %}{% if task.is_active and can_record_test %} <button type="button" class="btn-link ml-2 text-theme-xs" @click="$store.modal.show('test')">Record test result</button>{% endif %}</dd></div>{% endif %}
         {% if task.is_meeting and task.meeting_at %}<div class="flex justify-between gap-3"><dt class="dl-label">When</dt><dd class="dl-value">{{ task.meeting_at|dt }}</dd></div>
         {% if task.meeting_place %}<div class="flex justify-between gap-3"><dt class="dl-label">Where</dt><dd class="dl-value break-all">{{ task.meeting_place }}</dd></div>{% endif %}{% endif %}
         <div class="flex justify-between gap-3"><dt class="dl-label">Supervisor approval</dt><dd class="dl-value">{% if task.needs_approval %}Needed{% else %}Not needed{% endif %}</dd></div>
@@ -505,6 +506,17 @@
       <div><label class="form-label" for="mt-pl">Place or link</label><input id="mt-pl" name="meeting_place" value="{{ task.meeting_place }}" class="form-input" maxlength="300"></div>
     </div>
     {% include "crm/components/modal_actions.html" with label="Save" loading="Saving…" %}</form>
+{% include "crm/components/modal_end.html" %}
+{% endif %}
+
+{% if task.category == 'qa' and can_record_test %}
+{% include "crm/components/modal_start.html" with id="test" title="Record the test result" subtitle="The coordinator and the person on the task are told. Every run stays in the history." %}
+  <form method="post" action="{% url 'crm:studio_action' task.pk 'test' %}" novalidate>{% csrf_token %}{% idem %}
+    <fieldset class="space-y-2"><legend class="form-label">Result</legend>
+      {% for k, l in test_results %}<label class="flex items-center gap-2 text-theme-sm"><input type="radio" name="result" value="{{ k }}" required {% if forloop.first %}checked{% endif %}> {{ l }}</label>{% endfor %}
+    </fieldset>
+    <div class="mt-4"><label class="form-label" for="qa-note">What was tested, and what failed (needed unless it passed)</label><textarea id="qa-note" name="note" rows="3" class="form-textarea" maxlength="1000"></textarea></div>
+    {% include "crm/components/modal_actions.html" with label="Record" loading="Saving…" %}</form>
 {% include "crm/components/modal_end.html" %}
 {% endif %}
 

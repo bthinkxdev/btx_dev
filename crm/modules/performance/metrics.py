@@ -25,8 +25,11 @@ from django.utils import timezone
 from crm.core import attribution, india
 from crm.core.money import ZERO
 from crm.models import (Attendance, Client, Deliverable, Employee, FollowUp, Lead, LeadActivity, LeaveRequest, Payment, Quotation,
-                        SalesTarget, StaffDayStat, Task, Team, UserProfile, WorkPeriod)
+                        SalesTarget, StaffDayStat, Team, UserProfile, WorkPeriod, WorkTask)
 from crm.models.leads import OPEN_STAGES, STAGES
+from crm.models.work import ACTIVE
+
+FINISHED = ('approved', 'scheduled', 'delivered')       # a Task Centre task that is done
 
 FIRST_RESPONSE_OK_MINUTES = 60
 ON_TIME_GRACE = timedelta(hours=1)
@@ -282,13 +285,13 @@ def compute(uids, p: Period, now: datetime | None = None, team_ids=()) -> dict:
     m['fu_compliance'] = _pct(m['fu_on_time'], m['fu_due'])
 
     # --- tasks and deliverables
-    tasks = Task.objects.filter(assignee_id__in=uids, due_date__gte=p.start, due_date__lte=p.end)
+    tasks = WorkTask.objects.filter(assignee_id__in=uids, deadline__gte=p.start, deadline__lte=p.end, archived_at__isnull=True)
+    finished = tasks.filter(status__in=FINISHED)
     m['tasks'] = tasks.exclude(status='cancelled').count()
-    m['tasks_done'] = tasks.filter(status='done').count()
-    m['tasks_overdue'] = tasks.exclude(status__in=['done', 'cancelled']).filter(due_date__lt=today).count()
+    m['tasks_done'] = finished.count()
+    m['tasks_overdue'] = tasks.filter(status__in=ACTIVE, deadline__lt=today).count()
     m['tasks_cancelled'] = tasks.filter(status='cancelled').count()
-    m['tasks_late'] = sum(1 for t in tasks.filter(status='done', completed_at__isnull=False).only('due_date', 'completed_at')
-                          if timezone.localtime(t.completed_at).date() > t.due_date)
+    m['tasks_late'] = sum(1 for t in finished.only('deadline', 'status_changed_at') if timezone.localtime(t.status_changed_at).date() > t.deadline)
     dl = Deliverable.objects.filter(assignee_id__in=uids, due_date__gte=p.start, due_date__lte=p.end).exclude(status='cancelled')
     m['dl'] = dl.count()
     delivered = dl.filter(status='delivered')

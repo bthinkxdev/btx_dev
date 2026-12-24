@@ -78,12 +78,14 @@
 {% block content %}
 <div class="md-grid" x-data="{ tab: '{{ first_tab }}' }">
   <div class="md-col">
-    {% if closeday %}
+    {% if signoff_reviewer %}
     <div class="md-card">
       <div class="md-row">
-        <p class="md-name">Today: {{ closeday.due_total }} follow-up(s) due, {{ closeday.done }} done, {{ closeday.moved }} moved{% if closeday.blockers %}, <span class="text-error-600">{{ closeday.blockers }} left before you can close the day</span>{% else %}. <span class="text-success-600">Nothing left. You can close the day.</span>{% endif %}</p>
-        <span class="md-sub">{% if closeday_mode == 'soft' %}Practice week: nothing blocks you yet, but it is recorded.{% else %}You need to close the day before you sign out.{% endif %}</span>
-        <div class="md-acts"><a href="{% url 'crm:close_day' %}" class="md-act{% if not closeday.blockers %} md-main{% endif %}">Close day</a></div>
+        {% if not signoff %}<p class="md-name">End of day: ask {{ signoff_reviewer|uname }} to sign off your day before you sign out.</p>
+        {% elif signoff.status == 'requested' %}<p class="md-name">Your sign-off is waiting for {{ signoff.reviewer|uname }}.</p>
+        {% elif signoff.status == 'returned' %}<p class="md-name text-error-600">Your sign-off was returned. Fix what was asked and request it again.</p>
+        {% else %}<p class="md-name text-success-600">Your day is signed off.</p>{% endif %}
+        <div class="md-acts"><a href="{% url 'crm:my_signoff' %}" class="md-act{% if not signoff or signoff.status == 'returned' %} md-main{% endif %}">{% if not signoff or signoff.status == 'returned' %}Request sign-off{% else %}Open{% endif %}</a></div>
       </div>
     </div>
     {% endif %}

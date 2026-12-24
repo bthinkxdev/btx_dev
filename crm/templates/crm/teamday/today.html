@@ -1,0 +1,100 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}Team today{% endblock %}
+{% block page_header %}
+<div class="mb-5 flex flex-wrap items-start justify-between gap-3">
+  <div>
+    <h1 class="page-title">Team today</h1>
+    <p class="muted mt-1">{{ day|d }}{% if not is_today %} · an earlier day{% endif %}</p>
+  </div>
+  <div class="flex flex-wrap items-center gap-2">
+    <form method="get" class="flex items-center gap-2">
+      <input type="date" name="day" value="{{ day|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" class="form-input h-9" onchange="this.form.submit()" aria-label="Day">
+    </form>
+    <a class="btn btn-secondary btn-sm" href="{% url 'crm:signoff_queue' %}">{% icon 'check' 16 %} Sign-offs{% if waiting %} ({{ waiting|length }}){% endif %}</a>
+    <a class="btn btn-primary btn-sm" href="{% url 'crm:team_report' %}?day={{ day|date:'Y-m-d' }}">{% icon 'send' 16 %} Daily report{% if report.is_sent %} · sent{% endif %}</a>
+  </div>
+</div>
+{% endblock %}
+{% block content %}
+{% if waiting %}
+<div class="card mb-5 border-warning-300 dark:border-warning-500/40"><div class="card-body">
+  <h2 class="mb-2 text-base font-semibold text-gray-800 dark:text-white/90">Waiting for your sign-off: {{ waiting|length }}</h2>
+  <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+  {% for s in waiting %}<li class="flex flex-wrap items-center justify-between gap-3 py-2">
+    <span><span class="font-medium text-gray-800 dark:text-white/90">{{ s.user|uname }}</span>
+      <span class="text-theme-xs text-gray-500"> · asked at {{ s.requested_at|tm }} ({{ s.requested_at|ago }})</span></span>
+    <a class="btn btn-primary btn-sm" href="{% url 'crm:signoff_detail' s.pk %}">Review</a></li>{% endfor %}
+  </ul>
+</div></div>
+{% endif %}
+
+<div class="grid gap-5 lg:grid-cols-2" x-data="teamChecklist()">
+{% for sec in sections %}
+  <div class="card"><div class="card-body">
+    <div class="mb-3 flex items-baseline justify-between gap-3">
+      <h2 class="text-base font-semibold text-gray-800 dark:text-white/90">{{ sec.letter }}. {{ sec.title }}</h2>
+      <span class="text-theme-xs text-gray-500">{{ sec.when }} · <span x-text="count('{{ sec.letter }}', {{ sec.done }})">{{ sec.done }}</span>/{{ sec.total }}</span>
+    </div>
+    <ul class="space-y-2">
+    {% for it in sec.items %}<li class="flex items-start gap-3">
+      <input type="checkbox" class="mt-1 h-4 w-4 shrink-0 rounded border-gray-300" id="ck-{{ it.key }}" {% if it.ticked_at %}checked{% endif %}
+             {% if not is_today %}disabled{% endif %} data-sec="{{ sec.letter }}" @change="toggle($event, '{{ it.key }}')">
+      <label for="ck-{{ it.key }}" class="flex-1 text-theme-sm text-gray-700 dark:text-gray-300">{{ it.text }}
+        <span class="block text-theme-xs text-gray-400" x-ref="at_{{ it.key }}">{% if it.ticked_at %}Done at {{ it.ticked_at|tm }}{% endif %}</span></label>
+      {% if it.figure %}<a href="{{ it.figure.url|default:'#' }}" class="shrink-0 text-right" title="{{ it.figure.sub }}">
+        <span class="block text-theme-sm font-semibold {% if it.figure.tone == 'red' %}text-error-600{% elif it.figure.tone == 'amber' %}text-warning-600{% elif it.figure.tone == 'green' %}text-success-600{% else %}text-gray-800 dark:text-white/90{% endif %}">{{ it.figure.value }}</span>
+        <span class="block max-w-[11rem] text-theme-xs text-gray-500">{{ it.figure.sub }}</span></a>{% endif %}
+    </li>{% endfor %}
+    </ul>
+  </div></div>
+{% endfor %}
+</div>
+
+<div class="card mt-5" id="people"><div class="card-body">
+  <h2 class="mb-3 text-base font-semibold text-gray-800 dark:text-white/90">People</h2>
+  {% if groups %}
+  {% for dept, rows in groups.items %}
+  <h3 class="mb-2 mt-4 text-theme-sm font-semibold uppercase tracking-wide text-gray-500 first:mt-0">{{ dept }}</h3>
+  <div class="table-wrap"><table class="data-table responsive-cards"><thead><tr>
+    <th class="th">Person</th><th class="th">Day</th><th class="th">Tasks</th><th class="th">Sales</th><th class="th">Sign-off</th></tr></thead>
+  <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+  {% for r in rows %}<tr>
+    <td class="td" data-label="Person"><a class="font-medium text-gray-800 hover:text-brand-600 dark:text-white/90" href="{% url 'crm:person_time' r.user.pk %}">{{ r.user|uname }}</a></td>
+    <td class="td" data-label="Day">
+      {% if r.state == 'working' %}{% badge 'working' 'Working' 'green' %}{% elif r.state == 'break' %}{% badge 'break' 'On a break' 'amber' %}{% elif r.state == 'off' %}{% badge 'off' 'Signed out' 'grey' %}{% else %}<span class="text-gray-500">Not in</span>{% endif %}
+      {% if r.in %}<span class="block text-theme-xs text-gray-500">{{ r.in }}{% if r.out %}–{{ r.out }}{% endif %} · {{ r.worked }}</span>{% endif %}
+    </td>
+    <td class="td" data-label="Tasks">{{ r.tasks.done }} finished · {{ r.tasks.open }} open{% if r.tasks.overdue %} · <span class="text-error-600">{{ r.tasks.overdue }} late</span>{% endif %}</td>
+    <td class="td" data-label="Sales">{% if r.sales %}{{ r.sales.calls }} calls · {{ r.sales.fu_done }} follow-ups · {{ r.sales.won }} won{% if r.sales.fu_due_now %} · <span class="text-warning-600">{{ r.sales.fu_due_now }} due</span>{% endif %}{% else %}<span class="text-gray-400">—</span>{% endif %}</td>
+    <td class="td" data-label="Sign-off">
+      {% if r.signoff %}<a href="{% url 'crm:signoff_detail' r.signoff.pk %}">{% badge r.signoff_status r.signoff_label %}</a>{% elif r.in %}<span class="text-gray-500">{{ r.signoff_label }}</span>{% else %}—{% endif %}
+    </td>
+  </tr>{% endfor %}
+  </tbody></table></div>
+  {% endfor %}
+  {% else %}<p class="muted">Nobody reports to you.</p>{% endif %}
+</div></div>
+
+<script>
+function teamChecklist() {
+  return {
+    delta: {},
+    count(sec, base) { return base + (this.delta[sec] || 0); },
+    toggle(ev, key) {
+      const box = ev.target, on = box.checked, sec = box.dataset.sec;
+      const body = new FormData();
+      body.append('item', key); body.append('on', on ? '1' : '0'); body.append('day', '{{ day|date:"Y-m-d" }}');
+      fetch('{% url "crm:team_tick" %}', { method: 'POST', body: body, credentials: 'same-origin',
+        headers: { 'X-CSRFToken': '{{ csrf_token }}', 'X-Requested-With': 'fetch' } })
+        .then(r => r.json())
+        .then(d => {
+          if (!d.ok) { box.checked = !on; return; }
+          this.delta[sec] = (this.delta[sec] || 0) + (on ? 1 : -1);
+          this.$refs['at_' + key].textContent = d.at ? 'Done at ' + d.at : '';
+        })
+        .catch(() => { box.checked = !on; });
+    },
+  };
+}
+</script>
+{% endblock %}

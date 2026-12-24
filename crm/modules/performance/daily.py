@@ -24,6 +24,8 @@ from crm.models import DailyReport
 logger = logging.getLogger('crm.dailyreport')
 
 SALES_ROLES = ('sales_executive', 'sales_manager', 'telecaller')
+# A Task Centre task leaves the person's hands when it moves to one of these: sent for review, approved or delivered.
+HANDED_ON = ('internal_review', 'supervisor_review', 'client_review', 'approved', 'scheduled', 'delivered')
 ON_TIME_GRACE = timedelta(hours=1)
 ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 TOKEN_SALT = 'crm-daily-report'
@@ -54,7 +56,8 @@ def _names(items, limit: int = MAX_NAMES) -> str:
 # ---------------------------------------------------------------- the numbers
 
 def build(user, day: date, now: datetime | None = None) -> dict:
-    from crm.models import (Client, Deliverable, DeliverableAsset, FollowUp, Lead, LeadActivity, Quotation, Task)
+    from crm.models import Client, Deliverable, DeliverableAsset, FollowUp, Lead, LeadActivity, Quotation, WorkTask
+    from crm.models.work import ACTIVE
     from crm.modules.worktime import services as wt
     from crm.models.leads import OPEN_STAGES
     now = now or timezone.now()
@@ -98,13 +101,12 @@ def build(user, day: date, now: datetime | None = None) -> dict:
             'clients': onboarded.count(), 'client_names': [c.display_name for c in onboarded[:5]],
             'open_leads': openq.count(), 'open_value': str(openq.aggregate(v=Sum('value'))['v'] or ZERO),
         }
-    if d['sales']:
-        from crm.modules.closeday import services as closeday
-        d['close_day'] = closeday.report_block(user, day)
-    tasks_done = Task.objects.filter(assignee=user, status='done', completed_at__gte=s, completed_at__lt=e).select_related('project')
+    mine = WorkTask.objects.filter(assignee=user, archived_at__isnull=True)
+    handed = mine.filter(status__in=HANDED_ON, status_changed_at__gte=s, status_changed_at__lt=e)
     d['tasks'] = {
-        'done': tasks_done.count(), 'titles': [t.title for t in tasks_done[:5]], 'projects': sorted({t.project.name for t in tasks_done}),
-        'overdue': Task.objects.filter(assignee=user).exclude(status__in=['done', 'cancelled']).filter(due_date__lt=day + timedelta(days=1)).count(),
+        'done': handed.count(), 'titles': [f'{t.number} {t.title}' for t in handed[:5]],
+        'open': mine.filter(status__in=ACTIVE).count(),
+        'overdue': mine.filter(status__in=ACTIVE, deadline__lt=day).count(),
     }
     delivered = Deliverable.objects.filter(delivered_by=user, delivered_at__gte=s, delivered_at__lt=e).select_related('client')
     kinds_done: dict[str, int] = {}
@@ -152,19 +154,11 @@ def render(d: dict) -> str:
         if s['clients']:
             out.append(f"Clients onboarded: {s['clients']} ({_names(s['client_names'])})")
         out.append(f"Pipeline: {s['open_leads']} open leads, {_money(Decimal(s['open_value']))}")
-        c = d.get('close_day')
-        if c:
-            label = {'closed': 'Closed', 'forced': 'Closed with items left', 'override': 'Closed by a manager', 'missed': 'Not closed'}[c['status']]
-            out.append(f"Close day: {label} at {c['closed_at']} | Due today {c['due']}: {c['done']} done, {c['moved']} moved"
-                       + (f", {c['left']} left" if c['left'] else '') + (f" | Screenshots {c['screenshots']}" if c['screenshots'] else ''))
     k = d['tasks']
-    if k['done'] or k['overdue']:
-        line = f"Tasks done: {k['done']}" + (f" ({_names(k['titles'])})" if k['titles'] else '')
-        if k['projects']:
-            line += f" | Projects: {_names(k['projects'])}"
-        if k['overdue']:
-            line += f" | Overdue {k['overdue']}"
-        out += ['', 'PROJECTS AND TASKS', line]
+    if k['done'] or k['open']:
+        line = f"Finished or sent for review: {k['done']}" + (f" ({_names(k['titles'])})" if k['titles'] else '')
+        line += f" | Open {k['open']}" + (f" | Overdue {k['overdue']}" if k['overdue'] else '')
+        out += ['', 'TASKS', line]
     q = d['deliverables']
     if q['delivered'] or q['pending'] or q['files'] or q['missed']:
         kinds = ', '.join(f'{n} {name}' for name, n in sorted(q['by_kind'].items(), key=lambda kv: (-kv[1], kv[0])))

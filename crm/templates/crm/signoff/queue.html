@@ -1,0 +1,47 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}Sign-offs{% endblock %}
+{% block page_header %}
+<div class="mb-5 flex flex-wrap items-start justify-between gap-3">
+  <div>
+    <h1 class="page-title">Sign-offs</h1>
+    <p class="muted mt-1">{{ day|d }}. Everyone asks for their day to be signed off before they sign out.</p>
+  </div>
+  <a class="btn btn-secondary btn-sm" href="{% url 'crm:team_today' %}">{% icon 'eye' 16 %} Team today</a>
+</div>
+{% endblock %}
+{% block content %}
+<div class="card mb-5"><div class="card-body">
+  <h2 class="mb-3 text-base font-semibold text-gray-800 dark:text-white/90">Waiting for you{% if waiting %}: {{ waiting|length }}{% endif %}</h2>
+  {% if waiting %}
+  <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+  {% for s in waiting %}<li class="flex flex-wrap items-center justify-between gap-3 py-3">
+    <span><span class="font-medium text-gray-800 dark:text-white/90">{{ s.user|uname }}</span>
+      <span class="block text-theme-xs text-gray-500">{% if s.day != day %}{{ s.day|d }} · {% endif %}asked at {{ s.requested_at|tm }} ({{ s.requested_at|ago }}){% if s.reviewer_id != request.user.pk %} · sent to {{ s.reviewer|uname }}{% endif %}</span></span>
+    <a class="btn btn-primary btn-sm" href="{% url 'crm:signoff_detail' s.pk %}">Review</a></li>{% endfor %}
+  </ul>
+  {% else %}<p class="muted">Nothing is waiting.</p>{% endif %}
+</div></div>
+
+<div class="card mb-5"><div class="card-body">
+  <h2 class="mb-3 text-base font-semibold text-gray-800 dark:text-white/90">Today</h2>
+  {% if rows %}
+  <div class="table-wrap"><table class="data-table responsive-cards"><thead><tr><th class="th">Person</th><th class="th">Worked</th><th class="th">Sign-off</th><th class="th"></th></tr></thead><tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+  {% for row in rows %}<tr>
+    <td class="td" data-label="Person"><span class="font-medium text-gray-800 dark:text-white/90">{{ row.user|uname }}</span></td>
+    <td class="td" data-label="Worked">{% if row.time %}{{ row.time.worked_text }}{% if row.time.state == 'working' %} · working{% elif row.time.state == 'break' %} · on a break{% endif %}{% else %}<span class="text-gray-500">Not in</span>{% endif %}</td>
+    <td class="td" data-label="Sign-off">{% if row.s %}{% badge row.s.status row.s.get_status_display %}{% elif row.time %}<span class="text-gray-500">Not asked yet</span>{% else %}—{% endif %}</td>
+    <td class="td text-right">{% if row.s %}<a class="btn btn-secondary btn-sm" href="{% url 'crm:signoff_detail' row.s.pk %}">Open</a>{% endif %}</td>
+  </tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<p class="muted">Nobody reports to you.</p>{% endif %}
+</div></div>
+
+{% if earlier %}
+<div class="card"><div class="card-body">
+  <h2 class="mb-3 text-base font-semibold text-gray-800 dark:text-white/90">Earlier days not signed off</h2>
+  <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+  {% for s in earlier %}<li class="flex flex-wrap items-center justify-between gap-3 py-2 text-theme-sm"><span>{{ s.day|d }} · {{ s.user|uname }}</span><span>{% badge s.status s.get_status_display %} <a class="btn-link ml-2" href="{% url 'crm:signoff_detail' s.pk %}">Open</a></span></li>{% endfor %}
+  </ul>
+</div></div>
+{% endif %}
+{% endblock %}

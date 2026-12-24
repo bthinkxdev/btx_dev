@@ -31,7 +31,7 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
 from crm.core import audit
 from crm.core.views import _csv_safe
-from crm.models import (ApprovalRequest, Attachment, ChatSession, Client, CommissionEntry, ContactIntent, DayEvidence,
+from crm.models import (ApprovalRequest, Attachment, ChatSession, Client, CommissionEntry, ContactIntent,
                         DeskAction, DuplicateCandidate, FollowUp, Lead, LeadActivity, LeadAssignment, LeadInbox,
                         LeadSource, Notification, Project, Quotation, StageHistory, WebinarLead)
 from crm.modules.leads import services as lead_services
@@ -72,7 +72,6 @@ def records(ids):
         ('follow-ups', FollowUp.objects.filter(lead__in=ids)),
         ('stage changes', StageHistory.objects.filter(lead__in=ids)),
         ('assignments', LeadAssignment.objects.filter(lead__in=ids)),
-        ('Close Day screenshots', DayEvidence.objects.filter(lead__in=ids)),
         ('call and WhatsApp clicks', ContactIntent.objects.filter(lead__in=ids)),
         ('approval requests', ApprovalRequest.objects.filter(**on_lead)),
         ('attachments', Attachment.objects.filter(**on_lead)),

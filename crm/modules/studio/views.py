@@ -19,7 +19,7 @@ from crm.core import audit, india, permissions
 from crm.core.views import Filter, ListPage, get_scoped, staff_required
 from crm.models import (OperationalException, QaItem, WorkApproval, BriefField, Client, ClientAccess, WorkNote, WorkPackage, WorkTask, Requirement, WorkVersion, WorkVoice)
 from crm.models.operations import WORK_EXCEPTIONS
-from crm.models.work import ACTIVE, CATEGORIES, CLIENT_CATEGORIES, CLIENT_LABELS, FIELD_KINDS, PRIORITIES, SOURCES, STATUSES, VERSION_KINDS
+from crm.models.work import ACTIVE, CATEGORIES, CLIENT_CATEGORIES, CLIENT_LABELS, FIELD_KINDS, PRIORITIES, SOURCES, STATUSES, TEST_RESULTS, VERSION_KINDS
 
 from . import ads, briefs, monthly, packages, release
 from . import services as svc
@@ -286,7 +286,8 @@ def mine_live(request):
 # ---------------------------------------------------------------- creating a task: one form, whatever the task is
 
 TASK_TYPES = [('other', 'General'), ('photo_edit', 'Photo editing'), ('creative', 'Design'), ('video', 'Video'),
-              ('advertisement', 'Ads'), ('website', 'Website'), ('campaign', 'Campaign'), ('meeting', 'Meeting')]
+              ('advertisement', 'Ads'), ('website', 'Website'), ('campaign', 'Campaign'), ('development', 'Development'), ('bug', 'Bug'),
+              ('qa', 'QA / testing'), ('meeting', 'Meeting')]
 
 
 def _task_form(request, *, category='other', values=None, error='') -> dict:
@@ -660,6 +661,7 @@ def detail(request, pk):
         'can_coord': 'C' in kinds, 'is_editor': 'E' in kinds, 'is_owner_client': 'K' in kinds,
         'can_assign': 'C' in kinds and permissions.has_perm(u, MODULE, 'assign'),
         'editors': svc.assignable(u, task) if 'C' in kinds else [], 'assignee_label': svc.assignee_label(task.category, internal=internal),
+        'can_record_test': bool(kinds & {'C', 'E'}), 'test_results': TEST_RESULTS,
         'share_text': '' if client_view else svc.share_message(task, request.build_absolute_uri(svc.url_for(task))),
         'priorities': PRIORITIES, 'version_kinds': VERSION_KINDS,
         'is_supervisor': 'S' in kinds, 'notes': notes, 'replaced_ids': replaced_ids, 'note_kinds': svc.writable_note_kinds(u, task),
@@ -920,6 +922,11 @@ def _act_meeting(request, a):
     return 'Meeting updated.'
 
 
+def _act_test(request, a):
+    svc.record_test_result(a, request.user, request.POST.get('result', ''), request.POST.get('note', ''))
+    return 'Test result recorded.'
+
+
 def _act_approval_rule(on):
     def run(request, a):
         svc.set_needs_approval(a, request.user, on)
@@ -1124,6 +1131,7 @@ ACTIONS = {
     'complete': _act_simple('approved', 'Completed.'),
     'finish': _act_finish,
     'meeting': _act_meeting,
+    'test': _act_test,
     'approval_on': _act_approval_rule(True),
     'approval_off': _act_approval_rule(False),
     'changes': _act_simple('changes_internal', 'Sent back for changes.'),

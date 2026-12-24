@@ -152,10 +152,12 @@ SPECIALIST_ROLES = {
     'advertisement': ('ads_expert', STAFF_ROLE),
     'campaign': ('ads_expert', STAFF_ROLE),
     'website': ('creative_specialist', 'ads_expert', STAFF_ROLE),
+    'development': (STAFF_ROLE,), 'bug': (STAFF_ROLE,), 'qa': (STAFF_ROLE,),
     'other': ('creative_specialist', 'ads_expert', STAFF_ROLE),
 }
 ASSIGNEE_LABELS = {'photo_edit': 'Editor', 'creative': 'Designer', 'video': 'Designer', 'advertisement': 'Ads expert',
-                   'campaign': 'Ads expert', 'website': 'Specialist', 'meeting': 'Person', 'other': 'Specialist'}
+                   'campaign': 'Ads expert', 'website': 'Specialist', 'development': 'Developer', 'bug': 'Developer', 'qa': 'Tester',
+                   'meeting': 'Person', 'other': 'Specialist'}
 CATEGORY_LABELS = dict(CATEGORIES)
 
 
@@ -277,7 +279,7 @@ def tasks_for(user):
 
 # ---------------------------------------------------------------- my tasks: given to me, given out by me, waiting for my approval
 
-NO_PRODUCTION = ('photo_edit', 'meeting')     # the approved photo is the result; a meeting has nothing to hand over
+NO_PRODUCTION = ('photo_edit', 'meeting', 'development', 'bug', 'qa')   # the approved work is the result; nothing else to hand over
 
 
 def _has_production():
@@ -1080,6 +1082,31 @@ def set_meeting(task, actor, when, place: str) -> WorkTask:
         audit.log('work.meeting', a, actor=actor, changes={'when': str(when), 'place': place})
     if a.assignee_id:
         _tell([a.assignee], actor, f'The meeting {a.number} has changed', f'{a.title}. {new}.', a, ev, 'work_deadline')
+    return a
+
+
+def record_test_result(task, actor, result: str, note: str = '') -> WorkTask:
+    """A QA task: the outcome of the latest test run, by the tester or the coordinator. Each run is kept in the timeline."""
+    from crm.models.work import TEST_RESULTS
+    labels = dict(TEST_RESULTS)
+    note = (note or '').strip()[:1000]
+    with transaction.atomic():
+        a = _lock(task)
+        _need(actor, a, 'CE', 'test result')
+        if a.category != 'qa':
+            raise WorkError('Only a QA task has a test result.')
+        if result not in labels:
+            raise WorkError('Choose Passed, Failed or Blocked.')
+        if result != 'passed' and not note:
+            raise WorkError('Write what failed or what is blocking the test.')
+        a.test_result = result
+        a.save(update_fields=['test_result', 'updated_at'])
+        ev = _event(a.requirement, 'test_result', actor, f'{name_of(actor)} recorded the test: {labels[result]}.' + (f' {note}' if note else ''),
+                    task=a, field='test_result', new=result, reason=note)
+        audit.log('work.test_result', a, actor=actor, changes={'result': result})
+    people = [u for u in (a.coordinator, a.assignee) if u is not None and u.pk != actor.pk]
+    if people:
+        _tell(people, actor, f'{a.number} test: {labels[result]}', f'{a.title}.' + (f' {note}' if note else ''), a, ev, 'work_test')
     return a
 
 

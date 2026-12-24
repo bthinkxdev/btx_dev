@@ -15,7 +15,7 @@ from .base import USER
 
 START_SOURCES = [('login', 'Logged in'), ('resume', 'Back on another device'), ('day_start', 'New day')]
 END_REASONS = [('', 'Still working'), ('logout', 'Logged out'), ('idle', 'Signed out after 12 hours idle'),
-               ('day_end', 'Day ended'), ('admin', 'Closed by a manager')]
+               ('day_end', 'Day ended'), ('admin', 'Closed by a manager'), ('signoff', 'Signed off by the manager')]
 
 
 class WorkPeriod(models.Model):
@@ -58,7 +58,7 @@ class WorkPeriod(models.Model):
 
 class BreakPeriod(models.Model):
     ENDS = [('', 'On break'), ('back', 'Back to work'), ('logout', 'Logged out'), ('idle', 'Signed out after 12 hours idle'),
-            ('day_end', 'Day ended'), ('admin', 'Closed by a manager')]
+            ('day_end', 'Day ended'), ('admin', 'Closed by a manager'), ('signoff', 'Signed off by the manager')]
     period = models.ForeignKey(WorkPeriod, on_delete=models.CASCADE, related_name='breaks')
     started_at = models.DateTimeField()
     ended_at = models.DateTimeField(null=True, blank=True)

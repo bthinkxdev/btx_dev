@@ -50,10 +50,7 @@ def crm(request):
             ctx['pending_report'], ctx['pending_report_token'] = pending, daily.token_for(pending)
     except Exception:  # never let the clock break a page
         ctx['work'] = None
-    try:
-        from crm.modules.closeday import services as closeday
-        ctx['closeday_gate'] = company.closeday_mode != 'off' and closeday.applies_to(user)
-    except Exception:
-        ctx['closeday_gate'] = False
+    from crm.modules.signoff import services as signoff
+    ctx['signoff_gate'] = company.signoff_required and signoff.needs_request(user)
     ctx['gateway_test_mode'] = company.gateway_provider != 'none' and not company.gateway_live
     return ctx

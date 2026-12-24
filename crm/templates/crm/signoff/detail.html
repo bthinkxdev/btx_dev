@@ -1,0 +1,45 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}Sign-off: {{ s.user|uname }}{% endblock %}
+{% block page_header %}
+<div class="mb-5 flex flex-wrap items-start justify-between gap-3">
+  <div>
+    <h1 class="page-title">{{ s.user|uname }}: {{ s.day|d }}</h1>
+    <p class="muted mt-1">{% badge s.status s.get_status_display %}
+      {% if s.requested_at %}Asked at {{ s.requested_at|tm }}{% if s.reviewer %}, sent to {{ s.reviewer|uname }}{% endif %}.{% endif %}
+      {% if s.escalated_at %}Also sent up a level at {{ s.escalated_at|tm }}.{% endif %}
+      {% if s.decided_by %}{{ s.get_status_display }} by {{ s.decided_by|uname }} at {{ s.decided_at|tm }}.{% endif %}</p>
+  </div>
+  <a class="btn btn-secondary btn-sm" href="{% url 'crm:signoff_queue' %}">All sign-offs</a>
+</div>
+{% endblock %}
+{% block content %}
+{% if can_decide %}
+<div class="card mb-5"><div class="card-body" x-data="{ choice: 'approve' }">
+  <h2 class="mb-3 text-base font-semibold text-gray-800 dark:text-white/90">Your decision</h2>
+  <form method="post" action="{% url 'crm:signoff_decide' s.pk %}" novalidate>{% csrf_token %}{% idem %}
+    <div class="mb-3 flex flex-wrap gap-4 text-theme-sm">
+      <label class="flex items-center gap-2"><input type="radio" name="decision" value="approve" x-model="choice"> Approve: end the day at {{ s.requested_at|tm }} and sign them out</label>
+      <label class="flex items-center gap-2"><input type="radio" name="decision" value="return" x-model="choice"> Return: they fix it and ask again</label>
+    </div>
+    <label class="form-label" for="so-reason" x-text="choice === 'return' ? 'What needs fixing (they see this)' : 'Comment (optional)'">Comment (optional)</label>
+    <textarea id="so-reason" name="reason" rows="3" class="form-textarea" maxlength="4000" :required="choice === 'return'"></textarea>
+    <div class="mt-4"><button class="btn btn-primary" data-loading-text="Saving…" x-text="choice === 'return' ? 'Return to them' : 'Sign off the day'">Sign off the day</button></div>
+  </form>
+</div></div>
+{% endif %}
+
+{% if rounds %}
+<div class="card mb-5"><div class="card-body">
+  <h2 class="mb-3 text-base font-semibold text-gray-800 dark:text-white/90">What they wrote</h2>
+  {% include "crm/signoff/_rounds.html" %}
+</div></div>
+{% endif %}
+
+{% if r %}
+<h2 class="mb-1 text-base font-semibold text-gray-800 dark:text-white/90">Their day, as it was at {{ current.requested_at|tm }}</h2>
+<p class="muted mb-3">Open any task or lead to see it as it is now.</p>
+{% include "crm/signoff/_review.html" %}
+{% else %}
+<div class="card">{% include "crm/components/empty_state.html" with title="No request was made" text="This day was worked but nobody asked for a sign-off." icon="clock" %}</div>
+{% endif %}
+{% endblock %}

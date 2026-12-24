@@ -70,10 +70,10 @@ def my_day(request):
         ctx['first_tab'] = 'today' if ctx['today_count'] else 'overdue' if ctx['overdue_count'] else 'new' if ctx['waiting_count'] else 'today'
     elif 'collect' in ctx:
         ctx['first_tab'] = 'collect'
-    from crm.modules.closeday import services as closeday
-    if closeday.applies_to(u) and closeday.mode() != 'off':
-        ctx['closeday'] = closeday.gate(u)
-        ctx['closeday_mode'] = closeday.mode()
+    from crm.modules.signoff import services as signoff
+    if signoff.required() and signoff.applies_to(u):
+        ctx['signoff'] = signoff.today_for(u)
+        ctx['signoff_reviewer'] = signoff.reviewer_for(u, today)
     if permissions.has_perm(u, 'quotations', 'view'):
         ctx['quotes_to_chase'] = list(Quotation.objects.filter(owner=u, status__in=['sent', 'viewed'])
                                       .select_related('client', 'lead').order_by('valid_until')[:MY_DAY_ROWS])

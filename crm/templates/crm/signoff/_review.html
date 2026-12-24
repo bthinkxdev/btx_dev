@@ -1,0 +1,59 @@
+{% load crm_tags %}
+{# The day under review: built by crm.modules.signoff.review. `r` is that dict; `live` is set when it is today's figures, not a frozen request. #}
+<div class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Logged in</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ r.time.in|default:'—' }}</p></div>
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Worked</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ r.time.worked }}</p></div>
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Breaks</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ r.time.break }}</p><p class="text-theme-xs text-gray-500">{{ r.time.breaks }} break{{ r.time.breaks|pluralize }}</p></div>
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Tasks finished or sent today</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ r.tasks.done }}</p><p class="text-theme-xs {% if r.tasks.overdue %}text-error-600{% else %}text-gray-500{% endif %}">{{ r.tasks.open }} open{% if r.tasks.overdue %}, {{ r.tasks.overdue }} overdue{% endif %}</p></div>
+</div>
+
+{% if r.sales %}{% with s=r.sales_data f=r.followups %}
+<div class="card mb-5"><div class="card-body">
+  <h2 class="mb-3 text-base font-semibold text-gray-800 dark:text-white/90">Sales today</h2>
+  <dl class="grid grid-cols-2 gap-x-6 gap-y-2 text-theme-sm sm:grid-cols-4">
+    <div><dt class="dl-label">Calls</dt><dd class="dl-value">{{ s.calls }} <span class="text-gray-500">({{ s.connected }} connected)</span></dd></div>
+    <div><dt class="dl-label">Meetings</dt><dd class="dl-value">{{ s.meetings }}</dd></div>
+    <div><dt class="dl-label">Messages</dt><dd class="dl-value">{{ s.messages }}</dd></div>
+    <div><dt class="dl-label">New leads</dt><dd class="dl-value">{{ s.leads_new }} added, {{ s.leads_assigned }} given</dd></div>
+    <div><dt class="dl-label">Quotations sent</dt><dd class="dl-value">{{ s.quotes }} <span class="text-gray-500">{{ s.quotes_value|inr0 }}</span></dd></div>
+    <div><dt class="dl-label">Won</dt><dd class="dl-value">{{ s.won }} <span class="text-gray-500">{{ s.won_value|inr0 }}</span>{% if s.lost %} · {{ s.lost }} lost{% endif %}</dd></div>
+    <div><dt class="dl-label">Collected</dt><dd class="dl-value">{{ s.collected|inr0 }}</dd></div>
+    <div><dt class="dl-label">Open pipeline</dt><dd class="dl-value">{{ s.open_leads }} <span class="text-gray-500">{{ s.open_value|inr0 }}</span></dd></div>
+  </dl>
+  {% if r.calls_by_outcome %}<p class="mt-3 text-theme-sm text-gray-600 dark:text-gray-400"><span class="font-medium">Calls by outcome:</span> {% for c in r.calls_by_outcome %}{{ c.label }} {{ c.n }}{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+</div></div>
+
+<div class="card mb-5"><div class="card-body">
+  <h2 class="mb-1 text-base font-semibold text-gray-800 dark:text-white/90">Follow-ups due today</h2>
+  <p class="mb-3 text-theme-sm text-gray-600 dark:text-gray-400">{{ f.done }} done · {{ f.moved }} moved to another day · <span class="{% if f.left %}font-medium text-error-600{% else %}text-success-600{% endif %}">{{ f.left|length }} still open</span>{% if f.unlogged %} · Call or WhatsApp pressed {{ f.unlogged }} time{{ f.unlogged|pluralize }} with nothing logged{% endif %}</p>
+  {% if f.left %}<ul class="mb-3 divide-y divide-gray-100 dark:divide-gray-800">{% for x in f.left %}<li class="flex justify-between gap-2 py-2 text-theme-sm"><a class="text-gray-800 hover:text-brand-500 dark:text-white/90" href="{% url 'crm:lead_detail' x.lead %}"><span class="lead-code">{{ x.code }}</span> {{ x.name }}</a><span class="text-gray-500">due {{ x.due }}</span></li>{% endfor %}</ul>{% endif %}
+  {% if f.new_leads %}<p class="text-theme-sm font-medium text-gray-800 dark:text-white/90">New leads not contacted yet: {{ f.new_leads|length }}</p>
+  <ul class="divide-y divide-gray-100 dark:divide-gray-800">{% for x in f.new_leads %}<li class="py-2 text-theme-sm"><a class="text-gray-800 hover:text-brand-500 dark:text-white/90" href="{% url 'crm:lead_detail' x.lead %}"><span class="lead-code">{{ x.code }}</span> {{ x.name }}</a></li>{% endfor %}</ul>{% endif %}
+</div></div>
+
+<div class="card mb-5"><div class="card-body">
+  <h2 class="mb-3 text-base font-semibold text-gray-800 dark:text-white/90">Targets: {{ r.targets.month }} so far</h2>
+  {% if r.targets.has %}
+  <div class="table-wrap"><table class="data-table responsive-cards"><thead><tr><th class="th">Measure</th><th class="th text-right">Achieved</th><th class="th text-right">Target</th><th class="th text-right">Of target</th><th class="th text-right">Pace</th></tr></thead><tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+  {% for t in r.targets.rows %}<tr><td class="td" data-label="Measure">{{ t.label }}</td><td class="td text-right" data-label="Achieved">{% if t.money %}{{ t.actual|inr0 }}{% else %}{{ t.actual }}{% endif %}</td><td class="td text-right" data-label="Target">{% if t.money %}{{ t.target|inr0 }}{% else %}{{ t.target }}{% endif %}</td><td class="td text-right" data-label="Of target">{% if t.pct is not None %}{{ t.pct }}%{% endif %}</td><td class="td text-right {% if t.tone == 'bad' %}text-error-600{% elif t.tone == 'warn' %}text-warning-700{% elif t.tone == 'good' %}text-success-600{% endif %}" data-label="Pace">{% if t.pace is not None %}{{ t.pace }}%{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+  <p class="mt-2 text-theme-xs text-gray-500">Pace compares what is achieved with where they should be by today.</p>
+  {% else %}<p class="muted">No targets are set for this month. <a class="btn-link" href="{% url 'crm:targets' %}">Set targets</a></p>{% endif %}
+</div></div>
+{% endwith %}{% endif %}
+
+<div class="card mb-5"><div class="card-body">
+  <h2 class="mb-3 text-base font-semibold text-gray-800 dark:text-white/90">Tasks</h2>
+  {% if r.task_rows %}
+  <div class="table-wrap"><table class="data-table responsive-cards"><thead><tr><th class="th">Task</th><th class="th">Status</th><th class="th">Deadline</th><th class="th text-right">Time today</th><th class="th text-right">Files today</th></tr></thead><tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+  {% for t in r.task_rows %}<tr>
+    <td class="td" data-label="Task"><a class="font-medium text-gray-800 hover:text-brand-500 dark:text-white/90" href="{% url 'crm:studio_detail' t.id %}">{{ t.number }} {{ t.title|truncatechars:60 }}</a>
+      <span class="block text-theme-xs text-gray-500">{{ t.category }} · {{ t.client }}{% if t.role == 'coordinating' %} · coordinating{% endif %}{% if t.test_result %} · Test: {{ t.test_result }}{% endif %}</span></td>
+    <td class="td" data-label="Status">{% badge t.status t.status_label t.tone %}</td>
+    <td class="td {% if t.overdue %}font-medium text-error-600{% endif %}" data-label="Deadline">{% if t.deadline %}{{ t.deadline|d }}{% if t.overdue %} · overdue{% endif %}{% else %}—{% endif %}</td>
+    <td class="td text-right" data-label="Time today">{{ t.minutes|hm|default:'—' }}</td>
+    <td class="td text-right" data-label="Files today">{{ t.files|default:'—' }}</td>
+  </tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}<p class="muted">No Task Centre tasks today.</p>{% endif %}
+</div></div>

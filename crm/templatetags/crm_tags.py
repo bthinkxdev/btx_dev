@@ -56,7 +56,24 @@ def d(value):
         value = value.date()
     if isinstance(value, date):
         return value.strftime('%d-%b-%Y')
+    if isinstance(value, str):          # an ISO date kept in stored JSON
+        try:
+            return date.fromisoformat(value[:10]).strftime('%d-%b-%Y')
+        except ValueError:
+            return value
     return value
+
+
+@register.filter
+def hm(minutes):
+    """95 -> 1h 35m; 0 -> blank."""
+    try:
+        minutes = int(minutes)
+    except (TypeError, ValueError):
+        return ''
+    if minutes <= 0:
+        return ''
+    return f'{minutes // 60}h {minutes % 60:02d}m' if minutes >= 60 else f'{minutes}m'
 
 
 @register.filter

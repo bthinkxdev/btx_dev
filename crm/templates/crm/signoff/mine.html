@@ -1,0 +1,52 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}Sign off my day{% endblock %}
+{% block page_header %}
+<div class="mb-5">
+  <h1 class="page-title">Sign off my day</h1>
+  <p class="muted mt-1">{{ day|d }}. {% if reviewer %}{{ reviewer|uname }} reviews your day and signs it off.{% endif %} Your day ends at the time you ask, not when it is approved.</p>
+</div>
+{% endblock %}
+{% block content %}
+{% if not required %}
+<p class="mb-4 rounded-xl bg-gray-50 px-4 py-3 text-theme-sm text-gray-600 dark:bg-white/[0.03] dark:text-gray-400">Sign-off is not switched on. You can sign out as usual.</p>
+{% endif %}
+
+{% if s %}
+<div class="card mb-5"><div class="card-body flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+  <div>
+    <p class="font-medium text-gray-800 dark:text-white/90">{% badge s.status s.get_status_display %}
+      {% if s.status == 'requested' %}Sent to {{ s.reviewer|uname }} at {{ s.requested_at|tm }}. You are signed out when it is approved.
+      {% elif s.status == 'returned' %}{{ s.decided_by|uname }} returned it. Fix what was asked below, then ask again.
+      {% elif s.status == 'approved' %}{{ s.decided_by|uname }} signed off your day at {{ s.decided_at|tm }}. Your day ended at {{ s.requested_at|tm }}.{% endif %}</p>
+  </div>
+  {% if can_sign_out %}<form method="post" action="{% url 'crm:logout' %}">{% csrf_token %}<button class="btn btn-primary">{% icon 'logout' 18 %} Sign out</button></form>{% endif %}
+</div></div>
+{% endif %}
+
+{% if can_ask %}
+<div class="card mb-5"><div class="card-body">
+  <h2 class="mb-1 text-base font-semibold text-gray-800 dark:text-white/90">{% if s %}Ask again{% else %}Ask for sign-off{% endif %}</h2>
+  <p class="muted mb-4">Your manager sees your note, the files you add and everything below, as it is when you send it.</p>
+  <form method="post" action="{% url 'crm:signoff_request' %}" enctype="multipart/form-data" novalidate>{% csrf_token %}{% idem %}
+    <label class="form-label" for="so-note">What you did today, what is pending, and anything blocking you</label>
+    <textarea id="so-note" name="note" rows="5" class="form-textarea" required minlength="10" maxlength="4000" placeholder="Done: …&#10;Pending: …&#10;Blocked by: …"></textarea>
+    <div class="mt-4"><label class="form-label" for="so-files">Evidence (optional)</label>
+      <input id="so-files" type="file" name="files" multiple class="form-input" accept="image/png,image/jpeg,image/webp,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip">
+      <p class="mt-1 text-theme-xs text-gray-500">Screenshots of call logs or chats, test reports, finished files. Up to 10.</p></div>
+    <div class="mt-5"><button class="btn btn-primary" data-loading-text="Sending…">{% icon 'send' 18 %} Send for sign-off</button></div>
+  </form>
+</div></div>
+{% endif %}
+
+{% if rounds %}
+<div class="card mb-5"><div class="card-body">
+  <h2 class="mb-3 text-base font-semibold text-gray-800 dark:text-white/90">Today's requests</h2>
+  {% include "crm/signoff/_rounds.html" %}
+</div></div>
+{% endif %}
+
+{% if r %}
+<h2 class="mb-3 text-base font-semibold text-gray-800 dark:text-white/90">What your manager will see</h2>
+{% include "crm/signoff/_review.html" %}
+{% endif %}
+{% endblock %}

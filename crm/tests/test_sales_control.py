@@ -1,36 +1,26 @@
-"""Sales control: lead assignment that never leaves a lead waiting, the legacy backlog pool, Close Day, screenshot evidence,
-the live board and click tracking."""
+"""Sales control: lead assignment that never leaves a lead waiting, the legacy backlog pool and click tracking."""
 from __future__ import annotations
 
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 from io import StringIO
 
-from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.test import Client as HttpClient
 from django.urls import reverse
 from django.utils import timezone
 
 from crm.core import india
-from crm.models import (AuditLog, CompanySettings, DayClose, DayEvidence, FollowUp, Lead, LeadActivity, LeadAssignment, LeadSource,
+from crm.models import (FollowUp, Lead, LeadActivity, LeadAssignment, LeadSource,
                         Notification, UserProfile)
 from crm.models.contact import ContactIntent
-from crm.modules.closeday import jobs as closeday_jobs
-from crm.modules.closeday import services as closeday
 from crm.modules.leads import jobs as lead_jobs
 from crm.modules.leads import pool
 from crm.modules.leads import services as leads
+from crm.modules.signoff import review
 from crm.modules.worktime import services as wt
 
-from .base import PASSWORD, CrmTestCase
-
-PNG = b'\x89PNG\r\n\x1a\n' + b'0' * 64
-
-
-def png(name='a.png', extra=b''):
-    return SimpleUploadedFile(name, PNG + extra, content_type='image/png')
-
+from .base import CrmTestCase
 
 def today_at(h, m=0):
     return timezone.make_aware(datetime.combine(india.today(), time(h, m)))
@@ -57,9 +47,6 @@ class SalesCase(CrmTestCase):
         c = HttpClient()
         c.force_login(self.u[key])
         return c
-
-    def set_mode(self, mode):
-        CompanySettings.objects.filter(pk=CompanySettings.get().pk).update(closeday_mode=mode)
 
 
 # ====================================================================== P0: assignment
@@ -207,243 +194,6 @@ class LegacyPoolTests(SalesCase):
 
 # ====================================================================== P1: Close Day
 
-class CloseDayTests(SalesCase):
-    def setUp(self):
-        super().setUp()
-        self.s = self.u['sales']
-        self.set_mode('hard')
-
-    def due_today(self, lead=None, h=23):
-        lead = lead or self.lead(self.s)
-        return self.fu(lead, self.s, today_at(h, 30)), lead
-
-    def test_a_follow_up_due_today_blocks_and_finishing_it_with_a_next_step_clears_it(self):
-        fu, _ = self.due_today()
-        g = closeday.gate(self.s)
-        self.assertFalse(g['ready'])
-        self.assertEqual(g['blockers'], 1)
-        leads.complete_follow_up(fu, outcome='Spoke, wants a quote', next_due=timezone.now() + timedelta(days=2), actor=self.s)
-        g = closeday.gate(self.s)
-        self.assertTrue(g['ready'])
-        self.assertEqual((g['done'], g['due_total']), (1, 1))
-
-    def test_the_old_backlog_never_blocks_the_gate(self):
-        for i in range(30):
-            lead = self.lead(self.s, name=f'Late {i}')
-            self.fu(lead, self.s, timezone.now() - timedelta(days=5 + i))
-        legacy = self.lead(self.s, pool_name='legacy')
-        self.fu(legacy, self.s, today_at(23, 0))
-        g = closeday.gate(self.s)
-        self.assertTrue(g['ready'])
-        self.assertEqual(g['due_total'], 0)
-
-    def test_a_new_lead_must_be_contacted_before_the_day_can_close(self):
-        new = self.lead(self.s, stage='new', assigned_at=timezone.now())
-        self.assertEqual([l.pk for l in closeday.gate(self.s)['new_leads_left']], [new.pk])
-        leads.log_activity(new, kind='call', outcome='no_answer', summary='Rang twice', actor=self.s,
-                           next_due=timezone.now() + timedelta(days=1, hours=1))
-        self.assertTrue(closeday.gate(self.s)['ready'])
-
-    def test_moving_every_follow_up_to_another_day_asks_for_screenshots(self):
-        fu, lead = self.due_today()
-        leads.postpone_follow_up(fu, new_due=timezone.now() + timedelta(days=1), reason='Client travelling', actor=self.s)
-        g = closeday.gate(self.s)
-        self.assertEqual((g['moved'], g['done'], g['evidence_needed'], g['ready']), (1, 0, 1, False))
-        closeday.add_evidence(self.s, png(), lead=lead, kind='chat')
-        self.assertTrue(closeday.gate(self.s)['ready'])
-
-    def test_no_screenshots_are_needed_when_something_was_actually_done(self):
-        fu1, _ = self.due_today()
-        fu2, _ = self.due_today()
-        leads.complete_follow_up(fu1, outcome='Done', next_due=timezone.now() + timedelta(days=1), actor=self.s)
-        leads.postpone_follow_up(fu2, new_due=timezone.now() + timedelta(days=1), reason='Busy', actor=self.s)
-        g = closeday.gate(self.s)
-        self.assertEqual(g['evidence_needed'], 0)
-        self.assertTrue(g['ready'])
-
-    def test_a_rejected_screenshot_no_longer_counts_and_the_same_picture_cannot_be_used_twice(self):
-        fu, _ = self.due_today()
-        leads.postpone_follow_up(fu, new_due=timezone.now() + timedelta(days=1), reason='Busy', actor=self.s)
-        row = closeday.add_evidence(self.s, png())
-        with self.assertRaises(closeday.CloseDayError):
-            closeday.add_evidence(self.u['sales_b'], png())              # the same bytes again, by someone else
-        closeday.review_evidence(row, self.u['manager'], accept=False, note='Not a call log')
-        self.assertFalse(closeday.gate(self.s)['ready'])
-        self.assertTrue(Notification.objects.filter(user=self.s, event_type='closeday_evidence').exists())
-
-    def test_only_images_are_accepted_and_nobody_reviews_their_own(self):
-        with self.assertRaises(closeday.CloseDayError):
-            closeday.add_evidence(self.s, SimpleUploadedFile('x.pdf', b'%PDF-1.4 hello', content_type='application/pdf'))
-        with self.assertRaises(closeday.CloseDayError):
-            closeday.add_evidence(self.s, SimpleUploadedFile('fake.png', b'not a picture at all', content_type='image/png'))
-        row = closeday.add_evidence(self.s, png('b.png', b'1'))
-        with self.assertRaises(closeday.CloseDayError):
-            closeday.review_evidence(row, self.s, accept=True)
-
-    def test_hard_mode_refuses_to_close_and_to_sign_out_until_it_is_clear(self):
-        self.due_today()
-        with self.assertRaises(closeday.CloseDayError):
-            closeday.close_day(self.s)
-        c = self.client_for('sales')
-        wt.on_login(self.s, timezone.now())
-        r = c.post(reverse('crm:logout'))
-        self.assertRedirects(r, reverse('crm:close_day'), fetch_redirect_response=False)
-        self.assertIn('_auth_user_id', c.session)                         # still signed in
-        self.assertEqual(c.post(reverse('crm:close_day_submit')).status_code, 302)
-        self.assertIn('_auth_user_id', c.session)
-
-    def test_closing_a_clear_day_signs_out_and_the_report_carries_the_close_line(self):
-        c = self.client_for('sales')
-        wt.on_login(self.s, timezone.now())
-        r = c.post(reverse('crm:close_day_submit'))
-        self.assertEqual(r.status_code, 302)
-        self.assertNotIn('_auth_user_id', c.session)
-        self.assertIn('report=', r['Location'])
-        row = DayClose.objects.get(user=self.s, day=india.today())
-        self.assertEqual(row.status, 'closed')
-        from crm.models import DailyReport
-        self.assertIn('Close day: Closed at', DailyReport.objects.filter(user=self.s).latest('id').text)
-        self.assertTrue(AuditLog.objects.filter(action='closeday.closed').exists())
-
-    def test_the_gate_is_checked_again_if_new_work_arrives_after_closing(self):
-        closeday.close_day(self.s)
-        self.assertTrue(closeday.logout_allowed(self.s)[0])
-        self.lead(self.s, stage='new', assigned_at=timezone.now())
-        self.assertFalse(closeday.logout_allowed(self.s)[0])
-
-    def test_soft_mode_never_blocks_but_records_what_was_left_and_tells_the_manager(self):
-        self.set_mode('soft')
-        self.due_today()
-        c = self.client_for('sales')
-        wt.on_login(self.s, timezone.now())
-        r = c.post(reverse('crm:logout'))
-        self.assertRedirects(r, reverse('crm:login') + '?report=' + r['Location'].split('report=')[1], fetch_redirect_response=False)
-        row = DayClose.objects.get(user=self.s)
-        self.assertEqual(row.status, 'forced')
-        self.assertEqual(len(row.snapshot['followups_left']), 1)
-
-    def test_when_the_mode_is_off_nothing_changes(self):
-        self.set_mode('off')
-        self.due_today()
-        self.assertTrue(closeday.logout_allowed(self.s)[0])
-        self.assertFalse(DayClose.objects.exists())
-
-    def test_people_who_are_not_salespeople_are_never_gated(self):
-        for key in ('manager', 'finance', 'pm'):
-            self.assertFalse(closeday.applies_to(self.u[key]))
-            self.assertTrue(closeday.logout_allowed(self.u[key])[0])
-
-    def test_a_manager_can_close_a_day_with_a_reason_but_not_without_one_or_for_themselves(self):
-        self.due_today()
-        with self.assertRaises(closeday.CloseDayError):
-            closeday.close_day(self.s, actor=self.u['manager'], reason=' ')
-        row = closeday.close_day(self.s, actor=self.u['manager'], reason='Phone broke, handled by me')
-        self.assertEqual((row.status, row.override_by), ('override', self.u['manager']))
-        self.assertTrue(closeday.logout_allowed(self.s)[0])
-        r = self.client_for('manager').post(reverse('crm:closeday_override', args=[self.u['manager'].pk]), {'reason': 'me'})
-        self.assertEqual(r.status_code, 403)
-        r = self.client_for('sales_b').post(reverse('crm:closeday_override', args=[self.s.pk]), {'reason': 'x'})
-        self.assertEqual(r.status_code, 403)
-
-    def test_a_day_nobody_closed_is_recorded_as_missed_once(self):
-        yesterday = india.today() - timedelta(days=1)
-        wt.on_login(self.s, timezone.now() - timedelta(days=1))
-        wt.on_logout(self.s, now=timezone.now() - timedelta(days=1) + timedelta(hours=1))
-        self.assertEqual(closeday.mark_missed(yesterday), 1)
-        self.assertEqual(closeday.mark_missed(yesterday), 0)
-        self.assertEqual(DayClose.objects.get(user=self.s, day=yesterday).status, 'missed')
-        self.assertTrue(Notification.objects.filter(event_type='closeday_missed').exists())
-
-    def test_the_soft_launch_becomes_hard_after_its_length(self):
-        self.set_mode('soft')
-        company = CompanySettings.get()
-        company.closeday_soft_started_on = india.today() - timedelta(days=3)
-        company.save()
-        self.assertFalse(closeday.upgrade_if_due())
-        company.closeday_soft_started_on = india.today() - timedelta(days=7)
-        company.save()
-        self.assertTrue(closeday_jobs.nightly()['upgraded'])
-        self.assertEqual(CompanySettings.get().closeday_mode, 'hard')
-
-    def test_soft_launch_without_a_start_date_starts_the_week_today(self):
-        self.set_mode('soft')
-        closeday.upgrade_if_due()
-        self.assertEqual(CompanySettings.get().closeday_soft_started_on, india.today())
-
-    def test_the_rollout_command(self):
-        self.set_mode('off')
-        out = StringIO()
-        call_command('crm_closeday', 'start', stdout=out)
-        self.assertEqual(CompanySettings.get().closeday_mode, 'soft')
-        self.assertIn('becomes hard on', out.getvalue())
-        call_command('crm_closeday', 'hard', stdout=StringIO())
-        self.assertEqual(CompanySettings.get().closeday_mode, 'hard')
-
-    def test_the_reminder_goes_to_clocked_in_people_with_items_left_once(self):
-        if not india.is_working_day(india.today()):
-            self.skipTest('reminders only go out on working days')
-        self.due_today()
-        wt.on_login(self.s, timezone.now())
-        evening = today_at(18, 15)
-        self.assertEqual(closeday.remind(now=evening), 1)
-        closeday.remind(now=evening)
-        self.assertEqual(Notification.objects.filter(user=self.s, event_type='closeday_reminder').count(), 1)
-        self.assertEqual(closeday.remind(now=today_at(11)), 0)               # not yet the end of the day
-
-    def test_the_close_page_and_my_day_show_the_state(self):
-        self.due_today()
-        c = self.client_for('sales')
-        r = c.get(reverse('crm:close_day'))
-        self.assertContains(r, 'Finish the items above')
-        r = c.get(reverse('crm:my_day'))
-        self.assertContains(r, 'before you can close the day')
-        self.assertEqual(self.client_for('manager').get(reverse('crm:close_day')).status_code, 302)
-
-    def test_screenshots_can_only_be_seen_by_their_owner_and_the_team_manager(self):
-        row = closeday.add_evidence(self.s, png())
-        url = reverse('crm:closeday_evidence_file', args=[row.pk])
-        self.assertEqual(self.client_for('sales').get(url).status_code, 200)
-        self.assertEqual(self.client_for('manager').get(url).status_code, 200)
-        self.assertEqual(self.client_for('sales_b').get(url).status_code, 403)
-        self.assertEqual(self.client_for('finance').get(url).status_code, 403)
-
-    def test_uploading_through_the_page(self):
-        fu, _ = self.due_today()
-        leads.postpone_follow_up(fu, new_due=timezone.now() + timedelta(days=1), reason='Busy', actor=self.s)
-        c = self.client_for('sales')
-        r = c.post(reverse('crm:closeday_evidence_upload'), {'image': [png('one.png', b'1'), png('two.png', b'2')], 'kind': 'chat'})
-        self.assertEqual(r.status_code, 302)
-        self.assertEqual(DayEvidence.objects.filter(user=self.s).count(), 2)
-
-
-# ====================================================================== P2: live board and click tracking
-
-class LiveBoardTests(SalesCase):
-    def test_managers_see_their_team_and_salespeople_cannot_open_it(self):
-        wt.on_login(self.u['sales'], timezone.now())
-        lead = self.lead(self.u['sales'])
-        self.fu(lead, self.u['sales'], timezone.now() - timedelta(hours=3))
-        r = self.client_for('manager').get(reverse('crm:live_board'))
-        self.assertEqual(r.status_code, 200)
-        self.assertContains(r, 'Sales')                                    # the person's name
-        self.assertEqual(r.context['totals']['working'], 1)
-        self.assertEqual(r.context['totals']['overdue'], 1)
-        self.assertEqual(self.client_for('sales').get(reverse('crm:live_board')).status_code, 403)
-
-    def test_the_refresh_partial_returns_only_the_rows(self):
-        r = self.client_for('manager').get(reverse('crm:live_board') + '?partial=1')
-        self.assertEqual(r.status_code, 200)
-        self.assertNotContains(r, '<html')
-
-    def test_a_manager_can_accept_or_reject_a_screenshot_but_a_salesperson_cannot(self):
-        row = closeday.add_evidence(self.u['sales'], png())
-        r = self.client_for('sales_b').post(reverse('crm:closeday_evidence_review', args=[row.pk, 'accept']))
-        self.assertEqual(r.status_code, 403)
-        self.client_for('manager').post(reverse('crm:closeday_evidence_review', args=[row.pk, 'accept']))
-        row.refresh_from_db()
-        self.assertEqual(row.status, 'accepted')
-
-
 class ContactTrackingTests(SalesCase):
     def test_pressing_call_is_recorded_as_intent_and_the_logged_call_links_to_it(self):
         lead = self.lead(self.u['sales'])
@@ -464,7 +214,7 @@ class ContactTrackingTests(SalesCase):
         start = timezone.make_aware(datetime.combine(india.today(), time(0, 1)))
         ContactIntent.objects.create(user=self.u['sales'], lead=lead, channel='call', clicked_at=start)
         ContactIntent.objects.create(user=self.u['sales'], lead=lead, channel='whatsapp', clicked_at=today_at(22, 50))
-        self.assertEqual(closeday.gate(self.u['sales'], now=today_at(23, 0))['unlogged_contacts'], 1)    # the second is still fresh
+        self.assertEqual(review.followup_check(self.u['sales'], india.today(), today_at(23, 0))['unlogged'], 1)    # the second is still fresh
 
     def test_you_cannot_record_a_press_for_a_lead_you_cannot_see(self):
         lead = self.lead(self.u['sales_b'])

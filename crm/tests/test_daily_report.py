@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from crm.core import india
-from crm.models import (AuditLog, Client, DailyReport, Employee, FollowUp, Lead, LeadActivity, Payment, Task)
+from crm.models import (AuditLog, Client, DailyReport, Employee, Lead, LeadActivity, Payment, WorkTask)
 from crm.modules.performance import daily
 from crm.modules.worktime import services as wt
 
@@ -46,11 +46,11 @@ class ReportCase(PerfCase):
         self.lead(s, stage='lost', lost_at=at(15), lost_reason='price')
         c = Client.objects.create(legal_name='Won Co', display_name='Won Co', owner=m, source_lead=won, billing_state='32', created_at=at(13))
         Payment.objects.create(client=c, amount=Decimal('20000'), payment_date=DAY, status='verified')
-        from crm.modules.projects import services as ps
-        proj = ps.create_project(self.u['pm'], client=self.client_obj, name='Store build', manager=self.u['pm'], start_date=DAY, due_date=DAY + timedelta(days=30))
-        for title in ('Build cart', 'Fix menu'):
-            Task.objects.create(project=proj, title=title, assignee=s, due_date=DAY, status='done', completed_at=at(16), created_by=self.u['pm'])
-        Task.objects.create(project=proj, title='Late one', assignee=s, due_date=DAY - timedelta(days=2), created_by=self.u['pm'])
+        from crm.modules.studio import services as studio
+        for title, status, deadline in (('Build cart', 'internal_review', DAY), ('Fix menu', 'approved', DAY), ('Late one', 'editing', DAY - timedelta(days=2))):
+            t = studio.create_requirement(client=None, actor=self.u['owner'], category='other', title=title, description='Internal work',
+                                          needs_approval=False, assignee=s).tasks.get()
+            WorkTask.objects.filter(pk=t.pk).update(status=status, deadline=deadline, status_changed_at=at(16))
         wt.on_login(s, at(9, 5))
         wt.start_break(s, at(13))
         wt.end_break(s, at(14))
@@ -71,17 +71,15 @@ class ContentTests(ReportCase):
         self.assertEqual((s['won'], Decimal(s['won_value']), s['lost']), (1, Decimal('50000'), 1))                   # the manager's credited win is not theirs
         self.assertEqual(Decimal(s['collected']), Decimal('20000'))
         self.assertEqual(s['clients'], 1)
-        self.assertEqual(d['tasks']['done'], 2)
-        self.assertEqual(d['tasks']['projects'], ['Store build'])
-        self.assertEqual(d['tasks']['overdue'], 1)
+        self.assertEqual((d['tasks']['done'], d['tasks']['open'], d['tasks']['overdue']), (2, 2, 1))     # in review counts as open and handed on
 
     def test_the_text_is_short_complete_and_ready_to_paste(self):
         rep = self.busy_day()
         t = rep.text
         for line in ('DAILY REPORT | Sales', 'Mon 12 Oct 2026', 'In 09:05 | Out 18:10 | Worked 8h 05m | Break 1h 00m', 'SALES',
                      'Leads: 2 new', 'Calls: 3 (2 connected) | Meetings 1 | Messages 2', 'Follow-ups: 2 done (1 on time), 1 skipped | 2 pending',
-                     'Won: 1', 'Collected: ₹20,000 (Won Co 20,000)', 'Clients onboarded: 1 (Won Co)', 'Pipeline:', 'PROJECTS AND TASKS',
-                     'Tasks done: 2 (Build cart, Fix menu) | Projects: Store build | Overdue 1', f'Code: {rep.code}'):
+                     'Won: 1', 'Collected: ₹20,000 (Won Co 20,000)', 'Clients onboarded: 1 (Won Co)', 'Pipeline:', 'TASKS',
+                     'Finished or sent for review: 2', '| Open 2 | Overdue 1', f'Code: {rep.code}'):
             self.assertIn(line, t)
         self.assertLess(len(t.splitlines()), 22)                                                         # short
         self.assertLess(len(t), 1200)
@@ -94,7 +92,7 @@ class ContentTests(ReportCase):
         rep = daily.generate(s, DAY, now=at(18))
         for line in ('Leads: 0 new', 'Calls: 0 (0 connected)', 'Won: 0', 'Collected: ₹0'):
             self.assertIn(line, rep.text)
-        self.assertNotIn('PROJECTS AND TASKS', rep.text)                                                  # nothing to say there
+        self.assertNotIn('TASKS', rep.text)                                                  # nothing to say there
         self.assertNotIn('CLIENT DELIVERABLES', rep.text)
 
     def test_people_who_do_not_sell_get_time_and_work_but_no_sales_block(self):

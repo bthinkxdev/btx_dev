@@ -3,7 +3,7 @@ from importlib import import_module
 
 app_name = 'crm'
 
-MODULES = ['auth', 'common', 'leads', 'sales', 'clients', 'quotations', 'payments', 'billing', 'accounting', 'contracts', 'deliverables', 'studio', 'worktime', 'closeday', 'performance', 'projects', 'expenses', 'hr', 'careers', 'webinars', 'works', 'reports', 'desk', 'chatbot', 'mcpconnect', 'administration', 'portal']
+MODULES = ['auth', 'common', 'leads', 'sales', 'clients', 'quotations', 'payments', 'billing', 'accounting', 'contracts', 'deliverables', 'studio', 'worktime', 'signoff', 'teamday', 'performance', 'projects', 'expenses', 'hr', 'careers', 'webinars', 'works', 'reports', 'desk', 'chatbot', 'mcpconnect', 'administration', 'portal']
 
 urlpatterns = []
 for _m in MODULES:

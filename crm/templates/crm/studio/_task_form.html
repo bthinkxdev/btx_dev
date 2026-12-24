@@ -90,7 +90,7 @@
         <summary>More options</summary>
         <div class="tf-rows">
           <div class="tf-grid">
-            <div class="tf-wide"><label class="form-label" for="tf-pr">Priority</label>
+            <div class="tf-wide"><label class="form-label" for="tf-pr" x-text="kind === 'bug' ? 'Severity' : 'Priority'">Priority</label>
               <select id="tf-pr" name="priority" class="form-select">{% for k, l in tf.priorities %}<option value="{{ k }}" {% if v.priority == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
             <div class="tf-wide" x-show="client !== 'none'" x-cloak><label class="form-label" for="tf-source">Where did the request come from?</label>
               <select id="tf-source" name="source" class="form-select">{% for k, l in tf.sources %}<option value="{{ k }}" {% if v.source == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>

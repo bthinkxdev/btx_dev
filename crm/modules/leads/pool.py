@@ -1,7 +1,7 @@
 """The legacy backlog: old leads that nobody can clear in a day.
 
 They stay with their owner, nothing is lost, but they live in their own pool. A lead in the legacy pool is left out of the
-daily workload, the Close Day gate, the open-lead limit, the overdue escalations and the performance counts. Every working
+daily workload, the end-of-day sign-off, the open-lead limit, the overdue escalations and the performance counts. Every working
 day a small batch per person (a company setting) is released into the active pool with a follow-up for today, so the backlog
 shrinks steadily instead of drowning the day."""
 from __future__ import annotations

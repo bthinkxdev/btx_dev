@@ -1,0 +1,14 @@
+{% load crm_tags %}
+<ol class="space-y-4">
+{% for rd in rounds %}
+  <li class="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+    <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+      <p class="text-theme-sm font-medium text-gray-800 dark:text-white/90">Request {{ rd.seq }} · {{ rd.requested_at|tm }}</p>
+      {% if rd.decision %}{% badge rd.decision rd.get_decision_display %}{% else %}{% badge 'requested' 'Waiting' %}{% endif %}
+    </div>
+    <p class="whitespace-pre-line text-theme-sm text-gray-700 dark:text-gray-300">{{ rd.note }}</p>
+    {% if rd.files.all %}<ul class="mt-2 flex flex-wrap gap-2">{% for f in rd.files.all %}<li><a class="btn btn-secondary btn-sm" href="{% url 'crm:signoff_file' f.pk %}" target="_blank" rel="noopener">{% icon 'paperclip' 14 %} {{ f.original_name|truncatechars:40 }}</a></li>{% endfor %}</ul>{% endif %}
+    {% if rd.decision %}<p class="mt-3 border-t border-gray-100 pt-3 text-theme-sm dark:border-gray-800"><span class="font-medium">{{ rd.decided_by|uname }}, {{ rd.decided_at|tm }}:</span> <span class="whitespace-pre-line {% if rd.decision == 'returned' %}text-error-600{% else %}text-gray-700 dark:text-gray-300{% endif %}">{{ rd.reason|default:'Approved.' }}</span></p>{% endif %}
+  </li>
+{% endfor %}
+</ol>

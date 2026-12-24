@@ -73,7 +73,7 @@ POLICY_FIELDS = ['first_response_minutes', 'unassigned_manager_alert_minutes', '
                  'lead_export_approval_rows', 'manual_payment_proof_above', 'expense_proof_above', 'expense_manager_limit',
                  'credit_note_approval_above', 'journal_approval_above', 'margin_floor_percent', 'idle_timeout_minutes',
                  'retainer_warn_after_days', 'retainer_hold_after_days', 'retainer_hold_mode', 'retainer_hold_notice_days',
-                 'legacy_daily_quota', 'closeday_mode', 'closeday_soft_days', 'closeday_evidence_min', 'closeday_new_lead_days',
+                 'legacy_daily_quota', 'signoff_required', 'signoff_escalate_minutes', 'signoff_new_lead_days',
                  'attendance_rules_from', 'late_grace_minutes', 'late_notice_minutes', 'late_notices_per_month', 'break_allowed_minutes',
                  'leave_cuts_pay']
 

@@ -36,7 +36,7 @@ Employees apply on the Leave page. HR and administrators (and the person's manag
 
 **An approved leave day cuts one day of pay**, including paid leave types (CL, SL, EL). One day of pay is the monthly salary divided by the working days of that month. Half-days HR marks cut half a day. This is the setting *An approved leave day cuts one day of pay* (default on). Switch it off and only unpaid leave (LOP) cuts pay, as before.
 
-On approved leave the person is also skipped for new lead assignment and for the Close Day gate.
+On approved leave the person is also skipped for new lead assignment and has no end-of-day sign-off.
 
 ## Telling us in advance
 

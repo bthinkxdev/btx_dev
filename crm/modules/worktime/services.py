@@ -18,6 +18,7 @@ from datetime import timezone as dt_tz
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from crm.core import india, permissions
@@ -116,6 +117,24 @@ def _close(period: WorkPeriod, at: datetime, reason: str) -> None:
         daily.generate(period.user, period.day)
     except Exception:   # a reporting fault must never stop someone signing out
         logger.exception('Daily report for %s could not be made', period.user_id)
+
+
+def end_day_at(user, day: date, at: datetime) -> None:
+    """The day ends at `at` because the manager signed it off. Whatever is still open is closed there, and anything recorded after it
+    (activity while the request waited) is cut back to it, so the time of the request is the time they finished."""
+    with transaction.atomic():
+        for p in WorkPeriod.objects.select_for_update().filter(user=user, day=day):
+            if p.ended_at is not None and p.ended_at <= at:
+                continue
+            end = max(at, p.started_at)
+            for b in p.breaks.filter(Q(ended_at__isnull=True) | Q(ended_at__gt=end)):
+                BreakPeriod.objects.filter(pk=b.pk).update(ended_at=max(end, b.started_at), end_reason=b.end_reason or 'signoff')
+            WorkPeriod.objects.filter(pk=p.pk).update(ended_at=end, end_reason='signoff', last_activity_at=end)
+    try:
+        from crm.modules.performance import daily
+        daily.generate(user, day)
+    except Exception:   # a reporting fault must never stop a sign-off
+        logger.exception('Daily report for %s could not be made', user.pk)
 
 
 def _other_recent_session(user, session_key: str, now: datetime) -> bool:
