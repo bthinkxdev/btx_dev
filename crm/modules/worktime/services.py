@@ -29,7 +29,6 @@ logger = logging.getLogger('crm.worktime')
 
 MCP_USERNAME = 'business_manager_ai'
 DEFAULT_IDLE_MINUTES = 720
-DAY_STARTS_HOUR = 5      # local time; settings.CRM_WORK_DAY_STARTS_HOUR overrides it
 
 
 NOTICE_VERSION = 1       # raise this when the wording changes and everyone is asked again
@@ -64,7 +63,7 @@ def local_day(moment: datetime | None = None) -> date:
 
 
 def before_day_start(moment: datetime) -> bool:
-    return timezone.localtime(moment).hour < getattr(settings, 'CRM_WORK_DAY_STARTS_HOUR', DAY_STARTS_HOUR)
+    return timezone.localtime(moment).hour < settings.CRM_WORK_DAY_STARTS_HOUR
 
 
 def tracked(user) -> bool:

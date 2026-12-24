@@ -295,6 +295,8 @@ BEE_OWNER_NAME = os.environ.get('BEE_OWNER_NAME', '').strip() or 'Joseph'
 
 # Upload limits (Part 15.1)
 CRM_MAX_UPLOAD_MB = int(os.environ.get('CRM_MAX_UPLOAD_MB', '10'))
+# Hour (local time) the working day starts. Signing in earlier records no working time, so there is nothing to sign off.
+CRM_WORK_DAY_STARTS_HOUR = int(os.environ.get('CRM_WORK_DAY_STARTS_HOUR', '5'))
 DATA_UPLOAD_MAX_MEMORY_SIZE = 12 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 5000
