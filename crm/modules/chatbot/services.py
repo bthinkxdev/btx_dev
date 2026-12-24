@@ -26,10 +26,6 @@ class ChatError(Exception):
     pass
 
 
-def new_token() -> str:
-    return str(uuid.uuid4())
-
-
 def get_session(token: str | None) -> ChatSession | None:
     try:
         return ChatSession.objects.filter(token=uuid.UUID(str(token))).first()

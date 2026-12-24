@@ -84,3 +84,18 @@ class LeadNumberTests(CrmTestCase):
             self.assertNotIn('Other Lead', html, term)
         top = self.client.get(reverse('crm:search'), {'q': f'L-{self.lead.pk}'}).content.decode()
         self.assertIn('Numbered Lead', top)
+
+
+class ClientPageLeadNumberTests(CrmTestCase):
+    """The client page shows the lead number of the lead it came from and of every deal."""
+
+    def test_origin_and_deals_show_the_lead_number(self):
+        self.login('owner')
+        src = LeadSource.objects.first() or LeadSource.objects.create(name='Web', kind='website')
+        lead = Lead.objects.create(name='Origin Lead', phone='9000000201', source=src, client=self.client_obj,
+                                   next_follow_up_at=timezone.now() + timedelta(days=1))
+        self.client_obj.source_lead = lead
+        self.client_obj.save(update_fields=['source_lead'])
+        url = reverse('crm:client_detail', args=[self.client_obj.pk])
+        self.assertContains(self.client.get(url), f'L-{lead.pk}')
+        self.assertContains(self.client.get(url, {'tab': 'deals'}), f'L-{lead.pk}')

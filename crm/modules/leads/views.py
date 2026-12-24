@@ -156,7 +156,6 @@ class LeadList(ListPage):
 
     def extra_context(self, qs):
         user = self.request.user
-        lead_ids = [l.pk for l in self.object_list_cache] if hasattr(self, 'object_list_cache') else []
         return {
             'module_code': 'leads', 'can_create': permissions.has_perm(user, 'leads', 'create'),
             'can_import': permissions.has_perm(user, 'leads', 'import'),
@@ -441,7 +440,6 @@ def lead_action(request, pk, action):
     form = forms[action]
     if form.is_valid():
         c = form.cleaned_data
-        u = request.user
         try:
             msg, extra = _run_action(request, lead, action, c, matches)
             if msg:

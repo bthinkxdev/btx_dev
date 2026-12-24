@@ -17,10 +17,9 @@ from django.views.decorators.http import require_GET, require_POST
 
 from crm.core import audit, india, permissions
 from crm.core.views import Filter, ListPage, get_scoped, staff_required
-from crm.models import OperationalException, QaItem, WorkApproval, WorkPublication, BriefField, Client, ClientAccess, WorkExtra, WorkNote, WorkPackage, WorkTask, Requirement, WorkVersion, WorkVoice
+from crm.models import (OperationalException, QaItem, WorkApproval, BriefField, Client, ClientAccess, WorkNote, WorkPackage, WorkTask, Requirement, WorkVersion, WorkVoice)
 from crm.models.operations import WORK_EXCEPTIONS
-from crm.models.work import (ACTIVE, CATEGORIES, CLIENT_CATEGORIES, CLIENT_LABELS, DONE, FIELD_KINDS, NOTE_LABELS, PRIORITIES, SOURCES, STATUSES,
-                             VERSION_KINDS)
+from crm.models.work import ACTIVE, CATEGORIES, CLIENT_CATEGORIES, CLIENT_LABELS, FIELD_KINDS, PRIORITIES, SOURCES, STATUSES, VERSION_KINDS
 
 from . import ads, briefs, monthly, packages, release
 from . import services as svc
@@ -93,6 +92,8 @@ def home(request):
         ctx['waiting'] = list(base.filter(status='client_review').order_by('-status_changed_at')[:12])
         ctx['recent'] = list(base.order_by('-last_activity_at')[:12])
         ctx['client'] = _my_client(u)
+        from crm.modules.portal.services import amount_due
+        ctx['due'] = amount_due(u)
         return render(request, 'crm/studio/client_home.html', ctx)
     mine = permissions.has_perm(u, MODULE, 'assign') or permissions.has_perm(u, MODULE, 'approve')
     if mine:
@@ -1709,7 +1710,6 @@ def upload_finish(request, pk):
 def package_list(request):
     """What each client's agreement covers: how many a month and how many revisions. Anyone who may configure the studio edits these;
     coordinators and supervisors see how much of the month is used."""
-    from crm.models import Client
     u = request.user
     if _is_client(request):
         raise PermissionDenied

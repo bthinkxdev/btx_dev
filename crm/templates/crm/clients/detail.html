@@ -48,7 +48,7 @@
   </div>
   <nav class="flex gap-6 overflow-x-auto border-t border-gray-100 px-5 sm:px-6 dark:border-gray-800" aria-label="Client sections">
     {% for t in tabs %}
-      <a href="?tab={{ t }}" class="tab {% if tab == t %}tab-active{% else %}tab-inactive{% endif %}">{% if t == 'deals' %}Leads and deals{% elif t == 'projects' %}Projects and tasks{% elif t == 'contracts' %}Contracts and services{% elif t == 'payments' %}Payments and links{% else %}{{ t|capfirst }}{% endif %}{% with n=counts|get_item:t %}{% if n %} <span class="badge badge-grey">{{ n }}</span>{% endif %}{% endwith %}</a>
+      <a href="?tab={{ t }}" class="tab {% if tab == t %}tab-active{% else %}tab-inactive{% endif %}">{% if t == 'deals' %}Leads and deals{% elif t == 'projects' %}Projects{% elif t == 'contracts' %}Contracts and services{% elif t == 'payments' %}Payments and links{% else %}{{ t|capfirst }}{% endif %}{% with n=counts|get_item:t %}{% if n %} <span class="badge badge-grey">{{ n }}</span>{% endif %}{% endwith %}</a>
     {% endfor %}
   </nav>
 </div>
@@ -77,7 +77,7 @@
       {% if show_tax %}<div><dt class="dl-label">PAN</dt><dd class="dl-value">{{ client.pan|masked|default:"—" }}</dd></div>{% endif %}
       <div><dt class="dl-label">TDS</dt><dd class="dl-value">{% if client.tds_applicable %}Deducts TDS {{ client.tds_section }}{% else %}No{% endif %}</dd></div>
       <div><dt class="dl-label">Payment terms</dt><dd class="dl-value">{{ client.payment_terms_days }} days{% if client.credit_limit %} · credit limit {{ client.credit_limit|inr0 }}{% endif %}{% if client.dunning_paused %} · reminders paused{% endif %}</dd></div>
-      {% if client.source_lead %}<div><dt class="dl-label">Origin</dt><dd><a class="link" href="{% url 'crm:lead_detail' client.source_lead_id %}">Lead #{{ client.source_lead_id }}</a></dd></div>{% endif %}
+      {% if client.source_lead %}<div><dt class="dl-label">Origin</dt><dd><a class="link" href="{% url 'crm:lead_detail' client.source_lead_id %}"><span class="lead-code">{{ client.source_lead.code }}</span> {{ client.source_lead.name }}</a></dd></div>{% endif %}
       {% if show_notes and client.notes %}<div><dt class="dl-label">Internal notes</dt><dd class="whitespace-pre-line text-gray-700 dark:text-gray-300">{{ client.notes }}</dd></div>{% endif %}
     </dl>
   </div>
@@ -116,7 +116,7 @@
   <div class="card"><div class="table-wrap">
   {% if tab == 'deals' %}
     <table class="data-table responsive-cards"><thead><tr><th class="th">Lead / deal</th><th class="th">Owner</th><th class="th">Stage</th><th class="th text-right">Value</th><th class="th">Created</th></tr></thead><tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-      {% for r in rows %}<tr data-href="{% url 'crm:lead_detail' r.pk %}"><td class="td" data-label="Lead"><a class="td-strong hover:text-brand-500" href="{% url 'crm:lead_detail' r.pk %}">{{ r }}</a></td><td class="td" data-label="Owner">{{ r.owner|uname }}</td><td class="td" data-label="Stage">{% badge r.stage r.get_stage_display %}</td><td class="td text-right" data-label="Value">{{ r.value|inr0 }}</td><td class="td" data-label="Created">{{ r.created_at|d }}</td></tr>{% empty %}<tr><td class="td" colspan="5">No leads.</td></tr>{% endfor %}</tbody></table>
+      {% for r in rows %}<tr data-href="{% url 'crm:lead_detail' r.pk %}"><td class="td" data-label="Lead"><a class="td-strong hover:text-brand-500" href="{% url 'crm:lead_detail' r.pk %}"><span class="lead-code">{{ r.code }}</span> {{ r.name }}{% if r.company %} ({{ r.company }}){% endif %}</a></td><td class="td" data-label="Owner">{{ r.owner|uname }}</td><td class="td" data-label="Stage">{% badge r.stage r.get_stage_display %}</td><td class="td text-right" data-label="Value">{{ r.value|inr0 }}</td><td class="td" data-label="Created">{{ r.created_at|d }}</td></tr>{% empty %}<tr><td class="td" colspan="5">No leads.</td></tr>{% endfor %}</tbody></table>
   {% elif tab == 'quotations' %}
     <table class="data-table responsive-cards"><thead><tr><th class="th">Number</th><th class="th">Date</th><th class="th text-right">Total</th><th class="th">Status</th><th class="th">Owner</th></tr></thead><tbody class="divide-y divide-gray-100 dark:divide-gray-800">
       {% for r in rows %}<tr data-href="{% url 'crm:quotation_detail' r.pk %}"><td class="td" data-label="Number"><a class="td-strong hover:text-brand-500" href="{% url 'crm:quotation_detail' r.pk %}">{{ r.display_number }}</a></td><td class="td" data-label="Date">{{ r.quotation_date|d }}</td><td class="td text-right" data-label="Total">{{ r.grand_total|inr }}</td><td class="td" data-label="Status">{% badge r.status r.get_status_display %}</td><td class="td" data-label="Owner">{{ r.owner|uname }}</td></tr>{% empty %}<tr><td class="td" colspan="5">No quotations.</td></tr>{% endfor %}</tbody></table>
@@ -138,14 +138,14 @@
     <table class="data-table responsive-cards"><thead><tr><th class="th">Ticket</th><th class="th">Priority</th><th class="th">Assignee</th><th class="th">Status</th></tr></thead><tbody class="divide-y divide-gray-100 dark:divide-gray-800">
       {% for r in rows %}<tr data-href="{% url 'crm:ticket_detail' r.pk %}"><td class="td" data-label="Ticket"><a class="td-strong hover:text-brand-500" href="{% url 'crm:ticket_detail' r.pk %}">{{ r }}</a></td><td class="td" data-label="Priority">{{ r.get_priority_display }}</td><td class="td" data-label="Assignee">{{ r.assignee|uname }}</td><td class="td" data-label="Status">{% badge r.status r.get_status_display %}</td></tr>{% empty %}<tr><td class="td" colspan="4">No tickets.</td></tr>{% endfor %}</tbody></table>
   {% elif tab == 'communication' %}
-    <ul class="divide-y divide-gray-100 dark:divide-gray-800">{% for a in rows %}<li class="px-5 py-3 text-sm"><span class="font-medium text-gray-800 dark:text-white/90">{{ a.get_kind_display }}</span> · <a class="link" href="{% url 'crm:lead_detail' a.lead_id %}">{{ a.lead.name }}</a><p class="text-gray-600 dark:text-gray-400">{{ a.summary|truncatechars:200 }}</p><p class="text-theme-xs text-gray-400">{{ a.occurred_at|dt }} · {{ a.actor|uname }}</p></li>{% endfor %}
+    <ul class="divide-y divide-gray-100 dark:divide-gray-800">{% for a in rows %}<li class="px-5 py-3 text-sm"><span class="font-medium text-gray-800 dark:text-white/90">{{ a.get_kind_display }}</span> · <a class="link" href="{% url 'crm:lead_detail' a.lead_id %}"><span class="lead-code">L-{{ a.lead_id }}</span> {{ a.lead.name }}</a><p class="text-gray-600 dark:text-gray-400">{{ a.summary|truncatechars:200 }}</p><p class="text-theme-xs text-gray-400">{{ a.occurred_at|dt }} · {{ a.actor|uname }}</p></li>{% endfor %}
       {% for e in emails %}<li class="px-5 py-3 text-sm"><span class="font-medium">Email</span> · {{ e.subject }} {% badge e.status e.get_status_display %}<p class="text-theme-xs text-gray-500 dark:text-gray-400">{{ e.created_at|dt }} to {{ e.recipient }}</p></li>{% endfor %}
       {% if not rows and not emails %}<li class="px-5 py-6 text-sm text-gray-500">No communication recorded.</li>{% endif %}</ul>
-  {% elif tab == 'photos' %}
+  {% elif tab == 'tasks' %}
     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-4 dark:border-gray-800">
-      <p class="text-sm text-gray-600 dark:text-gray-400">{{ counts.photos|default:0 }} {{ work_noun|default:"photo" }}{{ counts.photos|default:0|pluralize }} in {{ photo_subs }} submission{{ photo_subs|pluralize }}. Everything is tracked on this client, so there is one history.</p>
+      <p class="text-sm text-gray-600 dark:text-gray-400">{{ counts.tasks|default:0 }} task{{ counts.tasks|default:0|pluralize }} in the Task Centre{% if photo_subs %}, {{ photo_subs }} request{{ photo_subs|pluralize }} from the client{% endif %}. Everything is tracked on this client, so there is one history.</p>
       <div class="flex flex-wrap gap-2">
-        <a href="{% url 'crm:studio_list' %}?client={{ client.pk }}" class="btn btn-secondary btn-sm">All work</a>
+        <a href="{% url 'crm:studio_list' %}?client={{ client.pk }}" class="btn btn-secondary btn-sm">Open in the Task Centre</a>
         {% can 'studio' 'create' as cim %}{% if cim %}<a href="{% url 'crm:studio_new' %}?client={{ client.pk }}" class="btn btn-secondary btn-sm">{% icon 'plus' 16 %} New task for this client</a>{% endif %}
         {% if can_photo_logins %}<a href="{% url 'crm:studio_client_logins' client.pk %}" class="btn btn-secondary btn-sm">{% icon 'user' 16 %} Client logins ({{ photo_logins }})</a>{% endif %}
       </div>

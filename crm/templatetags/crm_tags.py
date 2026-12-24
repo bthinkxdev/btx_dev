@@ -364,3 +364,14 @@ def asset(path):
             version = 0
         _asset_versions[path] = version
     return f'{static(path)}?v={version}'
+
+
+@register.inclusion_tag('crm/components/lead_views.html')
+def lead_views(current):
+    """Table / Board / Calendar: the same switch on the leads list, the pipeline and the follow-up calendar."""
+    from django.urls import reverse
+    return {'current': current, 'lead_view_links': [
+        ('table', 'Table', reverse('crm:lead_list') + '?view=table'),
+        ('board', 'Board', reverse('crm:pipeline') + '?scope=leads'),
+        ('calendar', 'Calendar', reverse('crm:followup_calendar')),
+    ]}

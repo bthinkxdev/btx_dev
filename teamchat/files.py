@@ -19,10 +19,6 @@ IMAGE_EXT = {'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'}
 GIF = 'gif'
 
 
-class FileRefused(Exception):
-    pass
-
-
 @dataclass
 class Prepared:
     kind: str

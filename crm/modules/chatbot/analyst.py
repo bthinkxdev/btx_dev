@@ -15,7 +15,7 @@ from django.utils import timezone
 
 from crm.core import attribution, llm
 from crm.core.money import ZERO
-from crm.models import Lead, LeadActivity, Payment, Quotation
+from crm.models import Lead, LeadActivity, Quotation
 from crm.models.leads import OPEN_STAGES
 
 SALES_ROLES = ('sales_manager', 'sales_executive', 'telecaller')

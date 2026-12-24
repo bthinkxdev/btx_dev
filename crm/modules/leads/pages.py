@@ -16,8 +16,7 @@ from django.views.decorators.http import require_POST
 from crm.core import audit, india, permissions
 from crm.core.money import ZERO
 from crm.core.views import Filter, ListPage, back, form_error_text, get_scoped, staff_required
-from crm.models import (ApprovalRequest, Campaign, Contract, DuplicateCandidate, FollowUp, Invoice, Lead, LeadActivity, LeadInbox, LeadSource,
-                        Payment, PaymentLink, Quotation, SalesTarget)
+from crm.models import (ApprovalRequest, Campaign, Contract, DuplicateCandidate, FollowUp, Invoice, Lead, LeadActivity, LeadInbox, LeadSource, PaymentLink, Quotation, SalesTarget)
 from crm.models.billing import INV_OPEN
 from crm.models.leads import LOST_REASONS, OPEN_STAGES
 
@@ -104,7 +103,6 @@ def my_day(request):
             d.step = primary_step(d, u)
         ctx['deliverables'] = mine
     if permissions.has_perm(u, 'studio', 'view'):
-        from crm.models.work import DONE
         from crm.modules.studio import services as studio
         work = studio.my_tasks(u, 'to_me').filter(studio.open_q())
         ctx['work_tasks'], ctx['work_task_count'] = list(work.select_related('client').order_by('deadline', 'pk')[:MY_DAY_ROWS]), work.count()

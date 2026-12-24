@@ -8,8 +8,9 @@
 {% endblock %}
 {% block content %}
 {% include "crm/partials/install_card.html" %}
+{% if due %}<a href="{% url 'crm:client_account' %}" class="card mb-5 flex items-center justify-between gap-3 p-4"><span><span class="block text-theme-xs text-gray-500">To pay on your invoices</span><span class="text-title-sm font-bold text-gray-800 dark:text-white/90">{{ due|inr }}</span></span><span class="btn btn-secondary btn-sm">View invoices</span></a>{% endif %}
 <a href="{% url 'crm:studio_upload' %}" class="btn btn-primary btn-lg mb-5 flex w-full items-center justify-center gap-2 py-5 text-lg">{% icon 'plus' 22 %} Upload photos</a>
-<a href="{% url 'crm:studio_new' %}" class="btn btn-secondary mb-5 flex w-full items-center justify-center gap-2 py-4">Request a design, video, advertisement or something else</a>
+<a href="{% url 'crm:studio_new' %}" class="btn btn-secondary mb-5 flex h-auto w-full items-center justify-center gap-2 whitespace-normal py-4 text-center">Request a design, video, advertisement or something else</a>
 
 {% if waiting %}
 <section class="card mb-5 border-brand-200 dark:border-brand-500/40" aria-labelledby="h-wait">

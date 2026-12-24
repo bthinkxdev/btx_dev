@@ -319,6 +319,14 @@ class OperationalChecksTests(DeliverableCase):
         self.assertTrue(any('without a customer' in i for i in r['items']))
         self.assertTrue(any('nobody credited' in i for i in r['items']))
 
+    def test_the_count_is_the_real_number_not_the_examples_shown(self):
+        for _ in range(23):
+            lead_for(self, self.u['sales'], stage='won', won_at=timezone.now(), won_value=Decimal('1000'), next_follow_up_at=None,
+                     credited_to=self.u['sales'])
+        r = integrity.check_won_flow()
+        self.assertTrue(r['detail'].startswith('23 won lead(s)'), r['detail'])
+        self.assertEqual(len(r['items']), 20)
+
     def test_gaps_alert_the_owners_but_never_fail_the_nightly_job(self):
         lead_for(self, self.u['sales'])                                                 # an open lead with no follow-up
         result = integrity.nightly()                                                   # would raise if a money check failed

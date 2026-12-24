@@ -3,7 +3,6 @@ the 'payments':'approve' permission, which the Business Manager role never holds
 so even if a tool existed here the call would be denied by crm.core.permissions itself."""
 from __future__ import annotations
 
-from datetime import date
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError

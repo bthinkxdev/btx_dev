@@ -3,12 +3,12 @@
 {% block page_header %}
 <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
   <div><h1 class="page-title">Pipeline</h1><p class="muted mt-1">Weighted open pipeline {{ weighted_open|inr0 }}. Drag a card, or use its Move to menu.</p></div>
-  <div class="flex gap-2"><a href="{% url 'crm:lead_list' %}?view=table" class="btn btn-secondary">Table view</a>{% can 'leads' 'create' as cc %}{% if cc %}<a href="{% url 'crm:lead_create' %}" class="btn btn-primary">{% icon 'plus' 18 %} Add lead</a>{% endif %}</div>
+  <div class="flex flex-wrap items-center gap-2">{% lead_views 'board' %}{% can 'leads' 'create' as cc %}{% if cc %}<a href="{% url 'crm:lead_create' %}" class="btn btn-primary">{% icon 'plus' 18 %} Add lead</a>{% endif %}</div>
 </div>
 {% endblock %}
 {% block content %}
-<div x-data="{ f: {% if request.GET %}true{% else %}false{% endif %} }">
-<button type="button" class="btn btn-secondary mb-3 w-full md:hidden" @click="f = !f" :aria-expanded="f">{% icon 'filter' 16 %} Filters{% if request.GET %} <span class="badge badge-brand">on</span>{% endif %}</button>
+<div x-data="{ f: {% if filters_on %}true{% else %}false{% endif %} }">
+<button type="button" class="btn btn-secondary mb-3 w-full md:hidden" @click="f = !f" :aria-expanded="f">{% icon 'filter' 16 %} Filters{% if filters_on %} <span class="badge badge-brand">on</span>{% endif %}</button>
 <form method="get" class="card mb-5 flex flex-wrap items-center gap-2 p-4" :class="f ? '' : 'max-md:hidden'">
   {% if owners %}<select name="owner" class="form-select h-10 w-auto" data-autosubmit aria-label="Owner"><option value="">Owner: all</option>{% for u in owners %}<option value="{{ u.pk }}" {% if request.GET.owner == u.pk|stringformat:'s' %}selected{% endif %}>{{ u|uname }}</option>{% endfor %}</select>{% endif %}
   <select name="service" class="form-select h-10 w-auto" data-autosubmit aria-label="Service"><option value="">Service: all</option>{% for s in services %}<option value="{{ s.pk }}" {% if request.GET.service == s.pk|stringformat:'s' %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select>
@@ -17,16 +17,17 @@
   <input type="number" name="max" value="{{ request.GET.max }}" placeholder="Max ₹" class="form-input h-10 w-28" aria-label="Maximum value">
   <input type="month" name="close" value="{{ request.GET.close }}" class="form-input h-10 w-44" aria-label="Expected close month">
   <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300"><input type="checkbox" name="stale" value="1" class="form-checkbox-box" {% if request.GET.stale %}checked{% endif %} data-autosubmit> Stale only</label>
-  <button class="btn btn-secondary btn-sm">Apply</button>{% if request.GET %}<a href="{{ request.path }}" class="btn btn-secondary btn-sm">Clear all</a>{% endif %}
+  {% if request.GET.scope %}<input type="hidden" name="scope" value="{{ request.GET.scope }}">{% endif %}<button class="btn btn-secondary btn-sm">Apply</button>{% if filters_on %}<a href="{{ request.path }}{% if request.GET.scope %}?scope={{ request.GET.scope }}{% endif %}" class="btn btn-secondary btn-sm">Clear all</a>{% endif %}
 </form>
 </div>
 
 <div class="custom-scrollbar -mx-4 overflow-x-auto px-4 pb-4 md:-mx-6 md:px-6" data-kanban
      x-data="{ s: '{{ columns.0.stage }}', order: [{% for col in columns %}'{{ col.stage }}'{% if not forloop.last %}, {% endif %}{% endfor %}], x0: 0,
                go(d) { var i = this.order.indexOf(this.s) + d; if (i < 0 || i >= this.order.length) return; this.s = this.order[i];
-                       this.$nextTick(() => { var t = this.$refs.tabs && this.$refs.tabs.querySelector('[aria-selected=true]'); if (t && t.scrollIntoView) t.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); }); } }"
+                       this.$nextTick(() => { var t = this.$refs.tabs && this.$refs.tabs.querySelector('[aria-selected=true]'); if (t && t.scrollIntoView) t.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); }); },
+               swipe(e) { var dx = e.changedTouches[0].clientX - this.x0; if (Math.abs(dx) > 70 && window.innerWidth < 768) this.go(dx < 0 ? 1 : -1); } }"
      @touchstart.passive="x0 = $event.touches[0].clientX"
-     @touchend.passive="var dx = $event.changedTouches[0].clientX - x0; if (Math.abs(dx) > 70 && window.innerWidth < 768) go(dx < 0 ? 1 : -1)">
+     @touchend.passive="swipe($event)">
   {# Phones: one stage at a time. Tabs (or a swipe) switch stage; desktop keeps the full draggable board. #}
   <div x-ref="tabs" role="tablist" aria-label="Pipeline stages" class="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 md:hidden" style="scrollbar-width: none">
     {% for col in columns %}

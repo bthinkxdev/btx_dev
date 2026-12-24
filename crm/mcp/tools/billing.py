@@ -39,7 +39,7 @@ def register(mcp):
     def create_invoice(client_id: int, lines: list[dict], quotation_id: int = 0) -> dict:
         """Create a draft invoice for a client (optionally linked to an accepted quotation).
         `lines` same shape as create_quotation's."""
-        from crm.models import Client, Invoice, InvoiceLine, Quotation, Service
+        from crm.models import Client, InvoiceLine, Quotation, Service
         user = context.current_user()
         permissions.require(user, 'invoices', 'create')
         client = helpers.get_scoped(user, Client, client_id, 'clients', 'view')

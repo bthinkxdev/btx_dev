@@ -5,6 +5,7 @@ the same person would see by opening the record. A person without access sees on
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -204,6 +205,9 @@ def card(kind_key: str, object_id: str, user, label: str = '') -> dict:
     return {**base, 'allowed': True, 'title': kind.title(obj), 'url': kind.url(obj), 'facts': facts}
 
 
+LEAD_CODE = re.compile(r'^[Ll]-?(\d+)$')
+
+
 def search(user, term: str, limit: int = 12) -> list[dict]:
     """The `#` picker: records whose name or number matches, only those the person may see."""
     term = (term or '').strip()
@@ -221,6 +225,9 @@ def search(user, term: str, limit: int = 12) -> list[dict]:
             q = Q()
             for f in kind.search:
                 q |= Q(**{f'{f}__icontains': term})
+            code = LEAD_CODE.match(term)
+            if kind.key == 'lead' and code:              # "L-12" / "L12" is the lead's number
+                q |= Q(pk=int(code.group(1)))
             qs = qs.filter(q)
         try:
             rows = list(qs.order_by('-pk')[:4 if not only else limit])
@@ -230,8 +237,3 @@ def search(user, term: str, limit: int = 12) -> list[dict]:
             out.append({'kind': kind.key, 'noun': kind.noun, 'icon': kind.icon, 'id': str(obj.pk), 'title': kind.title(obj)})
     return out[:limit]
 
-
-def label_for(kind_key: str, object_id: str) -> str:
-    kind = KINDS.get(kind_key)
-    obj = kind.get(object_id) if kind else None
-    return kind.title(obj)[:200] if obj is not None else ''

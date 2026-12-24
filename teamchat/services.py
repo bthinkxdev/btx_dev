@@ -22,7 +22,7 @@ from django.utils import timezone
 from crm.core import audit, permissions
 
 from . import realtime, registry, render
-from .models import (KIND_CHANNEL, KIND_DIRECT, KIND_GROUP, KIND_PRIVATE, KIND_RECORD, MSG_AUTO, MSG_BEE, MSG_CALL, MSG_POLL,
+from .models import (KIND_CHANNEL, KIND_DIRECT, KIND_GROUP, KIND_PRIVATE, KIND_RECORD, MSG_AUTO, MSG_BEE, MSG_POLL,
                      MSG_SYSTEM, MSG_USER, NOTIFY_ALL, NOTIFY_MENTIONS, NOTIFY_NONE, AUTO_POSTS, ChatSettings, Conversation,
                      Membership, Mention, Message, MessageEdit, Poll, PollVote, Reaction, RecordLink, SavedItem, ScheduledMessage)
 
@@ -401,7 +401,7 @@ def record_thread(actor, kind_key: str, object_id, *, create=True) -> Conversati
 
 def thread_count(kind_key: str, object_id) -> int:
     conv = Conversation.objects.filter(kind=KIND_RECORD, record_kind=kind_key, object_id=str(object_id)).first()
-    return conv.messages.filter(deleted_at__isnull=True, kind__in=[MSG_USER, MSG_BEE, MSG_CALL, MSG_POLL]).count() if conv else 0
+    return conv.messages.filter(deleted_at__isnull=True, kind__in=[MSG_USER, MSG_BEE, MSG_POLL]).count() if conv else 0
 
 
 # ---------------------------------------------------------------- the channels everyone has
@@ -675,6 +675,41 @@ def pin(actor, msg, on=True) -> None:
     _tell_members(msg.conversation, {'type': 'changed', 'id': msg.conversation_id, 'message': msg.pk})
 
 
+def lead_of(msg):
+    """The lead a message is about: the lead whose discussion it is in, or the first lead it links to."""
+    from crm.models import Lead
+    conv = msg.conversation
+    if conv.kind == KIND_RECORD and conv.record_kind == 'lead':
+        pk = conv.object_id
+    else:
+        pk = next((link.object_id for link in msg.links.all() if link.record_kind == 'lead'), None)
+    return Lead.objects.filter(pk=pk).first() if pk and str(pk).isdigit() else None
+
+
+def can_note_lead(actor, lead) -> bool:
+    from crm.core import permissions
+    from crm.modules.leads.views import lead_scope_extra
+    return bool(lead and permissions.has_perm(actor, 'leads', 'edit')
+                and permissions.in_scope(actor, 'leads', 'edit', lead, extra_q=lead_scope_extra(actor)))
+
+
+def note_to_lead(actor, msg):
+    """Keep a chat message on the lead's own history as a note, so a decision made in chat is not lost in the scroll."""
+    from crm.modules.leads import services as leads
+    if msg.deleted_at or msg.kind not in (MSG_USER, MSG_BEE) or not can_open(actor, msg.conversation):
+        raise NotFound('This message is not available.')
+    lead = lead_of(msg)
+    if not can_note_lead(actor, lead):
+        raise ChatError('There is no lead here that you may add notes to.')
+    who = name_of(msg.author) if msg.author else 'BEE'
+    text = render.plain(msg.body).strip() or ('(a file)' if msg.files.exists() else '')
+    summary = f'From Team Chat, {who} on {timezone.localtime(msg.created_at):%d %b %Y %H:%M}: {text}'[:2000]
+    activity = leads.log_activity(lead, kind='note', summary=summary, actor=actor)
+    from crm.core import audit
+    audit.log('chat.note_to_lead', lead, actor=actor, changes={'message': msg.pk})
+    return activity
+
+
 def save_item(actor, msg, *, on=True, remind_at=None) -> SavedItem | None:
     if not on:
         SavedItem.objects.filter(user=actor, message=msg).delete()
@@ -697,7 +732,7 @@ def forward(actor, msg, target, note: str = '') -> Message:
     return send(actor, target, body[:MAX_BODY], meta={'forwarded_from': msg.pk})
 
 
-# ---------------------------------------------------------------- polls and calls
+# ---------------------------------------------------------------- polls
 
 def create_poll(actor, conv, question: str, options, *, multiple=False, anonymous=False) -> Message:
     question = (question or '').strip()
@@ -737,21 +772,6 @@ def close_poll(actor, poll) -> None:
     poll.closed_at = timezone.now()
     poll.save(update_fields=['closed_at'])
     _tell_members(poll.message.conversation, {'type': 'changed', 'id': poll.message.conversation_id, 'message': poll.message_id})
-
-
-def start_call(actor, conv, video=True) -> Message:
-    if not can_post(actor, conv):
-        raise ChatError('You cannot start a call here.')
-    base = ChatSettings.get().call_base_url.rstrip('/')
-    room = f'BThinkX-{secrets.token_urlsafe(12).replace("-", "").replace("_", "")}'
-    url = f'{base}/{room}' + ('' if video else '#config.startWithVideoMuted=true')
-    with transaction.atomic():
-        if membership(actor, conv) is None:
-            _join(conv, actor)
-        msg = _create_message(conv, actor, f'{name_of(actor)} started a {"video" if video else "voice"} call.', kind=MSG_CALL,
-                              meta={'url': url, 'video': bool(video)}, urgent=True)
-        transaction.on_commit(lambda: alert(msg.pk))
-    return msg
 
 
 # ---------------------------------------------------------------- scheduled messages
@@ -855,14 +875,12 @@ def alert(message_id: int, only=None) -> int:
         direct = conv.kind in (KIND_DIRECT, KIND_GROUP)
         is_mention = uid in mentioned or everyone
         in_thread = uid in thread_people
-        if not (direct or is_mention or in_thread or m.notify == NOTIFY_ALL or msg.kind == MSG_CALL):
+        if not (direct or is_mention or in_thread or m.notify == NOTIFY_ALL):
             continue
         if realtime.is_watching(uid, conv.pk):
             continue
         place = conversation_title(conv, u)
-        if msg.kind == MSG_CALL:
-            title = f'{who} is calling in {place}' if not direct else f'{who} is calling you'
-        elif is_mention:
+        if is_mention:
             title = f'{who} mentioned you' + ('' if conv.kind == KIND_DIRECT else f' in {place}')
         elif in_thread and msg.parent_id:
             title = f'{who} replied in a thread' + ('' if conv.kind == KIND_DIRECT else f' in {place}')

@@ -4,6 +4,8 @@
 - Payments verified   -> channels with "Payments received" on
 - Invoices issued     -> channels with "Invoices issued" on
 - Task status changes -> the task's own discussion (if anyone has started one), and channels with "Task Centre updates" on
+- Deals won, contracts started, new support tickets and expenses waiting for approval -> channels with that feed on
+  (taken from the audit log, the same record of events every module already writes)
 
 Each post carries a record link, so people who may not open the record (a designer and a payment, say) only see that one
 was shared. A failure here never stops the CRM action that caused it.
@@ -99,4 +101,22 @@ def task_event(sender, instance, created, raw=False, **kwargs):
         task = instance.task
         extra = list(Conversation.objects.filter(kind='record', record_kind='task', object_id=str(task.pk)))
         _post('task_update', f'{_token("task", task)}: {instance.summary[:300]}', {'task': task.pk}, extra=extra)
+    _later(go)
+
+
+# audit action -> channel feed. The line itself is the record timeline's ("Veena marked the lead won: L-12 Meera").
+FEEDS = {'lead.won': 'deal_won', 'contract.activated': 'contract_activated', 'ticket.created': 'ticket_new',
+         'expense.submitted': 'expense_submitted'}
+
+
+@receiver(post_save, sender='crm.AuditLog', dispatch_uid='teamchat_feeds')
+def audit_feed(sender, instance, created, raw=False, **kwargs):
+    if raw or not created or instance.action not in FEEDS or instance.result != 'success':
+        return
+
+    def go():
+        from .timeline import line_for
+        found = line_for(instance)
+        if found is not None:
+            _post(FEEDS[instance.action], found[1], {'audit': instance.pk})
     _later(go)

@@ -973,12 +973,12 @@ class AdminAndPageTests(StudioBase):
 
     def test_the_client_page_has_a_photos_tab_that_links_everything_to_one_client(self):
         self.submit(n=2)
-        html = self.web(self.u['sales']).get(reverse('crm:client_detail', args=[self.client_obj.pk]) + '?tab=photos').content.decode()
-        self.assertIn('2 photos in 1 submission', html)
+        html = self.web(self.u['sales']).get(reverse('crm:client_detail', args=[self.client_obj.pk]) + '?tab=tasks').content.decode()
+        self.assertIn('2 tasks in the Task Centre, 1 request from the client', html)
         self.assertIn('#111', html)
         self.assertEqual(WorkTask.objects.exclude(client=self.client_obj).count(), 0)       # no duplicate client record was made
         self.assertEqual(Client.objects.filter(display_name='Acme').count(), 1)
-        owner_html = self.web(self.u['manager']).get(reverse('crm:client_detail', args=[self.client_obj.pk]) + '?tab=photos').content.decode()
+        owner_html = self.web(self.u['manager']).get(reverse('crm:client_detail', args=[self.client_obj.pk]) + '?tab=tasks').content.decode()
         self.assertIn('Client logins', owner_html)
         self.assertNotIn('Client logins', html)                                                 # executives cannot manage logins
 
@@ -994,7 +994,7 @@ class AdminAndPageTests(StudioBase):
         html = self.web(self.client_user).get(reverse('crm:studio_home')).content.decode()
         self.assertIn('name="viewport" content="width=device-width, initial-scale=1.0"', html)
         self.assertIn('class="bottom-nav tabbar', html)
-        for tab in ('Home', 'My work', 'Upload', 'Alerts'):
+        for tab in ('Home', 'My work', 'Account', 'Alerts'):
             self.assertIn(f'<span class="tabbar-label">{tab}</span>', html)
         up = self.web(self.client_user).get(reverse('crm:studio_upload')).content.decode()
         self.assertIn('image/heic,image/heif,.heic,.heif', up)

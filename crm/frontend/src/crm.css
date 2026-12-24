@@ -416,10 +416,6 @@
     left: 0;
     max-width: calc(100vw - 3rem);
   }
-  /* Quick-add button floats above the bottom bar, never over its last tab. */
-  .quick-create {
-    bottom: calc(4.25rem + env(safe-area-inset-bottom)) !important;
-  }
   table.responsive-cards td[data-label]::before {
     flex-shrink: 0;
     text-align: left;

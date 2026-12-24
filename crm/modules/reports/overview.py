@@ -14,7 +14,7 @@ from crm.core.money import ZERO
 
 
 def business_overview(start=None, end=None) -> dict:
-    from django.db.models import Count, Sum
+    from django.db.models import Sum
 
     from crm.modules.accounting import reports as acc_reports
     from crm.modules.billing import services as billing_svc

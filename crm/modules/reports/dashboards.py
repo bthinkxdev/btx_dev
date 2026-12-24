@@ -244,10 +244,9 @@ def owner(request, rng: Range) -> dict:
 
 
 def sales(request, rng: Range) -> dict:
-    from crm.models import Lead, Payment, SalesTarget
+    from crm.models import Lead, SalesTarget
     from crm.models.leads import STAGES
     STAGE_LABELS = dict(STAGES)
-    from crm.models.payments import P_COUNTED
     v = _views()
     user = request.user
     cards = _compact([
@@ -363,7 +362,7 @@ def finance(request, rng: Range) -> dict:
 
 
 def delivery(request, rng: Range) -> dict:
-    from crm.models import Blocker, Milestone, Project, TimeEntry
+    from crm.models import Blocker, Milestone, TimeEntry
     v = _views()
     user = request.user
     today = india.today()

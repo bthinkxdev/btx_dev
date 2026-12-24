@@ -45,7 +45,7 @@ def register(mcp):
         """Create a draft quotation for a client. `lines` is a list of
         {"service_id": int, "description": str, "quantity": "1", "unit_price": "10000", "tax_rate": "18"}
         (service_id optional, the rest default sensibly if omitted)."""
-        from crm.models import Client, Quotation, QuotationLine, Service
+        from crm.models import Client, QuotationLine, Service
         user = context.current_user()
         permissions.require(user, 'quotations', 'create')
         client = helpers.get_scoped(user, Client, client_id, 'clients', 'view')

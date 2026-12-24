@@ -29,6 +29,10 @@ AUTO_POSTS = [
     ('payment_received', 'Payments received'),
     ('invoice_issued', 'Invoices issued'),
     ('task_update', 'Task Centre updates'),
+    ('deal_won', 'Deals won'),
+    ('contract_activated', 'Contracts started'),
+    ('ticket_new', 'New support tickets'),
+    ('expense_submitted', 'Expenses waiting for approval'),
 ]
 
 
@@ -38,7 +42,6 @@ class ChatSettings(models.Model):
     quiet_end = models.TimeField(default='09:00', help_text='…until this time. Urgent messages still alert.')
     retention_days = models.PositiveIntegerField(default=0, help_text='Hide message text older than this many days. 0 keeps everything.')
     bee_enabled = models.BooleanField(default=True, help_text='People with BEE access can ask BEE in any conversation.')
-    call_base_url = models.URLField(default='https://meet.jit.si', help_text='Where calls are held (Jitsi Meet or your own Jitsi server).')
     digest_enabled = models.BooleanField(default=True, help_text='A daily email of mentions and direct messages that were not read.')
     max_file_mb = models.PositiveIntegerField(default=25)
     updated_at = models.DateTimeField(auto_now=True)
@@ -112,9 +115,8 @@ class Membership(models.Model):
         return f'{self.user} in {self.conversation}'
 
 
-MSG_USER, MSG_SYSTEM, MSG_BEE, MSG_AUTO, MSG_CALL, MSG_POLL = 'user', 'system', 'bee', 'auto', 'call', 'poll'
-MESSAGE_KINDS = [(MSG_USER, 'Message'), (MSG_SYSTEM, 'System note'), (MSG_BEE, 'BEE'), (MSG_AUTO, 'Automatic post'),
-                 (MSG_CALL, 'Call'), (MSG_POLL, 'Poll')]
+MSG_USER, MSG_SYSTEM, MSG_BEE, MSG_AUTO, MSG_POLL = 'user', 'system', 'bee', 'auto', 'poll'
+MESSAGE_KINDS = [(MSG_USER, 'Message'), (MSG_SYSTEM, 'System note'), (MSG_BEE, 'BEE'), (MSG_AUTO, 'Automatic post'), (MSG_POLL, 'Poll')]
 
 
 class Message(models.Model):

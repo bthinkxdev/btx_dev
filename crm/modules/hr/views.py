@@ -22,11 +22,6 @@ from .forms import (AdjustForm, AttendanceForm, CorrectionForm, EmployeeForm, Ho
                     OffboardForm, RevealForm, ShiftForm, TransferForm, WorkingDayForm)
 
 
-def _team_q(user):
-    """Managers see their direct reports in addition to their own scope."""
-    return Q(employee__manager__user=user)
-
-
 class EmployeeList(ListPage):
     model = Employee
     module = 'employees'

@@ -17,8 +17,7 @@ from django.utils import timezone
 
 from crm.core import audit, india, notify, numbering, permissions
 from crm.models import ClientAccess, WorkNote, WorkNoteAck, WorkPin, WorkQuestion, WorkTime, WorkSeen, WorkTask, WorkEvent, Requirement, WorkVersion, WorkVoice
-from crm.models.work import (ACTIVE, CATEGORIES, CLIENT_LABELS, DONE, NOTE_LABELS, NOUNS, PRIORITIES, SOURCE_LABELS, STATUS_LABELS,
-                             WORKING)
+from crm.models.work import ACTIVE, CATEGORIES, DONE, NOTE_LABELS, NOUNS, PRIORITIES, SOURCE_LABELS, STATUS_LABELS, WORKING
 
 from . import briefs, storage
 
@@ -789,6 +788,25 @@ def plan_allowance(client, category: str, on=None) -> dict | None:
     limit = sum(d.quantity for d in slots)
     left = sum(studio_room_for(d) for d in slots if d.is_open)
     return {'limit': limit, 'used': limit - left, 'left': left, 'month': on.strftime('%B'), 'noun': NOUNS.get(category, 'request')}
+
+
+def plan_month(client, on=None) -> list[dict]:
+    """Every kind of studio work the client's plan covers this month, each with its limit and how much is used."""
+    if client is None:
+        return []
+    on = on or india.today()
+    from crm.models import Deliverable
+    start = on.replace(day=1)
+    end = (start + timedelta(days=32)).replace(day=1)
+    kinds = {category_for_deliverable(d) for d in
+             Deliverable.objects.filter(client=client, plan__status='active', plan_item__auto_studio=True, due_date__gte=start, due_date__lt=end)
+             .exclude(status__in=('cancelled', 'skipped'))}
+    rows = []
+    for category in sorted(kinds - {'meeting'}):
+        a = plan_allowance(client, category, on)
+        if a:
+            rows.append({**a, 'category': category, 'label': CATEGORY_LABELS.get(category, category.title())})
+    return rows
 
 
 def _count_against_plan(task) -> None:

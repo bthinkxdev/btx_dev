@@ -4,7 +4,8 @@
  *
  * Messages are sent over HTTP (checked by the server, never lost on a flaky connection). The live connection at
  * /ws/chat/ only says "something changed"; the page then asks for it. When the live connection is down the page checks
- * every 20 seconds instead.
+ * every few seconds instead (every 30 seconds while the window is in the background), and after reconnecting it fetches
+ * anything it missed.
  */
 (function () {
   'use strict';
@@ -71,7 +72,7 @@
     return {
       // ---------------------------------------------------------------- state
       ready: false, error: '', toast: '', toastTimer: null,
-      me: {}, people: [], convs: [], reactions: [], autoPosts: [], maxFileMb: 25, taskUrl: '', callsOn: true,
+      me: {}, people: [], convs: [], reactions: [], autoPosts: [], maxFileMb: 25, taskUrl: '',
       filter: '',
       current: null, messages: [], moreBefore: false, moreAfter: false, loadingOlder: false, loadingConv: false,
       lastRead: 0, dividerAt: 0, atBottom: true, newBelow: 0, highlight: 0,
@@ -94,7 +95,7 @@
         var self = this;
         req('GET', API + 'bootstrap/').then(function (j) {
           self.me = j.me; self.people = j.people; self.convs = j.conversations; self.reactions = j.reactions;
-          self.autoPosts = j.auto_posts; self.maxFileMb = j.max_file_mb; self.taskUrl = j.task_url; self.callsOn = j.calls;
+          self.autoPosts = j.auto_posts; self.maxFileMb = j.max_file_mb; self.taskUrl = j.task_url;
           self.ready = true;
           var first = config.openId ? parseInt(config.openId, 10) : null;
           if (first) {
@@ -104,7 +105,7 @@
             self.open(general.id, { replace: true });
           }
           self.connect();
-          self.pollTimer = setInterval(function () { self.poll(); }, 20000);
+          self.pollTimer = setInterval(function () { self.poll(); }, 3000);
           self.pingTimer = setInterval(function () { self.ping(); }, 30000);
         }).catch(function (e) { self.error = e.message; });
         ['mousemove', 'keydown', 'touchstart', 'focus'].forEach(function (ev) {
@@ -114,7 +115,10 @@
           }, { passive: true });
         });
         document.addEventListener('visibilitychange', function () {
-          if (!document.hidden) { self.markRead(); self.ping(true); self.poll(); }
+          if (!document.hidden) {
+            if (!self.ws) { self.wsTries = 0; self.connect(); }
+            self.markRead(); self.ping(true); self.poll(true);
+          }
         });
         window.addEventListener('popstate', function (e) {
           var id = e.state && e.state.tc;
@@ -149,12 +153,16 @@
         var ws;
         try { ws = new WebSocket(proto + location.host + config.wsPath); } catch (e) { return; }
         this.ws = ws;
-        ws.onopen = function () { self.wsOpen = true; self.wsTries = 0; self.ping(true); };
+        ws.onopen = function () {
+          var again = self.wsTries > 0 || self._wasOpen;
+          self.wsOpen = true; self.wsTries = 0; self._wasOpen = true; self.ping(true);
+          if (again) self.catchUp();             // messages sent while the connection was down
+        };
         ws.onclose = function () {
           self.wsOpen = false;
           self.ws = null;
           self.wsTries += 1;
-          if (self.wsTries < 30) setTimeout(function () { self.connect(); }, Math.min(30000, 1000 * Math.pow(2, self.wsTries)));
+          setTimeout(function () { if (!self.ws) self.connect(); }, Math.min(30000, 1000 * Math.pow(2, Math.min(self.wsTries, 5))));
         };
         ws.onerror = function () { try { ws.close(); } catch (e) { /* closed already */ } };
         ws.onmessage = function (e) {
@@ -179,9 +187,17 @@
         }
       },
 
-      poll: function () {
+      poll: function (now) {
         if (this.wsOpen) return;
+        // Without the live connection: every 3 seconds while the window is in front, every 30 seconds behind.
+        var gap = document.hidden ? 30000 : 2500;
+        if (!now && Date.now() - (this._polledAt || 0) < gap) return;
+        this.catchUp();
+      },
+
+      catchUp: function () {
         var self = this;
+        this._polledAt = Date.now();
         req('GET', API + 'sidebar/').then(function (j) { self.mergeSidebar(j.conversations); }).catch(function () {});
         if (this.current) this.fetchNew();
         if (this.thread) this.fetchThreadNew();
@@ -857,6 +873,12 @@
           .catch(function () { prompt('Copy this link', url); });
       },
 
+      noteToLead: function (m) {
+        var self = this;
+        this.actionsFor = null;
+        req('POST', API + 'm/' + m.id + '/note/', {}).then(function (j) { self.flash('Saved on ' + j.label + '.'); }).catch(this.fail.bind(this));
+      },
+
       makeTask: function (m) {
         this.actionsFor = null;
         window.location.href = API + 'm/' + m.id + '/task/';
@@ -1071,16 +1093,7 @@
           }).catch(this.fail.bind(this));
       },
 
-      // ---------------------------------------------------------------- calls, polls, scheduling
-      call: function (video) {
-        var self = this;
-        var win = window.open('about:blank', '_blank');
-        req('POST', API + 'c/' + this.current.id + '/call/', { video: video ? '1' : '0' }).then(function (j) {
-          if (win) win.location.href = j.url; else window.location.href = j.url;
-          self.fetchNew();
-        }).catch(function (e) { if (win) win.close(); self.fail(e); });
-      },
-
+      // ---------------------------------------------------------------- polls, scheduling
       startPoll: function () { this.form = { question: '', options: ['', ''], multiple: false, anonymous: false }; this.modal = 'poll'; },
 
       createPoll: function () {

@@ -169,9 +169,9 @@ Chats and attached files are stored in the database (and so in its backups). Del
 Team Chat (`teamchat/`, at `/crm/chat/`) is staff-only. Pages and sending messages go through gunicorn like the rest of the CRM. The live connection (`/ws/chat/`) runs in one small extra process:
 
 1. `pip install -r requirements.txt` (channels, channels-redis, uvicorn, websockets).
-2. `REDIS_URL` must be set in `.env`: it carries live events between gunicorn and the chat process. Without it, pages still work and check for new messages every 20 seconds.
+2. `REDIS_URL` must be set in `.env`: it carries live events between gunicorn and the chat process. Without it, pages still work and check for new messages every few seconds.
 3. `cp deploy/btx-chat.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now btx-chat`.
 4. nginx forwards `location /ws/` to `127.0.0.1:8081` with the `Upgrade`/`Connection` headers and `Host $host`. Only pages from the site's own address may connect.
 5. After each deploy: `systemctl restart btx_dev btx-celery-worker btx-chat`.
 
-Settings (owner only) are at `/crm/chat/settings/`: quiet hours, keep period, file size, call address (Jitsi by default), BEE in chat and the morning email. Direct messages and private channels are readable only by the people in them; the owner can export one with a written reason, which is recorded in the audit log.
+Settings (owner only) are at `/crm/chat/settings/`: quiet hours, keep period, file size, BEE in chat and the morning email. Direct messages and private channels are readable only by the people in them; the owner can export one with a written reason, which is recorded in the audit log.

@@ -1,0 +1,90 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}My account{% endblock %}
+{% block page_header %}
+<div class="mb-5">
+  <h1 class="page-title">My account</h1>
+  <p class="muted mt-1">{% for c in clients %}{{ c.display_name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% if clients %}. {% endif %}Your invoices, payments, contracts and this month's plan.</p>
+</div>
+{% endblock %}
+{% block content %}
+<div class="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">To pay</p><p class="text-title-sm mt-1 font-bold {% if due %}text-gray-800 dark:text-white/90{% else %}text-success-600{% endif %}">{{ due|inr }}</p></div>
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Past the due date</p><p class="text-title-sm mt-1 font-bold {% if overdue %}text-error-600{% else %}text-gray-800 dark:text-white/90{% endif %}">{{ overdue|inr }}</p>{% if overdue_count %}<p class="text-theme-xs text-error-600">{{ overdue_count }} invoice{{ overdue_count|pluralize }}</p>{% endif %}</div>
+  <div class="card col-span-2 p-4 sm:col-span-1"><p class="text-theme-xs text-gray-500">Paid so far</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ paid_total|inr }}</p></div>
+</div>
+
+{% if plan %}
+<section class="card mb-5" aria-labelledby="h-plan">
+  <div class="card-header"><h2 id="h-plan" class="card-title">This month's plan</h2></div>
+  <ul class="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">
+    {% for r in plan %}
+    <li class="rounded-xl border border-gray-100 p-4 dark:border-gray-800">
+      <p class="dl-label">{{ r.label }} · {{ r.month }}</p>
+      <p class="dl-value">{{ r.used }} of {{ r.limit }} used</p>
+      <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-white/10"><div class="h-full rounded-full {% if r.left %}bg-brand-500{% else %}bg-warning-500{% endif %}" style="width:{% widthratio r.used r.limit 100 %}%"></div></div>
+      <p class="mt-1 text-theme-xs text-gray-500">{% if r.left %}{{ r.left }} left this month{% else %}All used this month. Ask us if you need more.{% endif %}</p>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="card mb-5" aria-labelledby="h-inv">
+  <div class="card-header"><h2 id="h-inv" class="card-title">Invoices</h2></div>
+  {% if invoices %}
+  <div class="table-wrap"><table class="data-table responsive-cards">
+    <thead><tr><th class="th">Invoice</th><th class="th">Date</th><th class="th">Due</th><th class="th text-right">Total</th><th class="th text-right">To pay</th><th class="th">Status</th><th class="th"><span class="sr-only">Download</span></th></tr></thead>
+    <tbody>{% for i in invoices %}
+      <tr>
+        <td class="td" data-label="Invoice"><a class="td-strong hover:text-brand-500" href="{% url 'crm:client_invoice_pdf' i.pk %}" target="_blank" rel="noopener">{{ i.number }}</a>{% if clients|length > 1 %}<span class="block text-theme-xs">{{ i.client.display_name }}</span>{% endif %}</td>
+        <td class="td whitespace-nowrap" data-label="Date">{{ i.invoice_date|d }}</td>
+        <td class="td whitespace-nowrap" data-label="Due">{{ i.due_date|d }}</td>
+        <td class="td text-right whitespace-nowrap" data-label="Total">{{ i.grand_total|inr }}</td>
+        <td class="td text-right whitespace-nowrap font-medium" data-label="To pay">{{ i.balance|inr }}</td>
+        <td class="td" data-label="Status">{% status_badge i %}</td>
+        <td class="td text-right" data-label=""><a class="btn btn-secondary btn-sm" href="{% url 'crm:client_invoice_pdf' i.pk %}?download=1">{% icon 'download' 16 %} PDF</a></td>
+      </tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="px-5 pb-5 text-sm text-gray-500">No invoices yet.</p>{% endif %}
+</section>
+
+<section class="card mb-5" aria-labelledby="h-pay">
+  <div class="card-header"><h2 id="h-pay" class="card-title">Payments and receipts</h2></div>
+  {% if checking %}
+  <ul class="divide-y divide-gray-100 border-b border-gray-100 dark:divide-gray-800 dark:border-gray-800">{% for p in checking %}
+    <li class="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
+      <div><p class="font-medium text-gray-800 dark:text-white/90">{{ p.amount|inr }} · {{ p.payment_date|d }}</p><p class="text-theme-xs text-gray-500">We are checking this payment. Your receipt appears here once it is confirmed.</p></div>
+      {% badge 'pending' 'Being checked' %}
+    </li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% if payments %}
+  <div class="table-wrap"><table class="data-table responsive-cards">
+    <thead><tr><th class="th">Receipt</th><th class="th">Date</th><th class="th">Method</th><th class="th text-right">Amount</th><th class="th"><span class="sr-only">Download</span></th></tr></thead>
+    <tbody>{% for p in payments %}
+      <tr>
+        <td class="td" data-label="Receipt"><a class="td-strong hover:text-brand-500" href="{% url 'crm:client_receipt_pdf' p.pk %}" target="_blank" rel="noopener">{{ p.receipt_number|default:"Receipt" }}</a></td>
+        <td class="td whitespace-nowrap" data-label="Date">{{ p.payment_date|d }}</td>
+        <td class="td" data-label="Method">{{ p.get_method_display }}</td>
+        <td class="td text-right whitespace-nowrap font-medium" data-label="Amount">{{ p.amount|inr }}{% if p.status != 'verified' %}<span class="block text-theme-xs">{{ p.get_status_display }}</span>{% endif %}</td>
+        <td class="td text-right" data-label=""><a class="btn btn-secondary btn-sm" href="{% url 'crm:client_receipt_pdf' p.pk %}?download=1">{% icon 'download' 16 %} Receipt</a></td>
+      </tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {% elif not checking %}<p class="px-5 pb-5 text-sm text-gray-500">No payments yet.</p>{% endif %}
+</section>
+
+<section class="card" aria-labelledby="h-con">
+  <div class="card-header"><h2 id="h-con" class="card-title">Contracts</h2></div>
+  {% if contracts %}
+  <ul class="divide-y divide-gray-100 dark:divide-gray-800">{% for c in contracts %}
+    <li class="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
+      <div><p class="font-medium text-gray-800 dark:text-white/90">{{ c.title }}</p><p class="text-theme-xs text-gray-500">{{ c.number }} · from {{ c.start_date|d }}{% if c.end_date %} to {{ c.end_date|d }}{% endif %}</p></div>
+      {% badge c.status c.get_status_display %}
+    </li>{% endfor %}
+  </ul>
+  {% else %}<p class="px-5 pb-5 text-sm text-gray-500">No contracts yet.</p>{% endif %}
+</section>
+<p class="muted mt-5 text-sm">A question about an invoice or a payment? Reply to the invoice email or call us, and we will sort it out.</p>
+{% endblock %}

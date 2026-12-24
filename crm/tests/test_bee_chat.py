@@ -137,10 +137,10 @@ class SendingTests(BeeTestCase):
         with mock.patch.object(llm, 'converse', Script(call('open_page', path=f'/crm/leads/{lead.pk}/'), 'Found.')):
             first = self.post('bee_send', body={'text': 'open Meera'}).json()
             middle = self.post('bee_step', first['reply']['id']).json()['message']
-            self.assertEqual((middle['state'], middle['progress']), ('working', f'Reading {lead.name}'))
+            self.assertEqual((middle['state'], middle['progress']), ('working', f'Reading {lead.code} {lead.name}'))
             self.assertEqual(self.work(middle)['text'], 'Found.')
         meta = BeeMessage.objects.get(pk=first['reply']['id']).meta
-        self.assertEqual(meta['records'], [{'title': lead.name, 'path': f'/crm/leads/{lead.pk}/'}])
+        self.assertEqual(meta['records'], [{'title': f'{lead.code} {lead.name}', 'path': f'/crm/leads/{lead.pk}/'}])
 
     def test_later_turns_know_which_records_were_meant(self):
         lead = self.lead(self.u['sales'], 'Meera')

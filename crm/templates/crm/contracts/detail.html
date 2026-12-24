@@ -40,6 +40,30 @@
   {% endif %}
   {% if blockers %}<div class="border-t border-gray-100 px-5 py-3 text-theme-sm text-warning-700 sm:px-6 dark:border-gray-800">Before activating: {{ blockers|join:"; " }}.</div>{% endif %}
 </div>
+{% if plan or plan_month %}
+<div class="card mb-6">
+  <div class="card-header flex flex-wrap items-center justify-between gap-3">
+    <h2 class="card-title">Work under this contract</h2>
+    <div class="flex flex-wrap gap-2">
+      {% if plan %}<a href="{% url 'crm:delivery_plan' plan.pk %}" class="btn btn-secondary btn-sm">{% icon 'calendar' 16 %} Monthly plan</a>{% endif %}
+      {% can 'studio' 'view' as csv %}{% if csv %}<a href="{% url 'crm:studio_list' %}?client={{ c.client_id }}" class="btn btn-secondary btn-sm">{% icon 'tasks' 16 %} Tasks in the Task Centre</a>{% endif %}
+      {% can 'studio' 'create' as csc %}{% if csc and c.status == 'active' %}<a href="{% url 'crm:studio_new' %}?client={{ c.client_id }}" class="btn btn-primary btn-sm">{% icon 'plus' 16 %} New task</a>{% endif %}
+    </div>
+  </div>
+  {% if plan_month %}
+  <ul class="grid grid-cols-1 gap-3 p-5 sm:grid-cols-2 lg:grid-cols-3">
+    {% for r in plan_month %}
+    <li class="rounded-xl border border-gray-100 p-4 dark:border-gray-800">
+      <p class="dl-label">{{ r.label }} · {{ r.month }}</p>
+      <p class="dl-value">{{ r.used }} of {{ r.limit }} used</p>
+      <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-white/10"><div class="h-full rounded-full {% if r.left %}bg-brand-500{% else %}bg-warning-500{% endif %}" style="width:{% widthratio r.used r.limit 100 %}%"></div></div>
+      <p class="mt-1 text-theme-xs text-gray-500">{% if r.left %}{{ r.left }} left this month{% else %}All used. More tasks are marked as extras to decide.{% endif %}</p>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="px-5 pb-5 text-sm text-gray-500">The plan has no studio work this month.</p>{% endif %}
+</div>
+{% endif %}
 {% include "crm/contracts/_retainer_panel.html" %}
 <div class="grid grid-cols-1 gap-6 xl:grid-cols-3">
   <div class="space-y-6 xl:col-span-2">

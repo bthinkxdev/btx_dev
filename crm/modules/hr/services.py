@@ -19,8 +19,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from crm.core import audit, india, notify, permissions
-from crm.models import (Attendance, AttendanceCorrection, ChecklistItem, Employee, Holiday, LeaveAdjustment, LeaveBalance,
-                        LeaveRequest, LeaveType)
+from crm.models import Attendance, AttendanceCorrection, ChecklistItem, Employee, LeaveAdjustment, LeaveBalance, LeaveRequest, LeaveType
 
 ONBOARDING = ['Collect ID and address proof', 'Collect PAN and bank details', 'Sign offer letter and NDA',
               'Create email and system login', 'Assign laptop and assets', 'Add to payroll and salary structure']

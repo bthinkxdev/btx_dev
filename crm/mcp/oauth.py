@@ -123,7 +123,6 @@ def load_code(client_id: str, raw: str):
 
 
 def exchange_code(client_id: str, raw: str) -> OAuthToken:
-    from crm.models import McpOAuthToken
     row = _row('code', raw, client_id)
     if row is None:
         raise TokenError('invalid_grant', 'Authorization code is invalid, expired or already used.')

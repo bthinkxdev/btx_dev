@@ -27,7 +27,7 @@ CRM_PREFIX = '/crm/'
 PUBLIC_PREFIXES = ('/crm/pay/', '/crm/q/', '/crm/v/', '/crm/api/', '/crm/webhooks/', '/crm/login', '/crm/static/')
 IDEMPOTENCY_FIELD = '_idem'
 # A customer's login sees the photo pages and the few shared screens they need (alerts, their own profile, sign out). Nothing else.
-CLIENT_ALLOWED = ('/crm/studio/', '/crm/images/', '/crm/notifications/', '/crm/me/', '/crm/login', '/crm/logout/', '/crm/push/',
+CLIENT_ALLOWED = ('/crm/studio/', '/crm/account/', '/crm/images/', '/crm/notifications/', '/crm/me/', '/crm/login', '/crm/logout/', '/crm/push/',
                   '/crm/manifest.webmanifest', '/crm/service-worker.js', '/crm/api/')
 CLIENT_SESSION_SECONDS = 30 * 24 * 3600     # a customer stays signed in on their phone for 30 days since they last used it
 

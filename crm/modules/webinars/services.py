@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from crm.core import audit, notify
 from crm.models import (Campaign, Lead, LeadSource, WebinarLead, WebinarLeadActivity)
-from crm.models.webinars import (STAGE_CONVERTED, STAGE_NOT_INTERESTED, STAGE_QUALIFIED, STAGE_REGISTERED,
+from crm.models.webinars import (STAGE_CONVERTED, STAGE_QUALIFIED, STAGE_REGISTERED,
                                  WEBINAR_STAGES)
 
 STAGE_LABELS = dict(WEBINAR_STAGES)
@@ -131,10 +131,6 @@ def convert_to_client(wl: WebinarLead, actor):
     log(wl, 'converted', f'Created client {client}.', actor)
     audit.log('webinar_lead.to_client', wl, actor=actor, changes={'client': client.pk})
     return client
-
-
-def mark_not_interested(wl: WebinarLead, actor, note: str = '') -> None:
-    set_stage(wl, STAGE_NOT_INTERESTED, actor, note)
 
 
 __all__ = ['ensure_lead', 'on_registration_paid', 'set_stage', 'assign', 'add_note', 'convert_to_lead',

@@ -83,7 +83,6 @@ def bootstrap(request):
         'reactions': svc.QUICK_REACTIONS,
         'auto_posts': [{'key': k, 'label': v} for k, v in AUTO_POSTS],
         'max_file_mb': s.max_file_mb,
-        'calls': bool(s.call_base_url),
         'task_url': reverse('crm:studio_new') if permissions.has_perm(u, 'studio', 'create') else '',
     })
 
@@ -239,13 +238,6 @@ def typing(request, pk):
 
 @require_POST
 @chat_api
-def call(request, pk):
-    msg = svc.start_call(request.user, _conv(request, pk), video=request.POST.get('video', '1') != '0')
-    return JsonResponse({'url': msg.meta['url'], 'message': msg.pk})
-
-
-@require_POST
-@chat_api
 def poll(request, pk):
     p = request.POST
     msg = svc.create_poll(request.user, _conv(request, pk), p.get('question', ''), p.getlist('options'),
@@ -333,6 +325,13 @@ def message_save(request, msg_id):
     msg = svc.get_message(request.user, msg_id)
     item = svc.save_item(request.user, msg, on=_flag(request.POST.get('on', '1')), remind_at=_when(request.POST.get('remind_at')))
     return JsonResponse({'saved': item is not None, 'remind_at': item.remind_at.isoformat() if item and item.remind_at else None})
+
+
+@require_POST
+@chat_api
+def message_note(request, msg_id):
+    activity = svc.note_to_lead(request.user, svc.get_message(request.user, msg_id))
+    return JsonResponse({'ok': True, 'lead': activity.lead_id, 'label': str(activity.lead)})
 
 
 @require_POST

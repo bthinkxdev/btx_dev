@@ -15,7 +15,7 @@
     <div class="tc-head">
       <div class="min-w-0 flex-1">
         <div class="tc-title">Team Chat</div>
-        <div class="tc-sub"><span :class="wsOpen ? 'tc-dot inline is-online' : 'tc-dot inline'"></span> <span x-text="wsOpen ? 'Live' : 'Checking every 20 seconds'"></span></div>
+        <div class="tc-sub"><span :class="wsOpen ? 'tc-dot inline is-online' : 'tc-dot inline'"></span> <span x-text="wsOpen ? 'Live' : 'Checking every few seconds'"></span></div>
       </div>
       <button type="button" class="tc-icon-btn" @click="startBrowse()" title="Channels" aria-label="Browse or make channels">{% icon 'hash' 20 %}</button>
       <button type="button" class="tc-icon-btn" @click="startNewMessage()" title="New message" aria-label="New message">{% icon 'edit' 20 %}</button>
@@ -88,8 +88,6 @@
             </div>
           </div>
           <button type="button" class="tc-icon-btn hidden sm:inline-flex" :class="current.starred && 'is-on'" @click="toggleStar()" :title="current.starred ? 'Remove star' : 'Star'" aria-label="Star">{% icon 'star' 18 %}</button>
-          <button type="button" class="tc-icon-btn is-soon" disabled title="Voice calls are coming soon" aria-label="Voice calls are coming soon">{% icon 'phone' 18 %}</button>
-          <button type="button" class="tc-icon-btn is-soon hidden sm:inline-flex" disabled title="Video calls are coming soon" aria-label="Video calls are coming soon">{% icon 'video' 18 %}</button>
           <button type="button" class="tc-icon-btn" :class="panel === 'pins' && 'is-on'" @click="showPanel('pins')" title="Pinned messages" aria-label="Pinned messages">{% icon 'pin' 18 %}<span class="tc-count" x-show="current.pinned" x-text="current.pinned"></span></button>
           <button type="button" class="tc-icon-btn hidden sm:inline-flex" :class="panel === 'files' && 'is-on'" @click="showPanel('files')" title="Files" aria-label="Files shared here">{% icon 'paperclip' 18 %}</button>
           <button type="button" class="tc-icon-btn hidden sm:inline-flex" :class="panel === 'search' && 'is-on'" @click="search.here = true; showPanel('search')" title="Search here" aria-label="Search in this conversation">{% icon 'search' 18 %}</button>

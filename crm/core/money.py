@@ -117,6 +117,3 @@ def amount_in_words(value) -> str:
         text += ' and ' + _two(paise) + ' Paise'
     return text + ' Only'
 
-
-def percent_of(amount, pct) -> Decimal:
-    return q2(D(amount) * D(pct) / Decimal('100'))

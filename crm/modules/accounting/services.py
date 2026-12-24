@@ -20,10 +20,6 @@ class AccountingError(ValidationError):
     pass
 
 
-def journal_url(je) -> str:
-    return reverse('crm:journal_detail', args=[je.pk])
-
-
 # ---------------------------------------------------------------- manual journals
 
 def create_manual_journal(actor, *, entry_date: date, narration: str, lines: list[posting.Line], post: bool = True,

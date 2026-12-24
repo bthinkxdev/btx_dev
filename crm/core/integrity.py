@@ -132,9 +132,11 @@ def check_audit_chain():
     return _result('audit_chain', 'Audit log matches its hash checkpoints', ok, msg)
 
 
-def _gap(code, label, rows, fine, bad):
+def _gap(code, label, rows, fine, bad, total=None):
+    """``rows`` are examples to show; ``total`` is the real count when the examples are capped."""
     rows = list(rows)
-    return _result(code, label, not rows, bad.format(n=len(rows)) if rows else fine, rows[:20], warn=True)
+    n = max(total or 0, len(rows))
+    return _result(code, label, not n, bad.format(n=n) if n else fine, rows[:20], warn=True)
 
 
 def check_leads_next_action():
@@ -143,7 +145,7 @@ def check_leads_next_action():
     qs = (Lead.objects.filter(stage__in=OPEN_STAGES, archived_at__isnull=True, owner__isnull=False).exclude(follow_ups__status='pending')
           .select_related('owner'))
     return _gap('leads_next_action', 'Every open lead has a pending follow-up', [f'{l}, owner {l.owner}' for l in qs[:50]],
-                'Every open lead has a dated follow-up.', '{n} open lead(s) have no pending follow-up.')
+                'Every open lead has a dated follow-up.', '{n} open lead(s) have no pending follow-up.', total=qs.count())
 
 
 def check_leads_owned():
@@ -162,7 +164,7 @@ def check_clients_owned():
     from crm.models import Client
     qs = Client.objects.filter(status='active', archived_at__isnull=True, owner__is_active=False).select_related('owner')
     return _gap('clients_owned', 'Every customer has an active owner', [f'{c}, owner {c.owner} is disabled' for c in qs[:50]],
-                'Every customer is with someone who can serve them.', '{n} customer(s) belong to a disabled login.')
+                'Every customer is with someone who can serve them.', '{n} customer(s) belong to a disabled login.', total=qs.count())
 
 
 def check_contract_coverage():
@@ -225,13 +227,16 @@ def check_won_flow():
     from django.utils import timezone
     from crm.models import Lead
     won = Lead.objects.filter(stage='won', archived_at__isnull=True)
-    rows = [f'{l}: won without a customer record' for l in won.filter(client__isnull=True)[:20]]
-    rows += [f'{l}: won with nobody credited' for l in won.filter(credited_to__isnull=True, owner__isnull=False)[:20]]
+    no_client = won.filter(client__isnull=True)
+    no_credit = won.filter(credited_to__isnull=True, owner__isnull=False)
     stalled = won.filter(client__isnull=False, won_at__lt=timezone.now() - timedelta(days=14), client__contracts__isnull=True,
                          client__projects__isnull=True, client__invoices__isnull=True).select_related('client')
+    rows = [f'{l}: won without a customer record' for l in no_client[:20]]
+    rows += [f'{l}: won with nobody credited' for l in no_credit[:20]]
     rows += [f'{l}: won over 14 days ago, nothing started for {l.client}' for l in stalled[:20]]
+    total = (no_client | no_credit | stalled).distinct().count()
     return _gap('won_flow', 'Every win became a customer with work started', rows, 'Every win has a customer and work under way.',
-                '{n} won lead(s) need a customer, a credit or a start.')
+                '{n} won lead(s) need a customer, a credit or a start.', total=total)
 
 
 def check_quiet_clients():

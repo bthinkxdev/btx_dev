@@ -135,6 +135,14 @@ def _amend_subtitle(safe) -> str:
     return text
 
 
+def _plan_month(user, c) -> list[dict]:
+    """This month's design allowance under the contract's plan, for people who see the Task Centre."""
+    if c.status not in ('active', 'suspended') or not permissions.has_perm(user, 'studio', 'view'):
+        return []
+    from crm.modules.studio import services as studio
+    return studio.plan_month(c.client)
+
+
 def _detail_ctx(request, c, forms=None, open_modal=''):
     user = request.user
     forms = forms or {}
@@ -162,6 +170,8 @@ def _detail_ctx(request, c, forms=None, open_modal=''):
             'reasons': svc.activation_reasons(c, user) if c.status == 'draft' else [],
             'can_invoice': permissions.has_perm(user, 'invoices', 'create'),
             'projects': c.projects.all(), 'tickets': c.tickets.all()[:10],
+            'plan': getattr(c, 'delivery_plan', None) if c.status in ('active', 'suspended') else None,
+            'plan_month': _plan_month(user, c),
             'activity': AuditLog.objects.filter(object_type='contract', object_id=str(c.pk))[:30],
             'row_form': ScheduleRowForm(prefix='row'), 'today': india.today(),
             'line_status': retainer.line_status(c) if c.status in ('active', 'suspended', 'expired') else [],

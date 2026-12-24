@@ -42,7 +42,6 @@ urlpatterns = [
     path('api/c/<int:pk>/pins/', api.pins, name='api_pins'),
     path('api/c/<int:pk>/files/', api.files, name='api_files'),
     path('api/c/<int:pk>/typing/', api.typing, name='api_typing'),
-    path('api/c/<int:pk>/call/', api.call, name='api_call'),
     path('api/c/<int:pk>/poll/', api.poll, name='api_poll'),
     path('api/c/<int:pk>/schedule/', api.schedule, name='api_schedule'),
     path('api/c/<int:pk>/export/', api.export, name='api_export'),
@@ -56,6 +55,7 @@ urlpatterns = [
     path('api/m/<int:msg_id>/forward/', api.message_forward, name='api_message_forward'),
     path('api/m/<int:msg_id>/history/', api.message_history, name='api_message_history'),
     path('api/m/<int:msg_id>/task/', api.message_task, name='api_message_task'),
+    path('api/m/<int:msg_id>/note/', api.message_note, name='api_message_note'),
     path('api/poll/<int:poll_id>/vote/', api.poll_vote, name='api_poll_vote'),
     path('api/poll/<int:poll_id>/close/', api.poll_close, name='api_poll_close'),
 ]

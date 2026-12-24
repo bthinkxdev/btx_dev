@@ -8,7 +8,7 @@
 After the soft launch ends the nightly job switches it to hard by itself."""
 from datetime import timedelta
 
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import BaseCommand
 
 from crm.models import CompanySettings
 from crm.modules.closeday import services as svc

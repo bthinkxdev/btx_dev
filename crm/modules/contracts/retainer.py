@@ -8,8 +8,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from decimal import Decimal
 
-from django.core.exceptions import ValidationError
-from django.db.models import Q, Sum
+from django.db.models import Sum
 from django.urls import reverse
 
 from crm.core import approvals, audit, india, notify, ops
@@ -145,7 +144,6 @@ def amendment_preview(new: Contract) -> dict | None:
     """What activating a draft amendment will do to billing and to delivery, shown before anyone presses Activate."""
     if not new.previous_id:
         return None
-    from crm.models import Deliverable
     old = new.previous
     eff = new.effective_from or new.start_date
     scheduled = BillingSchedule.objects.filter(contract_line__contract=old, status='scheduled').select_related('contract_line')

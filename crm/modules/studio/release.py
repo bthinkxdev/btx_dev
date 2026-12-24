@@ -14,7 +14,7 @@ import secrets
 from django.db import transaction
 from django.utils import timezone
 
-from crm.core import audit, india, permissions
+from crm.core import audit, permissions
 from crm.models import QaCheck, QaItem, WorkApproval, WorkPublication
 from crm.models.work import APPROVAL_LABELS, PUB_CHANNELS
 

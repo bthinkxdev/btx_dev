@@ -10,7 +10,7 @@ from django.core import mail as django_mail
 from django.urls import reverse
 
 from crm.core import approvals, integrity, india, ops
-from crm.models import (ApprovalRequest, BillingSchedule, CompanySettings, Contract, ContractLine, DeliveryPlan, Invoice, Notification,
+from crm.models import (ApprovalRequest, BillingSchedule, CompanySettings, Contract, ContractLine, Deliverable, DeliveryPlan, Invoice, Notification,
                         OperationalException, Payment, PaymentAllocation)
 from crm.modules.contracts import retainer
 from crm.modules.contracts import services as cs
@@ -130,7 +130,11 @@ class AmendmentTests(RetainerCase):
     def test_the_preview_says_what_activating_will_do_before_anyone_presses_it(self):
         c = self.contract()
         row, _ = self.bill_first(c)
-        new = cs.amend(c, self.mgr, effective_from=row.period_end + timedelta(days=1), reason='Price change from next cycle')
+        eff = row.period_end + timedelta(days=1)
+        # The plan makes its items about a month ahead, so on some dates none fall after the change yet: add one that does.
+        Deliverable.objects.create(plan=c.delivery_plan, client=c.client, title='Poster after the change', period=eff.replace(day=1),
+                                   original_due_date=eff + timedelta(days=3), due_date=eff + timedelta(days=3), status='upcoming')
+        new = cs.amend(c, self.mgr, effective_from=eff, reason='Price change from next cycle')
         ContractLine.objects.filter(contract=new).update(unit_price=Decimal('15000'))
         p = retainer.amendment_preview(new)
         self.assertEqual((p['kept'], len(p['skip']), p['blocked']), (1, 11, []))

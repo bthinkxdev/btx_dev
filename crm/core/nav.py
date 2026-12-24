@@ -182,7 +182,8 @@ MOBILE_TABS = [
 ]
 
 
-CLIENT_TABS = [('Home', 'crm:studio_home', 'image'), ('My work', 'crm:studio_list', 'grid'), ('Upload', 'crm:studio_upload', 'plus'),
+# Four tabs plus Menu. Upload is the first, largest button on Home and is in the Menu.
+CLIENT_TABS = [('Home', 'crm:studio_home', 'image'), ('My work', 'crm:studio_list', 'grid'), ('Account', 'crm:client_account', 'rupee'),
                ('Alerts', 'crm:notification_list', 'bell')]
 
 
@@ -396,10 +397,11 @@ def app_sidebar(user, current_url_name: str, menu: dict, tabs: list) -> list:
 
 
 def _client_nav(current_url_name: str) -> list:
-    """A customer's menu: their photos and nothing else."""
+    """A customer's menu: their work, their account and nothing else."""
     kids = []
     for label, url_name in (('Home', 'crm:studio_home'), ('My work', 'crm:studio_list'), ('My submissions', 'crm:studio_requirements'),
-                            ('New request', 'crm:studio_new'), ('Upload photos', 'crm:studio_upload'), ('Notifications', 'crm:notification_list'), ('My profile', 'crm:profile')):
+                            ('New request', 'crm:studio_new'), ('Upload photos', 'crm:studio_upload'), ('My account', 'crm:client_account'),
+                            ('Notifications', 'crm:notification_list'), ('My profile', 'crm:profile')):
         name = url_name.split(':', 1)[1]
         kids.append({'label': label, 'href': reverse(url_name), 'active': current_url_name == name, 'badge': 0})
     return [{'label': 'MENU', 'items': [{'key': 'photos', 'label': 'My work', 'icon': 'image', 'children': kids, 'single': False,

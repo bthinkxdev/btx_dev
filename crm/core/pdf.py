@@ -116,7 +116,6 @@ def _party(label, name, address, gstin='', state='', extra=''):
 
 
 def _lines_table(doc, lines):
-    intra = doc.supply_type == 'intra'
     head = ['#', 'Description', 'SAC/HSN', 'Qty', 'Rate', 'Disc.', 'Taxable', 'GST %', 'Tax', 'Amount']
     rows = [head]
     for i, ln in enumerate(lines, start=1):

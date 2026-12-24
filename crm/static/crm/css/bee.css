@@ -18,8 +18,6 @@
 .bee-app :focus-visible { outline: 2px solid var(--bee-brand); outline-offset: 2px; }
 /* the typing and search boxes show focus on their own frame */
 .bee-app .bee-bar textarea:focus-visible, .bee-app .bee-search input:focus-visible { outline: none; }
-/* on this page the chat is how things are added: the phone's floating "+" would sit on the send button */
-body:has(.bee-app) .quick-create { display: none; }
 
 .bee-icon { flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--bee-dim); }
 .bee-icon:hover { background: var(--bee-muted); color: var(--bee-ink); }

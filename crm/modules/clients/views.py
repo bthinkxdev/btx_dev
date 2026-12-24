@@ -89,19 +89,21 @@ def client_form(request, pk=None):
     return render(request, 'crm/clients/form.html', {'form': form, 'client': client, 'dupes': dupes})
 
 
-TABS = ['overview', 'deals', 'quotations', 'projects', 'contracts', 'invoices', 'payments', 'profitability', 'tickets',
-        'photos', 'documents', 'communication', 'activity']
+TABS = ['overview', 'deals', 'quotations', 'contracts', 'tasks', 'projects', 'invoices', 'payments', 'profitability', 'tickets',
+        'documents', 'communication', 'activity']
+OLD_TABS = {'photos': 'tasks'}          # links saved before the Task Centre became the one place for work
 
 
 @staff_required
 def client_detail(request, pk):
-    client = get_scoped(request, Client, pk, 'clients', 'view', queryset=Client.objects.select_related('owner'))
+    client = get_scoped(request, Client, pk, 'clients', 'view', queryset=Client.objects.select_related('owner', 'source_lead'))
     if client.merged_into_id:
         messages.info(request, 'This client was merged. Showing the surviving record.')
         return redirect('crm:client_detail', pk=client.merged_into_id)
     tab = request.GET.get('tab', 'overview')
+    tab = OLD_TABS.get(tab, tab)
     tab = tab if tab in TABS else 'overview'
-    tabs = [t for t in TABS if t != 'photos' or permissions.has_perm(request.user, 'studio', 'view')]
+    tabs = [t for t in TABS if t != 'tasks' or permissions.has_perm(request.user, 'studio', 'view')]
     tab = tab if tab in tabs else 'overview'
     u = request.user
     ctx = {'client': client, 'tab': tab, 'tabs': tabs, 'summary': svc.financial_summary(client),
@@ -119,11 +121,11 @@ def client_detail(request, pk):
         'contracts': client.contracts.count(), 'invoices': client.invoices.count(), 'payments': client.payments.count(),
         'tickets': client.tickets.count(),
     }
-    from crm.models import WorkTask
     if permissions.has_perm(u, 'studio', 'view'):
-        work = WorkTask.objects.filter(client=client, requirement__submitted_at__isnull=False, archived_at__isnull=True)
-        counts['photos'] = work.count()
-        ctx['work_noun'] = 'item' if work.exclude(category='photo_edit').exists() else 'photo'
+        from crm.modules.studio import services as studio
+        # The same tasks the tab lists, so the number on the tab and the list always agree.
+        work = studio.tasks_for(u).filter(client=client, archived_at__isnull=True)
+        counts['tasks'] = work.count()
     ctx['counts'] = counts
     from . import health
     if client.status == 'active' and not client.archived_at and health.live_clients().filter(pk=client.pk).exists():
@@ -150,7 +152,7 @@ def client_detail(request, pk):
         ctx['profit'] = client_profitability(client)
     elif tab == 'tickets':
         ctx['rows'] = client.tickets.select_related('assignee').order_by('-id')
-    elif tab == 'photos':
+    elif tab == 'tasks':
         from crm.modules.studio import services as studio
         ctx['photos'] = list(studio.with_thumbs(studio.tasks_for(u).filter(client=client, archived_at__isnull=True).select_related('assignee'), u)[:24])
         ctx['photo_subs'] = studio.requirements_for(u).filter(client=client).count()

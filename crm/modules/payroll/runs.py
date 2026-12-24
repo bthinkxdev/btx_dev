@@ -29,10 +29,6 @@ class PayrollError(ValidationError):
 EDITABLE = ('draft', 'in_review')
 
 
-def run_url(run) -> str:
-    return reverse('crm:payroll_detail', args=[run.pk])
-
-
 def structure_for(e: Employee, on: date):
     return SalaryStructure.objects.filter(employee=e, effective_from__lte=on).prefetch_related('lines__component').first()
 

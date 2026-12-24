@@ -13,7 +13,7 @@ Rules, so nobody is surprised by a number:
 from __future__ import annotations
 
 import logging
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from datetime import timezone as dt_tz
 
 from django.conf import settings
@@ -291,10 +291,6 @@ def widget(user, now: datetime | None = None) -> dict | None:
 
 def week_start(day: date) -> date:
     return day - timedelta(days=day.weekday())
-
-
-def end_of(day: date) -> datetime:
-    return timezone.make_aware(datetime.combine(day, time.max))
 
 
 def _clock(seconds: float) -> str:

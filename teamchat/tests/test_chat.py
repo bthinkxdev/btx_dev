@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from decimal import Decimal
 from unittest import mock
 
 from django.test import override_settings
@@ -197,6 +198,15 @@ class RecordLinkTests(ChatBase):
         self.assertTrue(svc.can_open(self.u['sales'], a))
         self.assertFalse(svc.can_open(self.u['dev'], a))
 
+    def test_the_record_picker_finds_a_lead_by_its_number(self):
+        from crm.models import Lead, LeadSource
+        src = LeadSource.objects.first() or LeadSource.objects.create(name='Web', kind='website')
+        lead = Lead.objects.create(name='Numbered Lead', phone='9000000099', source=src, owner=self.u['sales'],
+                                   next_follow_up_at=timezone.now() + timedelta(days=1))
+        for term in (f'L-{lead.pk}', f'l{lead.pk}', f'lead: L-{lead.pk}'):
+            ids = [r['id'] for r in registry.search(self.u['owner'], term) if r['kind'] == 'lead']
+            self.assertIn(str(lead.pk), ids, term)
+
     def test_html_is_escaped(self):
         html = render.to_html('<script>alert(1)</script> **bold**', lambda k, i: (False, ''))
         self.assertNotIn('<script>', html)
@@ -377,3 +387,80 @@ class LiveConnectionTests(ChatBase):
         self.assertFalse(SameSiteOnly.allowed(self.scope('')))
         with self.settings(CSRF_TRUSTED_ORIGINS=['https://app.bthinkx.com']):
             self.assertTrue(SameSiteOnly.allowed(self.scope('https://app.bthinkx.com')))
+
+
+class BusinessWiringTests(ChatBase):
+    """Records talk to chat: milestones land in the record's discussion and its customer's, channels can follow business
+    feeds, and a chat message can be kept on the lead's history."""
+
+    def lead(self, owner=None, name='Wired Lead'):
+        from crm.models import Lead, LeadSource
+        src = LeadSource.objects.first() or LeadSource.objects.create(name='Web', kind='website')
+        return Lead.objects.create(name=name, phone='9000000077', source=src, owner=owner or self.u['sales'],
+                                   next_follow_up_at=timezone.now() + timedelta(days=1))
+
+    def autos(self, conv):
+        return list(Message.objects.filter(conversation=conv, kind='auto').values_list('body', flat=True))
+
+    def test_an_issued_invoice_shows_in_its_own_and_its_customers_discussion(self):
+        from crm.modules.billing import services as bs
+        inv = self.make_invoice(issue=False)
+        inv_thread = svc.record_thread(self.u['owner'], 'invoice', inv.pk)
+        client_thread = svc.record_thread(self.u['owner'], 'client', self.client_obj.pk)
+        with self.captureOnCommitCallbacks(execute=True):
+            bs.issue(inv, self.u['finance'])
+        self.assertTrue(any('issued the invoice' in b for b in self.autos(inv_thread)))
+        self.assertTrue(any('issued the invoice' in b and f'(invoice:{inv.pk})' in b for b in self.autos(client_thread)))
+
+    def test_nothing_is_posted_where_nobody_has_talked(self):
+        from crm.modules.billing import services as bs
+        inv = self.make_invoice(issue=False)
+        with self.captureOnCommitCallbacks(execute=True):
+            bs.issue(inv, self.u['finance'])
+        self.assertFalse(Conversation.objects.filter(kind='record', record_kind='invoice', object_id=str(inv.pk)).exists())
+
+    def test_a_stage_change_says_where_the_lead_went(self):
+        from crm.modules.leads import services as leads
+        lead = self.lead()
+        thread = svc.record_thread(self.u['sales'], 'lead', lead.pk)
+        with self.captureOnCommitCallbacks(execute=True):        # a connected call moves a new lead to Contacted by itself
+            leads.log_activity(lead, kind='call', summary='Spoke about the plan.', actor=self.u['sales'], direction='out',
+                               outcome='connected', next_due=timezone.now() + timedelta(days=1))
+        self.assertTrue(any('moved the lead to Contacted' in b for b in self.autos(thread)), self.autos(thread))
+
+    def test_a_channel_can_follow_deals_won(self):
+        from crm.modules.leads import services as leads
+        chan = svc.create_channel(self.u['owner'], 'wins')
+        svc.update_channel(self.u['owner'], chan, auto_posts=['deal_won'])
+        lead = self.lead()
+        with self.captureOnCommitCallbacks(execute=True):
+            leads.mark_won(lead, self.u['sales'], won_value=Decimal('25000'), note='Signed on the call today.')
+        self.assertTrue(any('marked the lead won' in b for b in self.autos(chan)), self.autos(chan))
+
+    def test_a_message_can_be_kept_on_the_leads_history(self):
+        from crm.models import LeadActivity
+        lead = self.lead()
+        thread = svc.record_thread(self.u['sales'], 'lead', lead.pk)
+        msg = self.say(self.u['sales'], thread, 'Client agreed to the Growth plan from January.')
+        from teamchat import serialize as ser
+        row = ser.messages_json([ser._messages_qs().get(pk=msg.pk)], self.u['sales'])[0]
+        self.assertTrue(row['can_note'])
+        svc.note_to_lead(self.u['sales'], msg)
+        note = LeadActivity.objects.filter(lead=lead, kind='note').latest('pk')
+        self.assertIn('Growth plan from January', note.summary)
+        self.assertIn('From Team Chat', note.summary)
+
+    def test_a_message_in_a_channel_linking_a_lead_can_be_kept_too_but_not_by_someone_without_lead_access(self):
+        lead = self.lead()
+        msg = self.say(self.u['sales'], self.general, f'Call back #[{lead.code}](lead:{lead.pk}) tomorrow')
+        self.assertEqual(svc.lead_of(msg), lead)
+        with self.assertRaises(svc.ChatError):
+            svc.note_to_lead(self.u['dev'], msg)
+
+    def test_calls_are_gone(self):
+        from django.urls import NoReverseMatch
+        with self.assertRaises(NoReverseMatch):
+            reverse('teamchat:api_call', args=[self.general.pk])
+        self.client.force_login(self.u['owner'])
+        html = self.client.get(reverse('teamchat:chat_home')).content.decode()
+        self.assertNotIn('coming soon', html)

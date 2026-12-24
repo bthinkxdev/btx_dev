@@ -1,7 +1,6 @@
 """Form infrastructure (Part 2.5): template styling, normalisation, optimistic locking, safe uploads."""
 from __future__ import annotations
 
-import mimetypes
 import os
 
 from django import forms
@@ -245,10 +244,6 @@ def validate_upload(f, allowed: tuple[str, ...] | None = None):
             raise ValidationError('This text file is not UTF-8 encoded.') from exc
         finally:
             f.seek(0)
-
-
-def guess_mime(name: str) -> str:
-    return mimetypes.guess_type(name)[0] or 'application/octet-stream'
 
 
 class SafeFileField(forms.FileField):

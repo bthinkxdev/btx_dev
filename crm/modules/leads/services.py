@@ -18,7 +18,6 @@ from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 
-from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count, Q
@@ -117,10 +116,6 @@ def record_duplicate_pair(a: Lead, b: Lead, reason: str, score: int = 80):
 
 
 # ---------------------------------------------------------------- assignment (guarantee 3/4)
-
-def open_lead_count(user) -> int:
-    return Lead.objects.filter(owner=user, stage__in=OPEN_STAGES, archived_at__isnull=True, work_pool='active').count()
-
 
 def open_counts(user_ids) -> dict:
     """Open leads per person in the active pool. The legacy backlog is not their daily responsibility, so it never counts."""
@@ -326,7 +321,6 @@ def create_lead(data: LeadInput, actor=None, *, services=(), tags=(), rule: str 
         raise LeadError('Enter a phone number or an email address.')
     if data.source is None:
         raise LeadError('Choose a source.')
-    company = CompanySettings.get()
     now = timezone.now()
     with transaction.atomic():
         lead = Lead(
@@ -909,7 +903,7 @@ def mark_lost(lead: Lead, actor, *, reason: str, competitor: str = '', price=Non
         if needs_approval:
             req = approvals.submit('lead_lost', lead, title=f'Mark lost: {lead} ({lead.value})', module='leads',
                                    requested_by=actor, level='manager', amount=lead.value,
-                                   reasons=[f'Deal value is at or above the lost-approval threshold'],
+                                   reasons=['Deal value is at or above the lost-approval threshold'],
                                    before={'stage': lead.get_stage_display()}, after={'stage': 'Lost', 'reason': reason},
                                    payload=data, message=notes)
             _activity(lead, 'system', 'Requested approval to mark lost.', actor=actor)

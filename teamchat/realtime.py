@@ -4,7 +4,7 @@ Each person's windows listen on their own group ("tc.u.<id>"). The server decide
 ever sent to someone outside the conversation. Events are small ("message 812 in conversation 4 changed"); the page then
 asks for the message itself, which goes through the normal permission checks (record cards differ per person).
 
-If the live connection is down (no Redis locally, a phone that dropped the socket), the page checks every 20 seconds
+If the live connection is down (no Redis locally, a phone that dropped the socket), the page checks every few seconds
 instead, so a missed event only means a short delay, never a lost message.
 """
 from __future__ import annotations

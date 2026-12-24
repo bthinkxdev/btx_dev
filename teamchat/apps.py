@@ -9,3 +9,4 @@ class TeamchatConfig(AppConfig):
 
     def ready(self):
         from . import autopost  # noqa: F401  (connects the CRM signals that post into channels)
+        from . import timeline  # noqa: F401  (posts record milestones into the record's own discussion)

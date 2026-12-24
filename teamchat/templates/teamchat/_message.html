@@ -48,14 +48,6 @@
         </div>
       </template>
 
-      <template x-if="m.call && !m.deleted">
-        <div class="tc-call">
-          <span class="tc-avatar" style="background:#16a34a" x-html="m.call.video ? '{% filter escapejs %}{% icon 'video' 18 %}{% endfilter %}' : '{% filter escapejs %}{% icon 'phone' 18 %}{% endfilter %}'"></span>
-          <div class="flex-1 text-sm"><div class="font-semibold" style="color:var(--ink)" x-text="m.call.video ? 'Video call' : 'Voice call'"></div><div style="color:var(--ink-3)">Opens in a new tab. Anyone here can join.</div></div>
-          <a :href="m.call.url" target="_blank" rel="noopener" class="btn btn-primary btn-sm">Join</a>
-        </div>
-      </template>
-
       <template x-if="m.poll && !m.deleted">
         <div class="tc-poll">
           <div class="font-semibold" style="color:var(--ink)" x-text="m.poll.question"></div>
@@ -146,6 +138,7 @@
           <button type="button" @click="startForward(m)">{% icon 'forward' 16 %} Forward</button>
           <button type="button" @click="copyLink(m)">{% icon 'link' 16 %} Copy link</button>
           <button type="button" x-show="me.can_task" @click="makeTask(m)">{% icon 'tasks' 16 %} Create a task from this</button>
+          <button type="button" x-show="m.can_note" @click="noteToLead(m)">{% icon 'note' 16 %} Save as a note on the lead</button>
           <button type="button" x-show="m.edited && (m.mine || me.is_admin)" @click="showHistory(m)">{% icon 'undo' 16 %} Earlier versions</button>
           <hr x-show="m.can_delete">
           <button type="button" class="is-danger" x-show="m.can_delete" @click="remove(m)">{% icon 'trash' 16 %} Delete</button>

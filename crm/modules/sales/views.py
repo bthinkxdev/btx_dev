@@ -16,7 +16,7 @@ from crm.core import attribution, audit, india, permissions
 from crm.core.forms import CrmModelForm, MoneyFormField
 from crm.core.money import ZERO
 from crm.core.views import staff_required
-from crm.models import (Lead, LeadSource, Payment, PaymentLink, Quotation, SalesTarget, Service)
+from crm.models import Lead, LeadSource, PaymentLink, Quotation, SalesTarget, Service
 from crm.models.leads import OPEN_STAGES, PIPELINE_STAGES, STAGES
 from crm.modules.leads.forms import assignable_users
 from crm.modules.leads.views import scoped_leads
@@ -69,6 +69,7 @@ def pipeline(request):
         'services': Service.objects.filter(is_active=True), 'sources': LeadSource.objects.filter(is_active=True),
         'move_targets': [(s, STAGE_LABELS[s]) for s in PIPELINE_STAGES if s not in ('new',)],
         'can_move_any': can_move_any, 'can_quote': permissions.has_perm(request.user, 'quotations', 'create'),
+        'filters_on': any(request.GET.get(k) for k in ('owner', 'service', 'source', 'min', 'max', 'close', 'stale')),
     })
 
 

@@ -22,11 +22,10 @@ from django.contrib.auth.views import redirect_to_login
 from django.core.paginator import EmptyPage, Paginator
 from django.db import models
 from django.db.models import Q
-from django.http import Http404, HttpResponse, JsonResponse, StreamingHttpResponse
+from django.http import Http404, HttpResponse, StreamingHttpResponse
 from django.shortcuts import redirect
 from django.utils import timezone
 from django.views import View
-from django.views.generic import TemplateView
 
 from . import audit, permissions
 
@@ -51,17 +50,6 @@ def staff_required(view):
     return wrapped
 
 
-def perm_required(module: str, action: str = 'view'):
-    def deco(view):
-        @wraps(view)
-        @staff_required
-        def wrapped(request, *args, **kwargs):
-            permissions.require(request.user, module, action, request)
-            return view(request, *args, **kwargs)
-        return wrapped
-    return deco
-
-
 class StaffRequiredMixin(LoginRequiredMixin):
     def dispatch(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
@@ -80,10 +68,6 @@ class PermissionMixin(StaffRequiredMixin):
         return super().dispatch(request, *args, **kwargs)
 
 
-class CrmTemplateView(PermissionMixin, TemplateView):
-    pass
-
-
 def get_scoped(request, model, pk, module: str, action: str = 'view', owner_fields=None, extra_q: Q | None = None,
                queryset=None):
     """Fetch a record inside the user's scope. Not found and out of scope look identical (Part 2.4)."""
@@ -99,10 +83,6 @@ def get_scoped(request, model, pk, module: str, action: str = 'view', owner_fiel
 def wants_json(request) -> bool:
     return request.headers.get('x-requested-with') == 'XMLHttpRequest' or \
         'application/json' in request.headers.get('accept', '')
-
-
-def json_error(message: str, status: int = 400, **extra):
-    return JsonResponse({'ok': False, 'error': message, **extra}, status=status)
 
 
 def back(request, fallback: str):
@@ -405,6 +385,3 @@ def json_body(request) -> dict:
     except (ValueError, UnicodeDecodeError):
         return {}
 
-
-def is_owner_user(user) -> bool:
-    return user.is_superuser or permissions.has_role(user, 'owner')

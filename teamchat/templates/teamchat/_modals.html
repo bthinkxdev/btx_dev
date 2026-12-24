@@ -176,8 +176,8 @@
         <h3>Send later</h3>
         <div class="mt-2 max-h-32 overflow-y-auto whitespace-pre-line rounded-lg p-2 text-sm" style="background:var(--surface-2);color:var(--ink-2)" x-text="form.body"></div>
         <div class="mt-3 flex flex-wrap gap-1.5">
-          <button type="button" class="btn btn-secondary btn-sm" @click="var d = new Date(); d.setHours(d.getHours() + 1, 0, 0, 0); form.when = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + 'T' + String(d.getHours()).padStart(2, '0') + ':00'">In about an hour</button>
-          <button type="button" class="btn btn-secondary btn-sm" @click="var d = new Date(); d.setDate(d.getDate() + 1); form.when = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + 'T09:30'">Tomorrow 9:30</button>
+          <button type="button" class="btn btn-secondary btn-sm" @click="let d = new Date(); d.setHours(d.getHours() + 1, 0, 0, 0); form.when = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + 'T' + String(d.getHours()).padStart(2, '0') + ':00'">In about an hour</button>
+          <button type="button" class="btn btn-secondary btn-sm" @click="let d = new Date(); d.setDate(d.getDate() + 1); form.when = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + 'T09:30'">Tomorrow 9:30</button>
         </div>
         <label class="mt-3 block text-sm font-medium" style="color:var(--ink-2)">When
           <input type="datetime-local" x-model="form.when" class="form-input mt-1 w-full" required>

@@ -6,15 +6,13 @@ Dates are Indian calendar days. "Collected" is verified cash received; "invoiced
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
-from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.db.models import Count, F, Q, Sum
+from django.db.models import Count, Q, Sum
 from django.utils import timezone
 
 from crm.core import attribution, india
-from crm.core.money import ZERO
 from crm.models import (BillingSchedule, BusinessGoal, Client, Contract, Deliverable, FollowUp, Invoice, Lead,
                         LeadActivity, Payment, Quotation, Task, Ticket)
 from crm.models.billing import INV_OPEN, INV_POSTED

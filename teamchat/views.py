@@ -137,11 +137,6 @@ def chat_settings(request):
             s.max_file_mb = min(50, max(1, int(p.get('max_file_mb') or 25)))
         except ValueError:
             errors['numbers'] = 'Use whole numbers.'
-        url = (p.get('call_base_url') or '').strip().rstrip('/')
-        if url and not url.startswith('https://'):
-            errors['call'] = 'The call address must start with https://'
-        else:
-            s.call_base_url = url or 'https://meet.jit.si'
         s.bee_enabled = bool(p.get('bee_enabled'))
         s.digest_enabled = bool(p.get('digest_enabled'))
         if not errors:

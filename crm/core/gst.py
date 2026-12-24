@@ -284,12 +284,6 @@ def compute(lines: list[LineInput], ctx: TaxContext) -> TaxResult:
     return result
 
 
-def tax_share(collected, rate) -> Decimal:
-    """Tax contained in a collected amount at a single rate: collected x rate / (100 + rate)."""
-    rate = D(rate)
-    return q2(D(collected) * rate / (HUNDRED + rate))
-
-
 def split_tax(tax, cgst, sgst, igst) -> tuple[Decimal, Decimal, Decimal]:
     """Split one rounded tax amount across heads in the source's proportion, so heads always add up exactly."""
     tax, cgst, sgst, igst = D(tax), D(cgst), D(sgst), D(igst)

@@ -7,7 +7,6 @@ issue are allocations, credit notes, cancellation (with reversal) and write-off.
 """
 from __future__ import annotations
 
-from datetime import timedelta
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
@@ -18,7 +17,7 @@ from django.utils import timezone
 
 from crm.core import approvals, audit, documents, gst, india, notify, numbering, pdf, permissions, posting
 from crm.core.money import D, ZERO, q2
-from crm.models import (CompanySettings, CreditNote, Invoice, InvoiceLine, Payment, PaymentAllocation)
+from crm.models import (CompanySettings, CreditNote, Invoice, Payment, PaymentAllocation)
 from crm.models.billing import INV_CANCELLED, INV_CREDIT_NOTED, INV_DRAFT, INV_ISSUED, INV_OPEN, INV_PAID, INV_PARTIAL, INV_PENDING, INV_WRITTEN_OFF
 
 
@@ -90,14 +89,6 @@ def prefill(*, client, owner, quotation=None) -> Invoice:
         inv.discount_value = quotation.discount_value
         inv.place_of_supply = quotation.place_of_supply or inv.place_of_supply
     return inv
-
-
-def copy_quotation_lines(inv: Invoice, quotation):
-    for i, ql in enumerate(quotation.lines.all()):
-        InvoiceLine.objects.create(invoice=inv, sort=i, service=ql.service, description=ql.description, sac_code=ql.sac_code,
-                                   quantity=ql.quantity, unit=ql.unit, unit_price=ql.unit_price, discount_mode=ql.discount_mode,
-                                   discount_value=ql.discount_value, taxability=ql.taxability, tax_rate=ql.tax_rate,
-                                   catalogue_price=ql.catalogue_price)
 
 
 def issue_blockers(inv: Invoice) -> list[str]:

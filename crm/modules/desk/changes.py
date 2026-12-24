@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-import uuid
 from copy import deepcopy
 from urllib.parse import urlsplit
 

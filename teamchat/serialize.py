@@ -117,7 +117,29 @@ def messages_json(msgs, user, *, viewer=None) -> list[dict]:
         for pid, author in Message.objects.filter(parent_id__in=roots).select_related('author').values_list('parent_id', 'author'):
             if author and author not in reply_people[pid]:
                 reply_people[pid].append(author)
-    return [_message(m, user, viewer, m.pk in saved, reminders.get(m.pk), votes, reply_people) for m in msgs]
+    notable = _notable_leads(msgs, user)
+    out = [_message(m, user, viewer, m.pk in saved, reminders.get(m.pk), votes, reply_people) for m in msgs]
+    for m, row in zip(msgs, out):
+        row['can_note'] = not row['deleted'] and m.kind in (MSG_USER, MSG_BEE) and _lead_id(m) in notable
+    return out
+
+
+def _lead_id(m):
+    conv = m.conversation
+    if conv.kind == KIND_RECORD and conv.record_kind == 'lead':
+        return conv.object_id
+    return next((link.object_id for link in m.links.all() if link.record_kind == 'lead'), None)
+
+
+def _notable_leads(msgs, user) -> set:
+    """Leads among these messages that this person may add notes to (checked once per lead)."""
+    from crm.core import permissions
+    from crm.models import Lead
+    if not permissions.has_perm(user, 'leads', 'edit'):
+        return set()
+    ids = {i for i in (_lead_id(m) for m in msgs) if i and str(i).isdigit()}
+    from .services import can_note_lead
+    return {str(lead.pk) for lead in Lead.objects.filter(pk__in=ids) if can_note_lead(user, lead)}
 
 
 def _has_poll(m) -> bool:
@@ -169,8 +191,6 @@ def _message(m, user, viewer, saved, remind_at, votes, reply_people) -> dict:
             g['names'].append(name_of(r.user))
     out['reactions'] = list(groups.values())
     out['cards'] = [registry.card(link.record_kind, link.object_id, user) for link in m.links.all()]
-    if m.kind == 'call':
-        out['call'] = {'url': m.meta.get('url', ''), 'video': m.meta.get('video', True)}
     if _has_poll(m):
         p = m.poll
         vs = votes.get(p.pk, [])

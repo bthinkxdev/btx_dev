@@ -281,6 +281,3 @@ def balance(account_obj, as_of: date | None = None, start: date | None = None, *
     d, c = D(agg['d'] or 0), D(agg['c'] or 0)
     return d - c if account_obj.is_debit_normal else c - d
 
-
-def receivable_for_client(client, as_of: date | None = None) -> Decimal:
-    return balance(account(AR), as_of=as_of, client_id=client.pk)

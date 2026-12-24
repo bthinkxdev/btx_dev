@@ -116,7 +116,7 @@ def send_confirmation(reg: WebinarRegistration) -> bool:
     blocks += [
         {'type': 'list', 'title': 'Before the session', 'items': [
             'Add the session to your calendar. A calendar file is attached to this email.',
-            f'Join a few minutes early so you do not miss the start. It works on your phone or laptop.',
+            'Join a few minutes early so you do not miss the start. It works on your phone or laptop.',
             'Think of one or two questions about your business. We take live questions at the end.']},
         _cover_list(w),
         {'type': 'p', 'text': 'If you have any trouble, just reply to this email and we will help you.'},

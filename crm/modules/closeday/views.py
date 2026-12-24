@@ -7,12 +7,11 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from crm.core import audit, india, permissions
+from crm.core import india, permissions
 from crm.core.views import get_scoped, staff_required
 from crm.models import DayClose, DayEvidence, FollowUp, Lead, LeadActivity
 from crm.models.contact import ContactIntent

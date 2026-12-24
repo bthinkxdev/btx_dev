@@ -12,12 +12,11 @@ from django.core.cache import cache
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from crm.core import audit, india, llm, permissions
 from crm.core.views import staff_required
-from crm.models import BusinessGoal, BusinessPlan, DeskAction, DeskBriefing
+from crm.models import BusinessGoal, BusinessPlan, DeskAction
 from crm.models.desk import METRIC_CHOICES, MONEY_METRICS
 
 from . import assistant, chat, metrics, plan as plan_svc, rules

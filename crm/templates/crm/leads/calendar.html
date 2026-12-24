@@ -1,6 +1,11 @@
 {% extends "crm/base.html" %}{% load crm_tags %}
 {% block title %}Calendar{% endblock %}
-{% block page_header %}{% include "crm/components/page_header.html" with title="Calendar" subtitle="Your follow-ups, client deliverables and tasks by day. Red is overdue." %}{% endblock %}
+{% block page_header %}
+<div class="mb-6 flex flex-wrap items-start justify-between gap-3">
+  <div><h1 class="page-title">Calendar</h1><p class="muted mt-1">Your follow-ups, client deliverables and tasks by day. Red is overdue.</p></div>
+  {% can 'leads' 'view' as clv %}{% if clv %}{% lead_views 'calendar' %}{% endif %}
+</div>
+{% endblock %}
 {% block content %}
 <div class="card">
   <div class="card-header">

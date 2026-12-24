@@ -561,10 +561,6 @@ class Interview(models.Model):
         return self.status == self.STATUS_SCHEDULED and self.scheduled_at >= timezone.now()
 
 
-def _webinar_uid() -> str:
-    return uuid.uuid4().hex
-
-
 class Webinar(models.Model):
     """A paid live webinar shown on its own landing page (/webinar/). Everything on the page that changes from one
     session to the next lives here, so a new webinar is a new row, not a code change."""
