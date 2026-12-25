@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from crm.core import india
-from crm.models import (FollowUp, Lead, LeadActivity, LeadAssignment, LeadSource,
+from crm.models import (CompanySettings, FollowUp, Lead, LeadActivity, LeadAssignment, LeadSource,
                         Notification, UserProfile)
 from crm.models.contact import ContactIntent
 from crm.modules.leads import jobs as lead_jobs
@@ -146,6 +146,27 @@ class LegacyPoolTests(SalesCase):
         self.assertNotContains(r, old.name + '</a>')
         r = self.client_for('manager').get(reverse('crm:lead_list') + '?quick=legacy')
         self.assertEqual(r.status_code, 200)
+
+    def test_parked_leads_stay_off_the_working_lists_and_the_calendar(self):
+        parked = self.lead(self.u['sales'], name='Parked Person', next_follow_up_at=today_at(15))
+        live = self.lead(self.u['sales'], name='Live Person', next_follow_up_at=today_at(15))
+        for l in (parked, live):
+            self.fu(l, self.u['sales'], today_at(15))
+        pool.move_to_legacy(Lead.objects.filter(pk=parked.pk))
+        c = self.client_for('sales')
+        for quick in ('mine', 'open', 'due_today'):
+            r = c.get(reverse('crm:lead_list') + f'?quick={quick}')
+            self.assertContains(r, 'Live Person', msg_prefix=quick)
+            self.assertNotContains(r, 'Parked Person', msg_prefix=quick)
+        r = c.get(reverse('crm:lead_list') + '?quick=legacy')
+        self.assertContains(r, 'Parked Person')
+        self.assertNotContains(r, 'Live Person')
+        r = c.get(reverse('crm:followup_calendar'))
+        self.assertContains(r, 'Live Person')
+        self.assertNotContains(r, 'Parked Person')
+        CompanySettings.objects.update(legacy_daily_quota=0)
+        r = c.get(reverse('crm:my_day'))
+        self.assertContains(r, '1 lead(s) are parked off your daily list.')
 
     def test_the_nightly_snapshot_and_performance_numbers_do_not_count_the_backlog(self):
         from crm.models import StaffDayStat

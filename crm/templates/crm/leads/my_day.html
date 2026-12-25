@@ -157,7 +157,7 @@
     {% endif %}
 
     {% if legacy_waiting %}
-    <p class="md-note">{{ legacy_waiting }} older lead(s) wait in your backlog. A few are added to your day each morning, so you never have to clear them all at once. <a class="btn-link" href="{% url 'crm:lead_list' %}?quick=legacy">View backlog</a></p>
+    <p class="md-note">{% if legacy_quota %}{{ legacy_waiting }} older lead(s) wait in your backlog. A few are added to your day each morning, so you never have to clear them all at once.{% else %}{{ legacy_waiting }} lead(s) are parked off your daily list.{% endif %} <a class="btn-link" href="{% url 'crm:lead_list' %}?quick=legacy">View parked leads</a></p>
     {% endif %}
   </div>
 

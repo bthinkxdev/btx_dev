@@ -63,17 +63,20 @@ def _sla_breached(qs, request):
 
 
 QUICK = {
-    'mine': ('My leads', lambda qs, r: qs.filter(owner=r.user)),
+    # Working lists show the active pool only; parked leads (the legacy pool) have their own filter.
+    'mine': ('My leads', lambda qs, r: qs.filter(owner=r.user, work_pool='active')),
     'unassigned': ('Unassigned', lambda qs, r: qs.filter(owner__isnull=True, stage__in=OPEN_STAGES)),
-    'due_today': ('Due today', lambda qs, r: qs.filter(stage__in=OPEN_STAGES, next_follow_up_at__date=timezone.localdate())),
+    'due_today': ('Due today', lambda qs, r: qs.filter(stage__in=OPEN_STAGES, next_follow_up_at__date=timezone.localdate(),
+                                                       work_pool='active')),
     'overdue': ('Overdue', lambda qs, r: qs.filter(stage__in=OPEN_STAGES, next_follow_up_at__lt=_now(), work_pool='active')),
-    'legacy': ('Legacy backlog', lambda qs, r: qs.filter(stage__in=OPEN_STAGES, work_pool='legacy')),
-    'no_activity': ('No activity 3 days', lambda qs, r: qs.filter(stage__in=OPEN_STAGES).filter(
+    'legacy': ('Parked (off the daily list)', lambda qs, r: qs.filter(stage__in=OPEN_STAGES, work_pool='legacy')),
+    'no_activity': ('No activity 3 days', lambda qs, r: qs.filter(stage__in=OPEN_STAGES, work_pool='active').filter(
         Q(last_activity_at__lt=_now() - timedelta(days=3)) | Q(last_activity_at__isnull=True))),
     'new_24h': ('New in last 24 h', lambda qs, r: qs.filter(created_at__gte=_now() - timedelta(hours=24))),
-    'hot': ('High priority', lambda qs, r: qs.filter(priority='hot', stage__in=OPEN_STAGES)),
-    'open': ('Open', lambda qs, r: qs.filter(stage__in=OPEN_STAGES)),
-    'unworked': ('Not yet contacted', lambda qs, r: qs.filter(stage__in=OPEN_STAGES, first_contacted_at__isnull=True)),
+    'hot': ('High priority', lambda qs, r: qs.filter(priority='hot', stage__in=OPEN_STAGES, work_pool='active')),
+    'open': ('Open', lambda qs, r: qs.filter(stage__in=OPEN_STAGES, work_pool='active')),
+    'unworked': ('Not yet contacted', lambda qs, r: qs.filter(stage__in=OPEN_STAGES, first_contacted_at__isnull=True,
+                                                              work_pool='active')),
     'sla_breached': ('First-response SLA breached', _sla_breached),
     'won_no_client': ('Won, no client yet', lambda qs, r: qs.filter(stage='won', client__isnull=True, archived_at__isnull=True)),
     'archived': ('Archived', lambda qs, r: qs.filter(archived_at__isnull=False)),

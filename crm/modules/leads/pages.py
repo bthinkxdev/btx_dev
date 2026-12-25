@@ -16,7 +16,7 @@ from django.views.decorators.http import require_POST
 from crm.core import audit, india, permissions
 from crm.core.money import ZERO
 from crm.core.views import Filter, ListPage, back, form_error_text, get_scoped, staff_required
-from crm.models import (ApprovalRequest, Campaign, Contract, DuplicateCandidate, FollowUp, Invoice, Lead, LeadActivity, LeadInbox, LeadSource, PaymentLink, Quotation, SalesTarget)
+from crm.models import (ApprovalRequest, Campaign, CompanySettings, Contract, DuplicateCandidate, FollowUp, Invoice, Lead, LeadActivity, LeadInbox, LeadSource, PaymentLink, Quotation, SalesTarget)
 from crm.models.billing import INV_OPEN
 from crm.models.leads import LOST_REASONS, OPEN_STAGES
 
@@ -53,6 +53,7 @@ def my_day(request):
             due = svc.sla_due(l.assigned_at or l.created_at)
             l.sla_seconds = int((due - now).total_seconds())
         ctx['legacy_waiting'] = Lead.objects.filter(owner=u, work_pool='legacy', stage__in=OPEN_STAGES, archived_at__isnull=True).count()
+        ctx['legacy_quota'] = CompanySettings.get().legacy_daily_quota
         ctx['calls_month'] = LeadActivity.objects.filter(actor=u, kind='call', occurred_at__gte=month_from).count()
         ctx['won_month'] = Lead.objects.filter(stage='won', won_at__gte=month_from).filter(
             Q(closed_by=u) | Q(closed_by__isnull=True, owner=u)).count()
@@ -171,7 +172,8 @@ def _calendar_entries(request, start_dt, end_dt, owner, show):
     first, last = timezone.localtime(start_dt).date(), timezone.localtime(end_dt).date()
     out = []
     if show in ('all', 'followups') and permissions.has_perm(user, 'leads', 'view'):
-        qs = FollowUp.objects.filter(lead__in=scoped_leads(request), status='pending', due_at__range=(start_dt, end_dt)).select_related('lead', 'assignee')
+        qs = FollowUp.objects.filter(lead__in=scoped_leads(request), lead__work_pool='active', status='pending',
+                                    due_at__range=(start_dt, end_dt)).select_related('lead', 'assignee')
         if owner.isdigit() and can_assign:
             qs = qs.filter(assignee_id=int(owner))
         elif not can_assign:
@@ -488,7 +490,6 @@ def duplicate_compare(request, pk):
 @staff_required
 def stale_leads(request):
     permissions.require(request.user, 'leads', 'assign', request)
-    from crm.models import CompanySettings
     company = CompanySettings.get()
     cutoff = timezone.now() - timedelta(days=company.stale_days)
     leads = scoped_leads(request).filter(archived_at__isnull=True)
