@@ -38,7 +38,7 @@
   {% for t in r.targets.rows %}<tr><td class="td" data-label="Measure">{{ t.label }}</td><td class="td text-right" data-label="Achieved">{% if t.money %}{{ t.actual|inr0 }}{% else %}{{ t.actual }}{% endif %}</td><td class="td text-right" data-label="Target">{% if t.money %}{{ t.target|inr0 }}{% else %}{{ t.target }}{% endif %}</td><td class="td text-right" data-label="Of target">{% if t.pct is not None %}{{ t.pct }}%{% endif %}</td><td class="td text-right {% if t.tone == 'bad' %}text-error-600{% elif t.tone == 'warn' %}text-warning-700{% elif t.tone == 'good' %}text-success-600{% endif %}" data-label="Pace">{% if t.pace is not None %}{{ t.pace }}%{% endif %}</td></tr>{% endfor %}
   </tbody></table></div>
   <p class="mt-2 text-theme-xs text-gray-500">Pace compares what is achieved with where they should be by today.</p>
-  {% else %}<p class="muted">No targets are set for this month. <a class="btn-link" href="{% url 'crm:targets' %}">Set targets</a></p>{% endif %}
+  {% else %}{% can 'deals' 'configure' as can_targets %}<p class="muted">No targets are set for this month.{% if can_targets %} <a class="btn-link" href="{% url 'crm:targets' %}">Set targets</a>{% endif %}</p>{% endif %}
 </div></div>
 {% endwith %}{% endif %}
 

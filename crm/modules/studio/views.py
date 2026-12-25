@@ -808,6 +808,8 @@ def _steps(user, task, kinds, latest_edit) -> list:
         has_production = task.versions.filter(kind='final').exists()
         steps.insert(0 if 'E' in kinds else len(steps), {'verb': 'upload', 'label': 'Add more production files' if has_production else 'Upload production files',
                                                            'style': 'btn-primary' if 'E' in kinds and not has_production else 'btn-secondary', 'modal': 'upload'})
+    if task.category == 'qa' and task.is_active and kinds & {'C', 'E'}:
+        steps.append({'verb': 'test', 'label': 'Record test result', 'style': 'btn-secondary', 'modal': 'test'})
     if 'E' in kinds and svc.can_ask(user, task):
         steps.append({'verb': 'ask', 'label': 'Ask a question', 'style': 'btn-secondary', 'modal': 'ask'})
     if s == 'supervisor_review' and 'S' in kinds:

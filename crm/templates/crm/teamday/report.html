@@ -56,9 +56,9 @@
   <div><label class="dl-label" for="priorities">Tomorrow's priorities</label>
     <textarea id="priorities" name="priorities" rows="3" class="form-textarea" {% if report.is_sent %}readonly{% endif %}>{{ report.priorities }}</textarea></div>
   {% if not report.is_sent %}
-  <div class="flex flex-wrap gap-2">
-    <button class="btn btn-secondary" name="action" value="save">Save</button>
-    {% if recipients %}<button class="btn btn-primary" name="action" value="send" onclick="return confirm('Send the report? It cannot be changed afterwards.')">{% icon 'send' 16 %} Send report</button>{% endif %}
+  <div class="flex flex-col-reverse gap-2 sm:flex-row">
+    <button class="btn btn-secondary justify-center" name="action" value="save">Save</button>
+    {% if recipients %}<button class="btn btn-primary justify-center" name="action" value="send" onclick="return confirm('Send the report? It cannot be changed afterwards.')">{% icon 'send' 16 %} Send report</button>{% endif %}
   </div>
   {% endif %}
 </div></form>

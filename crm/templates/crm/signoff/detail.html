@@ -17,13 +17,15 @@
 <div class="card mb-5"><div class="card-body" x-data="{ choice: 'approve' }">
   <h2 class="mb-3 text-base font-semibold text-gray-800 dark:text-white/90">Your decision</h2>
   <form method="post" action="{% url 'crm:signoff_decide' s.pk %}" novalidate>{% csrf_token %}{% idem %}
-    <div class="mb-3 flex flex-wrap gap-4 text-theme-sm">
-      <label class="flex items-center gap-2"><input type="radio" name="decision" value="approve" x-model="choice"> Approve: end the day at {{ s.requested_at|tm }} and sign them out</label>
-      <label class="flex items-center gap-2"><input type="radio" name="decision" value="return" x-model="choice"> Return: they fix it and ask again</label>
+    <div class="mb-4 grid gap-2 text-theme-sm sm:grid-cols-2">
+      <label class="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-4 py-3" :class="choice === 'approve' ? 'border-success-500 bg-success-50 dark:bg-success-500/10' : 'border-gray-200 dark:border-gray-700'">
+        <input type="radio" name="decision" value="approve" x-model="choice" class="h-5 w-5 shrink-0"> <span><span class="font-medium text-gray-800 dark:text-white/90">Approve</span><span class="block text-theme-xs text-gray-500">End the day at {{ s.requested_at|tm }} and sign them out</span></span></label>
+      <label class="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-4 py-3" :class="choice === 'return' ? 'border-warning-500 bg-warning-50 dark:bg-warning-500/10' : 'border-gray-200 dark:border-gray-700'">
+        <input type="radio" name="decision" value="return" x-model="choice" class="h-5 w-5 shrink-0"> <span><span class="font-medium text-gray-800 dark:text-white/90">Return</span><span class="block text-theme-xs text-gray-500">They fix it and ask again</span></span></label>
     </div>
     <label class="form-label" for="so-reason" x-text="choice === 'return' ? 'What needs fixing (they see this)' : 'Comment (optional)'">Comment (optional)</label>
     <textarea id="so-reason" name="reason" rows="3" class="form-textarea" maxlength="4000" :required="choice === 'return'"></textarea>
-    <div class="mt-4"><button class="btn btn-primary" data-loading-text="Saving…" x-text="choice === 'return' ? 'Return to them' : 'Sign off the day'">Sign off the day</button></div>
+    <div class="mt-4"><button class="btn btn-primary w-full justify-center sm:w-auto" data-loading-text="Saving…" x-text="choice === 'return' ? 'Return to them' : 'Sign off the day'">Sign off the day</button></div>
   </form>
 </div></div>
 {% endif %}

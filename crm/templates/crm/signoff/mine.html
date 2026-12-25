@@ -19,7 +19,7 @@
       {% elif s.status == 'returned' %}{{ s.decided_by|uname }} returned it. Fix what was asked below, then ask again.
       {% elif s.status == 'approved' %}{{ s.decided_by|uname }} signed off your day at {{ s.decided_at|tm }}. Your day ended at {{ s.requested_at|tm }}.{% endif %}</p>
   </div>
-  {% if can_sign_out %}<form method="post" action="{% url 'crm:logout' %}">{% csrf_token %}<button class="btn btn-primary">{% icon 'logout' 18 %} Sign out</button></form>{% endif %}
+  {% if can_sign_out %}<form method="post" action="{% url 'crm:logout' %}">{% csrf_token %}<button class="btn btn-primary w-full justify-center sm:w-auto">{% icon 'logout' 18 %} Sign out</button></form>{% endif %}
 </div></div>
 {% endif %}
 
@@ -30,10 +30,14 @@
   <form method="post" action="{% url 'crm:signoff_request' %}" enctype="multipart/form-data" novalidate>{% csrf_token %}{% idem %}
     <label class="form-label" for="so-note">What you did today, what is pending, and anything blocking you</label>
     <textarea id="so-note" name="note" rows="5" class="form-textarea" required minlength="10" maxlength="4000" placeholder="Done: …&#10;Pending: …&#10;Blocked by: …"></textarea>
-    <div class="mt-4"><label class="form-label" for="so-files">Evidence (optional)</label>
-      <input id="so-files" type="file" name="files" multiple class="form-input" accept="image/png,image/jpeg,image/webp,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip">
+    <div class="mt-4" x-data="{ names: [] }"><span class="form-label">Evidence (optional)</span>
+      <label for="so-files" class="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-gray-300 px-4 py-3 text-theme-sm font-medium text-gray-700 hover:border-brand-400 hover:text-brand-600 dark:border-gray-700 dark:text-gray-300">
+        {% icon 'paperclip' 18 %}<span x-text="names.length ? names.length + (names.length > 1 ? ' files chosen' : ' file chosen') : 'Add screenshots or files'">Add screenshots or files</span></label>
+      <input id="so-files" type="file" name="files" multiple class="sr-only" accept="image/png,image/jpeg,image/webp,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip"
+             @change="names = Array.from($event.target.files).map(f => f.name)">
+      <ul x-show="names.length" x-cloak class="mt-2 space-y-1 break-all text-theme-xs text-gray-600 dark:text-gray-400"><template x-for="n in names" :key="n"><li x-text="n"></li></template></ul>
       <p class="mt-1 text-theme-xs text-gray-500">Screenshots of call logs or chats, test reports, finished files. Up to 10.</p></div>
-    <div class="mt-5"><button class="btn btn-primary" data-loading-text="Sending…">{% icon 'send' 18 %} Send for sign-off</button></div>
+    <div class="mt-5"><button class="btn btn-primary w-full justify-center sm:w-auto" data-loading-text="Sending…">{% icon 'send' 18 %} Send for sign-off</button></div>
   </form>
 </div></div>
 {% endif %}

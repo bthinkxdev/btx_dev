@@ -31,19 +31,21 @@
 <div class="grid gap-5 lg:grid-cols-2" x-data="teamChecklist()">
 {% for sec in sections %}
   <div class="card"><div class="card-body">
-    <div class="mb-3 flex items-baseline justify-between gap-3">
+    <div class="mb-3 flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
       <h2 class="text-base font-semibold text-gray-800 dark:text-white/90">{{ sec.letter }}. {{ sec.title }}</h2>
-      <span class="text-theme-xs text-gray-500">{{ sec.when }} · <span x-text="count('{{ sec.letter }}', {{ sec.done }})">{{ sec.done }}</span>/{{ sec.total }}</span>
+      <span class="text-theme-xs text-gray-500">{{ sec.when }} · <span x-text="count('{{ sec.letter }}', {{ sec.done }})">{{ sec.done }}</span>/{{ sec.total }} done</span>
     </div>
-    <ul class="space-y-2">
-    {% for it in sec.items %}<li class="flex items-start gap-3">
-      <input type="checkbox" class="mt-1 h-4 w-4 shrink-0 rounded border-gray-300" id="ck-{{ it.key }}" {% if it.ticked_at %}checked{% endif %}
+    <ul class="divide-y divide-gray-100 dark:divide-gray-800">
+    {% for it in sec.items %}<li class="flex items-start gap-3 py-2.5">
+      <input type="checkbox" class="mt-0.5 h-5 w-5 shrink-0 rounded border-gray-300" id="ck-{{ it.key }}" {% if it.ticked_at %}checked{% endif %}
              {% if not is_today %}disabled{% endif %} data-sec="{{ sec.letter }}" @change="toggle($event, '{{ it.key }}')">
-      <label for="ck-{{ it.key }}" class="flex-1 text-theme-sm text-gray-700 dark:text-gray-300">{{ it.text }}
-        <span class="block text-theme-xs text-gray-400" x-ref="at_{{ it.key }}">{% if it.ticked_at %}Done at {{ it.ticked_at|tm }}{% endif %}</span></label>
-      {% if it.figure %}<a href="{{ it.figure.url|default:'#' }}" class="shrink-0 text-right" title="{{ it.figure.sub }}">
-        <span class="block text-theme-sm font-semibold {% if it.figure.tone == 'red' %}text-error-600{% elif it.figure.tone == 'amber' %}text-warning-600{% elif it.figure.tone == 'green' %}text-success-600{% else %}text-gray-800 dark:text-white/90{% endif %}">{{ it.figure.value }}</span>
-        <span class="block max-w-[11rem] text-theme-xs text-gray-500">{{ it.figure.sub }}</span></a>{% endif %}
+      <div class="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+        <label for="ck-{{ it.key }}" class="cursor-pointer text-theme-sm text-gray-700 dark:text-gray-300">{{ it.text }}
+          <span class="block text-theme-xs text-gray-400" x-ref="at_{{ it.key }}">{% if it.ticked_at %}Done at {{ it.ticked_at|tm }}{% endif %}</span></label>
+        {% if it.figure %}<a href="{{ it.figure.url|default:'#' }}" class="flex shrink-0 items-baseline gap-1.5 sm:block sm:max-w-[11rem] sm:text-right">
+          <span class="text-theme-sm font-semibold sm:block {% if it.figure.tone == 'red' %}text-error-600{% elif it.figure.tone == 'amber' %}text-warning-600{% elif it.figure.tone == 'green' %}text-success-600{% else %}text-gray-800 dark:text-white/90{% endif %}">{{ it.figure.value }}</span>
+          <span class="text-theme-xs text-gray-500 sm:block">{{ it.figure.sub }}</span></a>{% endif %}
+      </div>
     </li>{% endfor %}
     </ul>
   </div></div>
