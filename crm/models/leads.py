@@ -165,6 +165,8 @@ class LeadInbox(models.Model):
 
 
 WORK_POOLS = [('active', 'Active'), ('legacy', 'Parked')]
+ROBOTIC_TAG = 'Robotic follow-up'      # why a lead is parked; the daily review offers Robotic before Inactive
+INACTIVE_TAG = 'Inactive'
 
 
 class Lead(TimeStamped, Versioned, Archivable):

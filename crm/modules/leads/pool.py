@@ -20,12 +20,10 @@ from django.utils import timezone
 
 from crm.core import audit, india, notify, permissions
 from crm.models import CompanySettings, Lead, LeadActivity, LeadTag, ParkedReview
-from crm.models.leads import OPEN_STAGES
+from crm.models.leads import INACTIVE_TAG, OPEN_STAGES, ROBOTIC_TAG
 
 from . import services as svc
 
-ROBOTIC_TAG = 'Robotic follow-up'
-INACTIVE_TAG = 'Inactive'
 PUT_BACKS_BEFORE_INACTIVE = 3
 CLOSE_REASONS = [('no_response', 'No response'), ('not_ready', 'Not ready / timing'), ('no_budget', 'No budget'),
                  ('competitor', 'Chose a competitor'), ('invalid', 'Invalid or wrong number'), ('other', 'Other')]
@@ -154,15 +152,9 @@ def work(review: ParkedReview, actor, *, kind: str, due_at: datetime, purpose: s
         now = timezone.now()
         lead.follow_ups.filter(status='pending').update(status='cancelled', completed_at=now,
                                                          outcome='Replaced by the next step chosen in the parked review')
-        fu = svc.schedule_follow_up(lead, kind=kind, due_at=due_at, assignee=lead.owner or actor,
-                                    purpose=purpose or 'Picked from the parked review', actor=actor)
-        lead.refresh_from_db()
-        lead.work_pool, lead.stale_alert_level = 'active', 0
-        svc._save(lead, actor, ['work_pool', 'stale_alert_level'])
-        lead.tags.remove(*LeadTag.objects.filter(name__in=[ROBOTIC_TAG, INACTIVE_TAG]))
-        LeadActivity.objects.create(lead=lead, kind='system', actor=actor, source_label='parked_review',
-                                    summary=f'Back on the daily list from the parked review. Next: {fu.get_kind_display()} on '
-                                            f'{timezone.localtime(fu.due_at):%d %b %H:%M}', metadata={'work_pool': 'active'})
+        svc.unpark(lead, actor, 'Back on the daily list from the parked review')
+        svc.schedule_follow_up(lead, kind=kind, due_at=due_at, assignee=lead.owner or actor,
+                               purpose=purpose or 'Picked from the parked review', actor=actor)
         _decided(review, 'worked', actor, kind)
     return lead
 

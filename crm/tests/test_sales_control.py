@@ -305,6 +305,19 @@ class ParkedReviewTests(SalesCase):
         lead.refresh_from_db()
         self.assertEqual(lead.work_pool, 'active')
 
+    def test_planning_a_follow_up_or_a_new_enquiry_brings_a_parked_lead_back(self):
+        planned, enquired = self.parked(2)
+        leads.schedule_follow_up(planned, kind='call', due_at=timezone.now() + timedelta(days=1), assignee=self.u['sales'],
+                                 actor=self.u['sales'])
+        leads.attach_enquiry(enquired, 'Repeat enquiry via Meta', source=self.source)
+        for lead in (planned, enquired):
+            lead.refresh_from_db()
+            self.assertEqual(lead.work_pool, 'active')
+            self.assertFalse(lead.tags.exists())
+            self.assertTrue(LeadActivity.objects.filter(lead=lead, source_label='unparked').exists())
+        r = self.client_for('sales').get(reverse('crm:lead_detail', args=[self.parked(1)[0].pk]))
+        self.assertContains(r, 'Parked: this lead is off the daily list (Robotic follow-up)')
+
     def test_the_daily_job_offers_and_tells_each_owner_once(self):
         self.parked(2)
         with mock.patch.object(india, 'today', return_value=self.day):

@@ -17,10 +17,9 @@ from django.views.decorators.http import require_POST
 from crm.core import approvals, audit, permissions
 from crm.core.views import Filter, ListPage, back, form_error_text, get_scoped, staff_required
 from crm.models import (Attachment, FollowUp, Lead, LeadActivity, LeadSource, LeadTag, Service)
-from crm.models.leads import CLOSED_STAGES, LOST_REASONS, OPEN_STAGES, PRIORITIES, STAGES
+from crm.models.leads import CLOSED_STAGES, INACTIVE_TAG, LOST_REASONS, OPEN_STAGES, PRIORITIES, STAGES
 
 from . import services as svc
-from .pool import INACTIVE_TAG
 from .forms import (AssignForm, BulkForm, CancelFollowUpForm, CompleteFollowUpForm, DuplicateDecisionForm, LeadForm,
                     LogCallForm, LogMeetingForm, LostForm, MakeClientForm, MessageForm, NoteForm, PostponeForm, ReopenForm,
                     ScheduleFollowUpForm, StageForm, WonForm, assignable_users)

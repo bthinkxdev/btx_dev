@@ -27,8 +27,8 @@ from django.utils import timezone
 from crm.core import approvals, audit, india, notify, permissions
 from crm.core.money import D
 from crm.models import (CompanySettings, DuplicateCandidate, FollowUp, Lead, LeadActivity, LeadAssignment, LeadInbox,
-                        LeadSource, StageHistory, UserProfile)
-from crm.models.leads import (CLOSED_STAGES, DEFAULT_PROBABILITY, OPEN_STAGES, STAGE_CONTACTED, STAGE_LOST,
+                        LeadSource, LeadTag, StageHistory, UserProfile)
+from crm.models.leads import (CLOSED_STAGES, DEFAULT_PROBABILITY, INACTIVE_TAG, OPEN_STAGES, ROBOTIC_TAG, STAGE_CONTACTED, STAGE_LOST,
                               STAGE_NEGOTIATION, STAGE_NEW, STAGE_NURTURING, STAGE_QUALIFIED, STAGE_QUOTE_PREPARED,
                               STAGE_QUOTE_SENT, STAGE_WON, STAGES)
 
@@ -358,10 +358,25 @@ def create_lead(data: LeadInput, actor=None, *, services=(), tags=(), rule: str 
     return lead
 
 
+def unpark(lead: Lead, actor, why: str) -> bool:
+    """Bring a parked lead back to its owner's daily list. Call inside a transaction with the lead locked.
+    Returns False when it was not parked. A parked lead comes back whenever someone plans a next step on it or a new
+    enquiry arrives, so no follow-up is ever hidden in the parked pool."""
+    if lead.work_pool != 'legacy':
+        return False
+    lead.work_pool, lead.stale_alert_level = 'active', 0
+    _save(lead, actor, ['work_pool', 'stale_alert_level'])
+    lead.tags.remove(*LeadTag.objects.filter(name__in=[ROBOTIC_TAG, INACTIVE_TAG]))
+    LeadActivity.objects.create(lead=lead, kind='system', actor=actor, summary=why[:300], source_label='unparked',
+                                metadata={'work_pool': 'active'})
+    return True
+
+
 def attach_enquiry(existing: Lead, summary: str, *, source=None, actor=None, metadata=None) -> Lead:
     """Second enquiry with the same phone/email becomes an interaction (Part 4.1 guarantee 2)."""
     with transaction.atomic():
         lead = _lock(existing)
+        unpark(lead, actor, 'Back on the daily list: a new enquiry came in')
         _activity(lead, 'inbound', summary[:2000], actor=actor, metadata=metadata or {},
                   source_label=source.channel if source else 'web')
         _touch(lead)
@@ -513,6 +528,8 @@ def schedule_follow_up(lead: Lead, *, kind: str, due_at: datetime, assignee, pur
         lead = _lock(lead)
         fu = FollowUp.objects.create(lead=lead, kind=kind, due_at=due_at, assignee=assignee, purpose=purpose[:200],
                                      reminder_minutes=reminder_minutes, created_by=actor)
+        if actor is not None:
+            unpark(lead, actor, f'Back on the daily list: {fu.get_kind_display().lower()} planned')
         sync_next_action(lead)
         _save(lead, actor, ['next_follow_up_at', 'next_action'])
         _activity(lead, 'follow_up', f'{fu.get_kind_display()} scheduled for {timezone.localtime(due_at):%d-%b-%Y %H:%M}'
@@ -545,6 +562,8 @@ def complete_follow_up(fu: FollowUp, *, outcome: str, notes: str = '', next_due:
                 raise LeadError('Choose a next follow-up time that is not in the past.')
             nxt = FollowUp.objects.create(lead=lead, kind=next_kind, due_at=next_due, assignee=lead.owner or fu.assignee,
                                           purpose=next_purpose[:200], created_by=actor)
+            if actor is not None:
+                unpark(lead, actor, 'Back on the daily list: next follow-up planned')
         _maybe_first_contact(lead, actor)
         sync_next_action(lead)
         _touch(lead)
@@ -654,6 +673,8 @@ def log_activity(lead: Lead, *, kind: str, summary: str = '', actor=None, direct
                 raise LeadError('Choose a next follow-up time that is not in the past.')
             FollowUp.objects.create(lead=lead, kind=next_kind, due_at=next_due, assignee=lead.owner or actor,
                                     purpose=next_purpose[:200], created_by=actor)
+            if actor is not None:
+                unpark(lead, actor, 'Back on the daily list: next follow-up planned')
         sync_next_action(lead)
         _touch(lead)
         _save(lead, actor, ['last_activity_at', 'stale_alert_level', 'first_contacted_at', 'first_response_seconds',
