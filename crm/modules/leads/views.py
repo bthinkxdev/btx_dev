@@ -20,6 +20,7 @@ from crm.models import (Attachment, FollowUp, Lead, LeadActivity, LeadSource, Le
 from crm.models.leads import CLOSED_STAGES, LOST_REASONS, OPEN_STAGES, PRIORITIES, STAGES
 
 from . import services as svc
+from .pool import INACTIVE_TAG
 from .forms import (AssignForm, BulkForm, CancelFollowUpForm, CompleteFollowUpForm, DuplicateDecisionForm, LeadForm,
                     LogCallForm, LogMeetingForm, LostForm, MakeClientForm, MessageForm, NoteForm, PostponeForm, ReopenForm,
                     ScheduleFollowUpForm, StageForm, WonForm, assignable_users)
@@ -70,6 +71,9 @@ QUICK = {
                                                        work_pool='active')),
     'overdue': ('Overdue', lambda qs, r: qs.filter(stage__in=OPEN_STAGES, next_follow_up_at__lt=_now(), work_pool='active')),
     'legacy': ('Parked (off the daily list)', lambda qs, r: qs.filter(stage__in=OPEN_STAGES, work_pool='legacy')),
+    'parked_stale': ('Parked, Inactive 90+ days (close?)', lambda qs, r: qs.filter(
+        stage__in=OPEN_STAGES, work_pool='legacy', tags__name=INACTIVE_TAG).filter(
+        Q(last_activity_at__lt=_now() - timedelta(days=90)) | Q(last_activity_at__isnull=True)).distinct()),
     'no_activity': ('No activity 3 days', lambda qs, r: qs.filter(stage__in=OPEN_STAGES, work_pool='active').filter(
         Q(last_activity_at__lt=_now() - timedelta(days=3)) | Q(last_activity_at__isnull=True))),
     'new_24h': ('New in last 24 h', lambda qs, r: qs.filter(created_at__gte=_now() - timedelta(hours=24))),

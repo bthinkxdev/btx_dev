@@ -51,6 +51,15 @@
   .md-bar i { display: block; height: 8px; border-radius: 99px; background: #f2f4f7; overflow: hidden; }
   .md-bar i u { display: block; height: 100%; background: #4f46e5; }
   .md-bar small { display: block; margin-top: 6px; font-size: 12px; color: #667085; }
+  .md-pick { display: grid; gap: 8px; margin-top: 8px; padding: 12px; border-radius: 12px; background: #f9fafb; }
+  .md-pick .md-acts { margin-top: 0; flex-wrap: wrap; }
+  .md-pick .md-act { flex: 1 1 30%; }
+  .md-when { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .md-when select { grid-column: 1 / -1; }
+  @media (min-width: 640px) { .md-when { grid-template-columns: 1fr 1fr 1fr; } .md-when select { grid-column: auto; } }
+  .md-tag { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 99px; background: #f2f4f7; font-size: 11px; color: #475467; vertical-align: 1px; }
+  .dark .md-pick { background: rgba(255,255,255,.03); }
+  .dark .md-tag { background: #1d2939; color: #98a2b3; }
   .md-note { border-radius: 16px; background: #f9fafb; padding: 12px 16px; font-size: 13px; color: #475467; }
   .dark .md-top h1, .dark .md-tile b, .dark .md-head h2, .dark .md-name, .dark .md-amt, .dark .md-stats b { color: rgba(255,255,255,.9); }
   .dark .md-tile b.md-red, .dark .md-sub.md-late { color: #f97066; }
@@ -96,6 +105,7 @@
       <button type="button" class="md-tile" role="tab" :aria-selected="tab == 'today'" @click="tab = 'today'"><small>Due today</small><b>{{ today_count }}</b></button>
       <button type="button" class="md-tile" role="tab" :aria-selected="tab == 'overdue'" @click="tab = 'overdue'"><small>Overdue</small><b class="{% if overdue_count %}md-red{% endif %}">{{ overdue_count }}</b></button>
       <button type="button" class="md-tile" role="tab" :aria-selected="tab == 'new'" @click="tab = 'new'"><small>New leads</small><b>{{ waiting_count }}</b></button>
+      {% if review_offered %}<button type="button" class="md-tile" role="tab" :aria-selected="tab == 'review'" @click="tab = 'review'"><small>Parked to review</small><b>{{ review|length }}</b></button>{% endif %}
       {% endif %}
       {% if collect is not None %}
       <button type="button" class="md-tile" role="tab" :aria-selected="tab == 'collect'" @click="tab = 'collect'"><small>To collect</small><b class="md-money">{{ collect_total|inr0 }}</b></button>
@@ -156,8 +166,51 @@
     </section>
     {% endif %}
 
-    {% if legacy_waiting %}
-    <p class="md-note">{% if legacy_quota %}{{ legacy_waiting }} older lead(s) wait in your backlog. A few are added to your day each morning, so you never have to clear them all at once.{% else %}{{ legacy_waiting }} lead(s) are parked off your daily list.{% endif %} <a class="btn-link" href="{% url 'crm:lead_list' %}?quick=legacy">View parked leads</a></p>
+    {% if review_offered %}
+    <section class="md-card" role="tabpanel" x-show="tab == 'review'"{% if first_tab != 'review' %} x-cloak{% endif %} aria-labelledby="h-review">
+      <div class="md-head"><h2 id="h-review">Parked leads to review: {{ review_done }} of {{ review_offered }} done</h2><a class="md-link" href="{% url 'crm:lead_list' %}?quick=legacy">All parked</a></div>
+      <ul class="md-list">
+        {% for r in review %}{% with l=r.lead %}
+        <li class="md-row" x-data="{ open: '' }">
+          <a href="{% url 'crm:lead_detail' l.pk %}" class="md-who"><span class="md-name"><span class="lead-code">{{ l.code }}</span> {{ l.name }}{% if l.company %} · {{ l.company }}{% endif %}<span class="md-tag">{{ r.group }}</span></span>
+            <span class="md-sub">{% if l.last_activity_at %}Last activity {{ l.last_activity_at|timesince }} ago{% else %}Never contacted{% endif %}{% if l.source %} · {{ l.source.name }}{% endif %}</span>
+            {% if r.last_note %}<span class="md-sub">“{{ r.last_note|truncatechars:90 }}”</span>{% endif %}</a>
+          <div class="md-acts">
+            {% if l.phone %}<a href="tel:{{ l.phone }}" data-contact="call" data-lead="{{ l.pk }}" data-page="parked_review" class="md-act md-icon" aria-label="Call {{ l.name }}">{% icon 'phone' 18 %}</a>
+            <a href="https://wa.me/{{ l.phone|wa }}?text={{ r.wa_text|urlencode }}" data-contact="whatsapp" data-lead="{{ l.pk }}" data-page="parked_review" target="_blank" rel="noopener" class="md-act md-icon md-wa" aria-label="WhatsApp {{ l.name }}">{% icon 'whatsapp' 20 %}</a>{% endif %}
+            <button type="button" class="md-act md-main" @click="open = open == 'work' ? '' : 'work'" :aria-expanded="open == 'work'">Work it</button>
+            <button type="button" class="md-act" @click="open = open == 'back' ? '' : 'back'" :aria-expanded="open == 'back'">Put back</button>
+            <button type="button" class="md-act" @click="open = open == 'close' ? '' : 'close'" :aria-expanded="open == 'close'">Close</button>
+          </div>
+          <form method="post" action="{% url 'crm:parked_review_decide' r.pk %}" class="md-pick" x-show="open == 'work'" x-cloak>{% csrf_token %}
+            <input type="hidden" name="decision" value="work">
+            <p class="md-sub">Next step. It joins your daily list with this follow-up.</p>
+            <div class="md-when">
+              <select name="kind" class="form-select" aria-label="Next step">{% for k, label in review_kinds %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select>
+              <input type="date" name="date" class="form-input" value="{{ review_tomorrow|date:'Y-m-d' }}" min="{{ today|date:'Y-m-d' }}" required aria-label="Date">
+              <input type="time" name="time" class="form-input" value="10:30" required aria-label="Time">
+            </div>
+            <input type="text" name="purpose" class="form-input" maxlength="200" placeholder="What is the next step about? (optional)" aria-label="Purpose">
+            <button class="md-act md-main">Add to my list</button>
+          </form>
+          <form method="post" action="{% url 'crm:parked_review_decide' r.pk %}" class="md-pick" x-show="open == 'back'" x-cloak>{% csrf_token %}
+            <input type="hidden" name="decision" value="put_back">
+            <p class="md-sub">Why? It stays parked and comes back in a couple of months.</p>
+            <div class="md-acts">{% for k, label in put_back_reasons %}<button name="reason" value="{{ k }}" class="md-act">{{ label }}</button>{% endfor %}</div>
+          </form>
+          <form method="post" action="{% url 'crm:parked_review_decide' r.pk %}" class="md-pick" x-show="open == 'close'" x-cloak>{% csrf_token %}
+            <input type="hidden" name="decision" value="close">
+            <p class="md-sub">Mark it lost. It will not come back.</p>
+            <select name="reason" class="form-select" required aria-label="Reason"><option value="">Choose a reason</option>{% for k, label in close_reasons %}<option value="{{ k }}">{{ label }}</option>{% endfor %}</select>
+            <input type="text" name="notes" class="form-input" maxlength="500" placeholder="Notes (needed for Other)" aria-label="Notes">
+            <button class="md-act md-main">Close this lead</button>
+          </form>
+        </li>
+        {% endwith %}{% empty %}<li class="md-empty">All done for today.{% if review_month.worked %} This month {{ review_month.worked }} parked lead{{ review_month.worked|pluralize }} went back to work{% if review_month.won %}, {{ review_month.won }} won{% endif %}.{% endif %}</li>{% endfor %}
+      </ul>
+    </section>
+    {% elif parked_count %}
+    <p class="md-note">{{ parked_count }} lead(s) are parked off your daily list. <a class="btn-link" href="{% url 'crm:lead_list' %}?quick=legacy">View parked leads</a></p>
     {% endif %}
   </div>
 

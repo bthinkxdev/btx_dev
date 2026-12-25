@@ -4,6 +4,7 @@ from . import imports, inbound, pages, views
 
 urlpatterns = [
     path('my-day/', pages.my_day, name='my_day'),
+    path('parked-review/<int:pk>/', pages.parked_review_decide, name='parked_review_decide'),
     path('contacts/intent/', views.contact_intent, name='contact_intent'),
     path('leads/', views.LeadList.as_view(), name='lead_list'),
     path('leads/new/', views.lead_create, name='lead_create'),

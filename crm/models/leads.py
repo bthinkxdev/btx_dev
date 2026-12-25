@@ -164,7 +164,7 @@ class LeadInbox(models.Model):
         return f'Inbox #{self.pk} from {self.source}'
 
 
-WORK_POOLS = [('active', 'Active'), ('legacy', 'Legacy backlog')]
+WORK_POOLS = [('active', 'Active'), ('legacy', 'Parked')]
 
 
 class Lead(TimeStamped, Versioned, Archivable):
@@ -229,8 +229,8 @@ class Lead(TimeStamped, Versioned, Archivable):
     consent_basis = models.CharField(max_length=40, blank=True)
     work_pool = models.CharField(
         max_length=10, choices=WORK_POOLS, default='active', db_index=True,
-        help_text='Legacy leads are the old backlog. They are worked through at a daily quota, outside the daily workload, '
-                  'the open-lead limit and the escalation alerts.')
+        help_text='Parked leads are off the daily list: outside the daily workload, the open-lead limit and the escalation alerts. '
+                  'A few come back each working day for the owner to review.')
 
     objects = ActiveQuerySet.as_manager()
 
@@ -417,3 +417,26 @@ class SalesTarget(TimeStamped):
             models.UniqueConstraint(fields=['month', 'team'], condition=Q(team__isnull=False), name='crm_target_team_month'),
             models.CheckConstraint(check=Q(user__isnull=False) | Q(team__isnull=False), name='crm_target_has_subject'),
         ]
+
+
+class ParkedReview(models.Model):
+    """One parked lead offered to its owner for a decision on one working day: work it, put it back or close it."""
+    DECISIONS = [('pending', 'Waiting'), ('worked', 'Worked'), ('put_back', 'Put back'), ('closed', 'Closed'),
+                 ('expired', 'Not reviewed')]
+    PUT_BACK_REASONS = [('no_answer', 'No answer'), ('not_now', 'Not now'), ('not_interested', 'Not interested')]
+    lead = models.ForeignKey(Lead, on_delete=models.PROTECT, related_name='parked_reviews')
+    user = models.ForeignKey(USER, on_delete=models.PROTECT, related_name='+')
+    day = models.DateField(db_index=True)
+    decision = models.CharField(max_length=10, choices=DECISIONS, default='pending', db_index=True)
+    reason = models.CharField(max_length=20, blank=True)
+    note = models.CharField(max_length=200, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['day', 'pk']
+        constraints = [models.UniqueConstraint(fields=['lead', 'day'], name='crm_parked_review_once_a_day')]
+        indexes = [models.Index(fields=['user', 'day'])]
+
+    def __str__(self):
+        return f'{self.lead} on {self.day}: {self.get_decision_display()}'

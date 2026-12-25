@@ -148,13 +148,10 @@ def stale_and_aging() -> int:
     return n
 
 
-def legacy_release() -> int:
-    """Each working morning, release a small batch of the old backlog to each owner."""
+def parked_review() -> int:
+    """Each working morning, offer each owner today's batch of parked leads to review."""
     from . import pool
-    from crm.core import india
-    if not india.is_working_day(india.today()):
-        return 0
-    return sum(pool.release_all().values())
+    return sum(pool.build_all_queues().values())
 
 
 def win_back() -> int:

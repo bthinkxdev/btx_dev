@@ -1,9 +1,10 @@
-"""Sales control: lead assignment that never leaves a lead waiting, the legacy backlog pool and click tracking."""
+"""Sales control: lead assignment that never leaves a lead waiting, parked leads and their daily review, and click tracking."""
 from __future__ import annotations
 
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 from io import StringIO
+from unittest import mock
 
 from django.core.management import call_command
 from django.test import Client as HttpClient
@@ -11,8 +12,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from crm.core import india
-from crm.models import (CompanySettings, FollowUp, Lead, LeadActivity, LeadAssignment, LeadSource,
-                        Notification, UserProfile)
+from crm.models import (CompanySettings, FollowUp, Lead, LeadActivity, LeadAssignment, LeadSource, LeadTag,
+                        Notification, ParkedReview, UserProfile)
 from crm.models.contact import ContactIntent
 from crm.modules.leads import jobs as lead_jobs
 from crm.modules.leads import pool
@@ -139,8 +140,9 @@ class LegacyPoolTests(SalesCase):
         pool.move_to_legacy(Lead.objects.filter(pk=old.pk))
         lead_jobs.follow_up_reminders_and_escalation()
         self.assertEqual(FollowUp.objects.get(lead=old).escalation_level, 0)
+        CompanySettings.objects.update(legacy_daily_quota=0)
         r = self.client_for('sales').get(reverse('crm:my_day'))
-        self.assertContains(r, '1 older lead(s) wait in your backlog')
+        self.assertContains(r, '1 lead(s) are parked off your daily list.')
         self.assertEqual(r.context['overdue'], [])
         r = self.client_for('manager').get(reverse('crm:lead_list') + '?quick=overdue')
         self.assertNotContains(r, old.name + '</a>')
@@ -179,38 +181,136 @@ class LegacyPoolTests(SalesCase):
         stat = StaffDayStat.objects.get(user=self.u['sales'])
         self.assertEqual(stat.overdue_followups, 1)                    # only today's own, not the 20-day-old backlog
 
-    def test_a_daily_batch_is_released_with_a_follow_up_for_today_and_never_more_than_the_quota(self):
-        for i in range(5):
-            lead = self.old_lead(self.u['sales'], name=f'Old {i}')
-        pool.move_to_legacy(Lead.objects.filter(owner=self.u['sales']))
-        morning = today_at(8)
-        self.assertEqual(pool.release_batch(self.u['sales'], quota=2, now=morning), 2)
-        self.assertEqual(pool.release_batch(self.u['sales'], quota=2, now=morning), 0)    # the quota is per day
-        released = Lead.objects.filter(owner=self.u['sales'], work_pool='active')
-        self.assertEqual(released.count(), 2)
-        for lead in released:
-            fu = lead.follow_ups.get(status='pending')
-            self.assertEqual(timezone.localtime(fu.due_at).date(), india.today())
-            self.assertEqual(lead.next_follow_up_at, fu.due_at)
-        self.assertEqual(Lead.objects.filter(work_pool='legacy').count(), 3)
-
-    def test_nothing_is_released_after_working_hours(self):
-        old = self.old_lead(self.u['sales'])
-        pool.move_to_legacy(Lead.objects.filter(pk=old.pk))
-        self.assertEqual(pool.release_batch(self.u['sales'], quota=5, now=today_at(21)), 0)
-
-    def test_someone_on_leave_gets_no_batch(self):
-        old = self.old_lead(self.u['sales'])
-        pool.move_to_legacy(Lead.objects.filter(pk=old.pk))
-        UserProfile.objects.filter(user=self.u['sales']).update(is_available=False)
-        self.assertEqual(pool.release_all(quota=5, now=today_at(8)), {})
-
     def test_undo_puts_everything_back(self):
         old = self.old_lead(self.u['sales'])
         pool.move_to_legacy(Lead.objects.filter(pk=old.pk))
         call_command('crm_legacy_pool', '--undo', stdout=StringIO())
         old.refresh_from_db()
         self.assertEqual(old.work_pool, 'active')
+
+
+# ====================================================================== the daily review of parked leads
+
+def next_working_day(d=None):
+    d = d or india.today()
+    while not india.is_working_day(d):
+        d += timedelta(days=1)
+    return d
+
+
+class ParkedReviewTests(SalesCase):
+    def setUp(self):
+        super().setUp()
+        self.day = next_working_day()
+        self.robotic = LeadTag.objects.create(name=pool.ROBOTIC_TAG)
+        self.inactive = LeadTag.objects.create(name=pool.INACTIVE_TAG)
+
+    def parked(self, n, tag=None, owner=None, **kw):
+        out = []
+        for i in range(n):
+            lead = self.lead(owner or self.u['sales'], name=f'Parked {len(out)} {kw.get("value", "")}', **kw)
+            FollowUp.objects.create(lead=lead, assignee=lead.owner, due_at=timezone.now() - timedelta(days=30))
+            lead.tags.add(tag or self.robotic)
+            out.append(lead)
+        pool.move_to_legacy(Lead.objects.filter(pk__in=[l.pk for l in out]))
+        return out
+
+    def queue(self, day=None):
+        with mock.patch.object(india, 'today', return_value=day or self.day):
+            return list(pool.review_queue(self.u['sales'], day or self.day))
+
+    def test_the_queue_is_capped_robotic_first_and_made_once_a_day(self):
+        CompanySettings.objects.update(legacy_daily_quota=3)
+        inactive = self.parked(2, self.inactive, value=Decimal('90000'))
+        robotic = self.parked(4)
+        rows = self.queue()
+        self.assertEqual(len(rows), 3)
+        self.assertTrue({r.lead_id for r in rows} <= {l.pk for l in robotic})          # Robotic before Inactive, whatever the value
+        self.assertEqual(len(self.queue()), 3)                                           # the same offers, not a new batch
+        self.assertEqual(ParkedReview.objects.count(), 3)
+        self.assertNotIn(inactive[0].pk, {r.lead_id for r in rows})
+
+    def test_nothing_is_offered_when_the_review_is_off_or_on_a_day_off(self):
+        self.parked(2)
+        CompanySettings.objects.update(legacy_daily_quota=0)
+        self.assertEqual(self.queue(), [])
+        CompanySettings.objects.update(legacy_daily_quota=5)
+        off = self.day
+        while india.is_working_day(off):
+            off += timedelta(days=1)
+        self.assertEqual(self.queue(off), [])
+
+    def test_work_it_puts_the_lead_on_the_daily_list_with_the_chosen_next_step(self):
+        lead = self.parked(1)[0]
+        review = self.queue()[0]
+        due = timezone.now() + timedelta(days=1)
+        with mock.patch.object(india, 'today', return_value=self.day):
+            pool.work(review, self.u['sales'], kind='whatsapp', due_at=due, purpose='Send the new offer')
+        lead.refresh_from_db()
+        self.assertEqual(lead.work_pool, 'active')
+        self.assertFalse(lead.tags.exists())
+        pending = list(lead.follow_ups.filter(status='pending'))
+        self.assertEqual([(f.kind, f.purpose) for f in pending], [('whatsapp', 'Send the new offer')])
+        self.assertEqual(lead.next_follow_up_at, pending[0].due_at)
+        self.assertEqual(ParkedReview.objects.get(pk=review.pk).decision, 'worked')
+
+    def test_put_back_keeps_it_parked_for_the_waiting_period_and_three_in_a_row_make_it_inactive(self):
+        lead = self.parked(1)[0]
+        day = self.day
+        for i in range(3):
+            review = self.queue(day)[0]
+            with mock.patch.object(india, 'today', return_value=day):
+                pool.put_back(review, self.u['sales'], reason='no_answer')
+            self.assertEqual(self.queue(day + timedelta(days=1)), [])                    # not offered again straight away
+            day = next_working_day(day + timedelta(days=61))
+        lead.refresh_from_db()
+        self.assertEqual(lead.work_pool, 'legacy')
+        self.assertEqual(list(lead.tags.values_list('name', flat=True)), [pool.INACTIVE_TAG])
+
+    def test_close_marks_the_lead_lost_and_offers_lapse_at_the_end_of_the_day(self):
+        a, b = self.parked(2)
+        rows = {r.lead_id: r for r in self.queue()}
+        with mock.patch.object(india, 'today', return_value=self.day):
+            pool.close(rows[a.pk], self.u['sales'], reason='invalid', notes='Number does not exist')
+        a.refresh_from_db()
+        self.assertEqual((a.stage, a.lost_reason), ('lost', 'invalid'))
+        tomorrow = next_working_day(self.day + timedelta(days=1))
+        self.queue(tomorrow)
+        self.assertEqual(ParkedReview.objects.get(pk=rows[b.pk].pk).decision, 'expired')
+        self.assertEqual(pool.day_summary(self.u['sales'], self.day), {'offered': 2, 'worked': 0, 'put_back': 0, 'closed': 1, 'left': 1})
+
+    def test_only_the_owner_decides_and_only_once(self):
+        self.parked(1)
+        review = self.queue()[0]
+        with mock.patch.object(india, 'today', return_value=self.day):
+            with self.assertRaises(leads.LeadError):
+                pool.put_back(review, self.u['sales_b'], reason='not_now')
+            pool.put_back(review, self.u['sales'], reason='not_now')
+            with self.assertRaises(leads.LeadError):
+                pool.close(review, self.u['sales'], reason='no_response')
+
+    def test_my_day_shows_the_review_and_the_buttons_work(self):
+        lead = self.parked(1)[0]
+        c = self.client_for('sales')
+        with mock.patch.object(india, 'today', return_value=self.day), mock.patch.object(india, 'is_working_day', return_value=True):
+            r = c.get(reverse('crm:my_day') + '?tab=review')
+            self.assertContains(r, 'Parked leads to review: 0 of 1 done')
+            self.assertContains(r, 'wa.me/')
+            self.assertEqual(r.context['first_tab'], 'review')
+            review = ParkedReview.objects.get(lead=lead)
+            tomorrow = (timezone.localtime() + timedelta(days=1)).date().isoformat()
+            r = c.post(reverse('crm:parked_review_decide', args=[review.pk]),
+                       {'decision': 'work', 'kind': 'call', 'date': tomorrow, 'time': '11:00'})
+            self.assertRedirects(r, reverse('crm:my_day') + '?tab=review', fetch_redirect_response=False)
+        lead.refresh_from_db()
+        self.assertEqual(lead.work_pool, 'active')
+
+    def test_the_daily_job_offers_and_tells_each_owner_once(self):
+        self.parked(2)
+        with mock.patch.object(india, 'today', return_value=self.day):
+            self.assertEqual(pool.build_all_queues(self.day), {self.u['sales'].pk: 2})
+            pool.build_all_queues(self.day)
+        self.assertEqual(Notification.objects.filter(user=self.u['sales'], event_type='parked_review').count(), 1)
 
 
 # ====================================================================== P1: Close Day

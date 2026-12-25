@@ -73,7 +73,7 @@ POLICY_GROUPS = [
     ('Lead response and SLA (Part 4.9)', ['first_response_minutes', 'unassigned_manager_alert_minutes', 'unassigned_owner_alert_minutes',
                                           'overdue_manager_hours', 'overdue_owner_hours', 'work_start_hour', 'work_end_hour', 'default_open_lead_cap']),
     ('End-of-day sign-off', ['signoff_required', 'signoff_escalate_minutes', 'signoff_new_lead_days']),
-    ('Legacy lead backlog', ['legacy_daily_quota']),
+    ('Parked lead review', ['legacy_daily_quota', 'parked_review_wait_days']),
     ('Attendance, fines and leave pay', ['attendance_rules_from', 'late_grace_minutes', 'late_notice_minutes', 'late_notices_per_month',
                                          'break_allowed_minutes', 'leave_cuts_pay']),
     ('Stale and ageing leads', ['stale_days', 'stale_escalate_days', 'aging_qualified_days', 'aging_quotation_sent_days',

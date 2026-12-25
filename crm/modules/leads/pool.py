@@ -1,23 +1,34 @@
-"""The legacy backlog: old leads that nobody can clear in a day.
+"""Parked leads: the ones not worth a salesperson's daily attention (never reached, gone quiet, the old backlog).
 
-They stay with their owner, nothing is lost, but they live in their own pool. A lead in the legacy pool is left out of the
-daily workload, the end-of-day sign-off, the open-lead limit, the overdue escalations and the performance counts. Every working
-day a small batch per person (a company setting) is released into the active pool with a follow-up for today, so the backlog
-shrinks steadily instead of drowning the day."""
+They stay with their owner, nothing is lost, but they live in their own pool (`work_pool='legacy'`), left out of the daily
+workload, the end-of-day sign-off, the open-lead limit, the overdue escalations and the performance counts.
+
+The daily review brings them back one decision at a time. Each working day a fixed number per person (a company setting) is
+offered on My Day, Robotic before Inactive, never-reviewed first. For each one the owner decides:
+  work it   - it joins the daily list with the next step they choose;
+  put back  - it stays parked and is not offered again for a while (three put-backs in a row move a Robotic lead to Inactive);
+  close     - it is marked lost with a reason.
+Offers not decided that day lapse; tomorrow is a fresh batch, never a growing pile."""
 from __future__ import annotations
 
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, timedelta
 
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Case, Count, Exists, F, IntegerField, Max, OuterRef, Subquery, When
 from django.urls import reverse
 from django.utils import timezone
 
-from crm.core import audit, india, notify
-from crm.models import CompanySettings, FollowUp, Lead, LeadActivity
+from crm.core import audit, india, notify, permissions
+from crm.models import CompanySettings, Lead, LeadActivity, LeadTag, ParkedReview
 from crm.models.leads import OPEN_STAGES
 
 from . import services as svc
+
+ROBOTIC_TAG = 'Robotic follow-up'
+INACTIVE_TAG = 'Inactive'
+PUT_BACKS_BEFORE_INACTIVE = 3
+CLOSE_REASONS = [('no_response', 'No response'), ('not_ready', 'Not ready / timing'), ('no_budget', 'No budget'),
+                 ('competitor', 'Chose a competitor'), ('invalid', 'Invalid or wrong number'), ('other', 'Other')]
 
 
 def legacy_candidates(older_than_days: int = 7):
@@ -34,8 +45,8 @@ def summary(qs) -> dict:
             'by_stage': dict(qs.values_list('stage').annotate(n=Count('id')))}
 
 
-def move_to_legacy(qs, actor=None, reason: str = 'Old backlog moved to the legacy pool') -> int:
-    """Move leads into the legacy pool. Returns how many moved. Nothing else about the leads changes."""
+def move_to_legacy(qs, actor=None, reason: str = 'Moved off the daily list (parked)') -> int:
+    """Park leads. Returns how many moved. Nothing else about the leads changes."""
     ids = list(qs.values_list('id', flat=True))
     moved = 0
     for lead_id in ids:
@@ -53,70 +64,147 @@ def move_to_legacy(qs, actor=None, reason: str = 'Old backlog moved to the legac
     return moved
 
 
-def _release_slot(now):
-    """When a released lead is due today: 10:30 or half an hour from now, whichever is later. None when it is too late today."""
-    company = CompanySettings.get()
-    local = timezone.localtime(now)
-    slot = timezone.make_aware(datetime.combine(local.date(), time(10, 30)))
-    due = max(slot, now + timedelta(minutes=30))
-    if timezone.localtime(due).hour >= company.work_end_hour:
-        return None
-    return due
+def _tag(name: str) -> LeadTag:
+    return LeadTag.objects.get_or_create(name=name, defaults={'color': 'purple' if name == ROBOTIC_TAG else 'grey'})[0]
 
 
-def released_today(owner_id) -> int:
-    start = timezone.make_aware(datetime.combine(india.today(), time.min))
-    return LeadActivity.objects.filter(lead__owner_id=owner_id, source_label='legacy_release', created_at__gte=start).count()
+# ---------------------------------------------------------------- the daily review
+
+def _expire(before: date, user=None) -> int:
+    qs = ParkedReview.objects.filter(decision='pending', day__lt=before)
+    return (qs.filter(user=user) if user else qs).update(decision='expired')
 
 
-def release_batch(owner, quota: int | None = None, now=None) -> int:
-    """Release up to `quota` legacy leads of this person into today's work, hottest first. Returns how many."""
-    now = now or timezone.now()
-    quota = CompanySettings.get().legacy_daily_quota if quota is None else quota
-    room = quota - released_today(owner.pk)
-    due = _release_slot(now)
-    if room <= 0 or due is None:
-        return 0
-    pick = list(Lead.objects.filter(work_pool='legacy', owner=owner, stage__in=OPEN_STAGES, archived_at__isnull=True)
-                .order_by('-value', '-created_at')[:room])
-    for lead in pick:
-        with transaction.atomic():
-            lead = Lead.objects.select_for_update().get(pk=lead.pk)
-            lead.work_pool = 'active'
-            pending = list(lead.follow_ups.filter(status='pending').order_by('due_at'))
-            if pending:
-                first, rest = pending[0], pending[1:]
-                first.due_at, first.reminded_at, first.escalation_level = due, None, 0
-                first.save(update_fields=['due_at', 'reminded_at', 'escalation_level'])
-                for extra in rest:
-                    if extra.due_at < now:
-                        extra.status, extra.outcome, extra.completed_at = 'cancelled', 'Replaced when the lead left the legacy pool', now
-                        extra.save(update_fields=['status', 'outcome', 'completed_at'])
-            else:
-                FollowUp.objects.create(lead=lead, kind='call', due_at=due, assignee=owner, purpose='From the legacy backlog')
-            svc.sync_next_action(lead)
-            lead.stale_alert_level = 0
-            svc._save(lead, None, ['work_pool', 'next_follow_up_at', 'next_action', 'stale_alert_level'])
-            LeadActivity.objects.create(lead=lead, kind='system', summary='Released from the legacy backlog into today\'s work',
-                                        metadata={'work_pool': 'active'}, source_label='legacy_release')
-    return len(pick)
+def _candidates(user, day: date):
+    wait = CompanySettings.get().parked_review_wait_days
+    recently_put_back = ParkedReview.objects.filter(decision='put_back', day__gt=day - timedelta(days=wait)).values('lead_id')
+    robotic = Lead.tags.through.objects.filter(lead_id=OuterRef('pk'), leadtag__name=ROBOTIC_TAG)
+    return (Lead.objects.filter(owner=user, work_pool='legacy', stage__in=OPEN_STAGES, archived_at__isnull=True)
+            .exclude(pk__in=recently_put_back)
+            .annotate(robotic=Exists(robotic), last_review=Max('parked_reviews__day'),
+                      reached=Case(When(first_contacted_at__isnull=False, then=1), default=0, output_field=IntegerField()))
+            .order_by('-robotic', F('last_review').asc(nulls_first=True), '-reached', '-value', 'pk'))
 
 
-def release_all(quota: int | None = None, now=None) -> dict:
-    """The daily job: every salesperson who has legacy leads gets their batch. Only people who are not on leave."""
+def review_queue(user, day: date | None = None):
+    """Today's offers for this person, made on first use. Empty on non-working days or when the review is off."""
+    day = day or india.today()
+    _expire(day, user)
+    rows = ParkedReview.objects.filter(user=user, day=day)
+    if not rows.exists():
+        size = CompanySettings.get().legacy_daily_quota
+        if size <= 0 or not india.is_working_day(day):
+            return rows.none()
+        pick = list(_candidates(user, day).values_list('pk', flat=True)[:size])
+        ParkedReview.objects.bulk_create([ParkedReview(lead_id=pk, user=user, day=day) for pk in pick], ignore_conflicts=True)
+    last_note = (LeadActivity.objects.filter(lead=OuterRef('lead_id'))
+                 .exclude(kind__in=['system', 'assignment', 'stage']).order_by('-occurred_at').values('summary')[:1])
+    return (ParkedReview.objects.filter(user=user, day=day).select_related('lead', 'lead__source')
+            .prefetch_related('lead__tags').annotate(last_note=Subquery(last_note)))
+
+
+def build_all_queues(day: date | None = None) -> dict:
+    """The daily job: make today's offers for every owner of parked leads who is working, and tell them once."""
     from django.contrib.auth import get_user_model
-    User = get_user_model()
+    day = day or india.today()
+    _expire(day)
     out = {}
-    owners = User.objects.filter(is_active=True, id__in=Lead.objects.filter(work_pool='legacy', archived_at__isnull=True)
-                                 .values('owner_id'))
+    if not india.is_working_day(day):
+        return out
+    owners = get_user_model().objects.filter(
+        is_active=True, id__in=Lead.objects.filter(work_pool='legacy', archived_at__isnull=True, stage__in=OPEN_STAGES).values('owner_id'))
     for user in owners:
         profile = getattr(user, 'crm_profile', None)
-        if profile and (not profile.is_available or (profile.unavailable_until and profile.unavailable_until >= india.today())):
+        if profile and (not profile.is_available or (profile.unavailable_until and profile.unavailable_until >= day)):
             continue
-        n = release_batch(user, quota, now)
+        n = review_queue(user, day).filter(decision='pending').count()
         if n:
             out[user.pk] = n
-            notify.notify([user], f'{n} older leads added to today\'s work',
-                          body='They come from the old backlog. Call them or move them forward.', url=reverse('crm:my_day'),
-                          event_type='legacy_release', dedupe_key=f'legacy:{user.pk}:{india.today().isoformat()}')
+            notify.notify([user], f'{n} parked leads to review today', body='Work it, put it back or close it: one tap each.',
+                          url=reverse('crm:my_day') + '?tab=review', event_type='parked_review',
+                          dedupe_key=f'parked-review:{user.pk}:{day.isoformat()}')
     return out
+
+
+def _open_review(review: ParkedReview, actor) -> ParkedReview:
+    review = ParkedReview.objects.select_for_update().select_related('lead').get(pk=review.pk)
+    if review.user_id != actor.pk and not permissions.has_perm(actor, 'leads', 'assign'):
+        raise svc.LeadError('This review belongs to someone else.')
+    if review.decision != 'pending':
+        raise svc.LeadError(f'Already decided: {review.get_decision_display()}.')
+    if review.day != india.today():
+        raise svc.LeadError('This offer was for another day.')
+    lead = review.lead
+    if lead.archived_at or not lead.is_open or lead.work_pool != 'legacy':
+        raise svc.LeadError(f'{lead.code} is no longer parked.')
+    return review
+
+
+def _decided(review, decision, actor, reason='', note=''):
+    review.decision, review.reason, review.note, review.decided_at = decision, reason, note[:200], timezone.now()
+    review.save(update_fields=['decision', 'reason', 'note', 'decided_at'])
+    audit.log(f'lead.parked_review.{decision}', review.lead, actor=actor, changes={'reason': reason} if reason else None)
+
+
+def work(review: ParkedReview, actor, *, kind: str, due_at: datetime, purpose: str = '') -> Lead:
+    """Bring the lead back to the daily list with the next step the owner chose."""
+    with transaction.atomic():
+        review = _open_review(review, actor)
+        lead = svc._lock(review.lead)
+        now = timezone.now()
+        lead.follow_ups.filter(status='pending').update(status='cancelled', completed_at=now,
+                                                         outcome='Replaced by the next step chosen in the parked review')
+        fu = svc.schedule_follow_up(lead, kind=kind, due_at=due_at, assignee=lead.owner or actor,
+                                    purpose=purpose or 'Picked from the parked review', actor=actor)
+        lead.refresh_from_db()
+        lead.work_pool, lead.stale_alert_level = 'active', 0
+        svc._save(lead, actor, ['work_pool', 'stale_alert_level'])
+        lead.tags.remove(*LeadTag.objects.filter(name__in=[ROBOTIC_TAG, INACTIVE_TAG]))
+        LeadActivity.objects.create(lead=lead, kind='system', actor=actor, source_label='parked_review',
+                                    summary=f'Back on the daily list from the parked review. Next: {fu.get_kind_display()} on '
+                                            f'{timezone.localtime(fu.due_at):%d %b %H:%M}', metadata={'work_pool': 'active'})
+        _decided(review, 'worked', actor, kind)
+    return lead
+
+
+def put_back(review: ParkedReview, actor, *, reason: str, note: str = '') -> ParkedReview:
+    """Keep it parked; it is not offered again for the waiting period. The third put-back in a row makes it Inactive."""
+    if reason not in dict(ParkedReview.PUT_BACK_REASONS):
+        raise svc.LeadError('Choose why it goes back.')
+    with transaction.atomic():
+        review = _open_review(review, actor)
+        lead = review.lead
+        _decided(review, 'put_back', actor, reason, note)
+        label = dict(ParkedReview.PUT_BACK_REASONS)[reason]
+        LeadActivity.objects.create(lead=lead, kind='system', actor=actor, source_label='parked_review',
+                                    summary=f'Kept parked after review: {label}' + (f'. {note}' if note else ''))
+        last_worked = (lead.parked_reviews.filter(decision='worked').aggregate(d=Max('day'))['d']) or date.min
+        streak = lead.parked_reviews.filter(decision='put_back', day__gt=last_worked).count()
+        if streak >= PUT_BACKS_BEFORE_INACTIVE and lead.tags.filter(name=ROBOTIC_TAG).exists():
+            lead.tags.remove(_tag(ROBOTIC_TAG))
+            lead.tags.add(_tag(INACTIVE_TAG))
+            LeadActivity.objects.create(lead=lead, kind='system', source_label='parked_review',
+                                        summary=f'Moved to Inactive: put back {streak} times with no result')
+    return review
+
+
+def close(review: ParkedReview, actor, *, reason: str, notes: str = ''):
+    """Mark the lead lost. Returns the approval request when the deal is big enough to need one."""
+    if reason not in dict(CLOSE_REASONS):
+        raise svc.LeadError('Choose why it is closed.')
+    with transaction.atomic():
+        review = _open_review(review, actor)
+        _, req = svc.mark_lost(review.lead, actor, reason=reason, notes=notes)
+        _decided(review, 'closed', actor, reason, 'Waiting for approval' if req else notes)
+    return req
+
+
+def day_summary(user, day: date) -> dict:
+    counts = dict(ParkedReview.objects.filter(user=user, day=day).values_list('decision').annotate(n=Count('id')))
+    return {'offered': sum(counts.values()), 'worked': counts.get('worked', 0), 'put_back': counts.get('put_back', 0),
+            'closed': counts.get('closed', 0), 'left': counts.get('pending', 0) + counts.get('expired', 0)}
+
+
+def month_results(user, day: date) -> dict:
+    worked = ParkedReview.objects.filter(user=user, decision='worked', day__gte=day.replace(day=1), day__lte=day).values('lead_id')
+    return {'worked': worked.count(), 'won': Lead.objects.filter(pk__in=worked, stage='won').count()}

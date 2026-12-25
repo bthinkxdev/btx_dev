@@ -16,12 +16,13 @@ from django.views.decorators.http import require_POST
 from crm.core import audit, india, permissions
 from crm.core.money import ZERO
 from crm.core.views import Filter, ListPage, back, form_error_text, get_scoped, staff_required
-from crm.models import (ApprovalRequest, Campaign, CompanySettings, Contract, DuplicateCandidate, FollowUp, Invoice, Lead, LeadActivity, LeadInbox, LeadSource, PaymentLink, Quotation, SalesTarget)
+from crm.models import (ApprovalRequest, Campaign, CompanySettings, Contract, DuplicateCandidate, FollowUp, Invoice, Lead, LeadActivity, LeadInbox, LeadSource, ParkedReview, PaymentLink, Quotation, SalesTarget)
 from crm.models.billing import INV_OPEN
 from crm.models.leads import LOST_REASONS, OPEN_STAGES
 
 MY_DAY_ROWS = 5
 
+from . import pool
 from . import services as svc
 from .forms import CampaignForm, CompleteFollowUpForm, PostponeForm, SourceForm
 from .views import lead_scope_extra, scoped_leads
@@ -52,8 +53,7 @@ def my_day(request):
         for l in ctx['waiting']:
             due = svc.sla_due(l.assigned_at or l.created_at)
             l.sla_seconds = int((due - now).total_seconds())
-        ctx['legacy_waiting'] = Lead.objects.filter(owner=u, work_pool='legacy', stage__in=OPEN_STAGES, archived_at__isnull=True).count()
-        ctx['legacy_quota'] = CompanySettings.get().legacy_daily_quota
+        ctx.update(_parked_review_ctx(u, india.today()))
         ctx['calls_month'] = LeadActivity.objects.filter(actor=u, kind='call', occurred_at__gte=month_from).count()
         ctx['won_month'] = Lead.objects.filter(stage='won', won_at__gte=month_from).filter(
             Q(closed_by=u) | Q(closed_by__isnull=True, owner=u)).count()
@@ -71,6 +71,10 @@ def my_day(request):
         ctx['first_tab'] = 'today' if ctx['today_count'] else 'overdue' if ctx['overdue_count'] else 'new' if ctx['waiting_count'] else 'today'
     elif 'collect' in ctx:
         ctx['first_tab'] = 'collect'
+    wanted = request.GET.get('tab')
+    if wanted in ('today', 'overdue', 'new') and 'overdue' in ctx or wanted == 'collect' and 'collect' in ctx \
+            or wanted == 'review' and ctx.get('review_offered'):
+        ctx['first_tab'] = wanted
     from crm.modules.signoff import services as signoff
     if signoff.required() and signoff.applies_to(u):
         ctx['signoff'] = signoff.today_for(u)
@@ -143,6 +147,58 @@ def follow_up_quick(request, pk, action):
     except ValidationError as exc:
         messages.error(request, ' '.join(exc.messages))
     return back(request, reverse('crm:my_day'))
+
+
+# ---------------------------------------------------------------- the parked-lead review
+
+def _parked_review_ctx(user, today) -> dict:
+    """Today's parked leads waiting for this person's decision (see pool.py), with a ready WhatsApp opener for each."""
+    rows = list(pool.review_queue(user, today))
+    if not rows:
+        return {'review_offered': 0, 'parked_count': Lead.objects.filter(owner=user, work_pool='legacy', stage__in=OPEN_STAGES,
+                                                                           archived_at__isnull=True).count()}
+    company = CompanySettings.get().display_name
+    me = user.first_name or user.username
+    pending = [r for r in rows if r.decision == 'pending']
+    for r in pending:
+        first = (r.lead.name or '').split(' ')[0]
+        r.wa_text = (f'Hi {first}, this is {me} from {company}. You had asked us about growing your business online. '
+                     f'Is this a good time to continue?')
+        r.group = 'Robotic' if any(t.name == pool.ROBOTIC_TAG for t in r.lead.tags.all()) else 'Inactive'
+    return {'review': pending, 'review_offered': len(rows), 'review_done': len(rows) - len(pending),
+            'review_month': pool.month_results(user, today), 'review_kinds': FollowUp.KINDS,
+            'put_back_reasons': ParkedReview.PUT_BACK_REASONS, 'close_reasons': pool.CLOSE_REASONS,
+            'review_tomorrow': india.next_working_day_at().date()}
+
+
+@staff_required
+@require_POST
+def parked_review_decide(request, pk):
+    review = get_object_or_404(ParkedReview.objects.select_related('lead'), pk=pk)
+    lead = review.lead
+    p = request.POST
+    try:
+        decision = p.get('decision')
+        if decision == 'work':
+            try:
+                day = date.fromisoformat(p.get('date', ''))
+                at = time.fromisoformat(p.get('time') or '10:30')
+            except ValueError:
+                raise ValidationError('Choose a date and time for the next step.')
+            pool.work(review, request.user, kind=p.get('kind') or 'call', due_at=timezone.make_aware(datetime.combine(day, at)),
+                      purpose=p.get('purpose', '').strip())
+            messages.success(request, f'{lead.code} {lead.name} is back on your list.')
+        elif decision == 'put_back':
+            pool.put_back(review, request.user, reason=p.get('reason', ''), note=p.get('note', '').strip())
+            messages.success(request, f'{lead.code} {lead.name} stays parked.')
+        elif decision == 'close':
+            req = pool.close(review, request.user, reason=p.get('reason', ''), notes=p.get('notes', '').strip())
+            messages.success(request, f'{lead.code} {lead.name} sent for approval to close.' if req else f'{lead.code} {lead.name} closed.')
+        else:
+            raise ValidationError('Choose what to do with this lead.')
+    except ValidationError as exc:
+        messages.error(request, ' '.join(exc.messages))
+    return redirect(reverse('crm:my_day') + '?tab=review')
 
 
 # ---------------------------------------------------------------- calendar (4.10)

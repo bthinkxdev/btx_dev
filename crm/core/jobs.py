@@ -22,7 +22,7 @@ JOBS = {
     'leads.retry_inbox': ('crm.modules.leads.jobs.retry_inbox', 'frequent', 5),
     'leads.stale_and_aging': ('crm.modules.leads.jobs.stale_and_aging', 'frequent', 60),
     'leads.silent_sources': ('crm.modules.leads.jobs.silent_sources', 'frequent', 60),
-    'leads.legacy_release': ('crm.modules.leads.jobs.legacy_release', 'daily', 1440),
+    'leads.parked_review': ('crm.modules.leads.jobs.parked_review', 'daily', 1440),
     'leads.win_back': ('crm.modules.leads.jobs.win_back', 'daily', 1440),
     'approvals.remind': ('crm.core.approvals.remind_and_escalate', 'frequent', 15),
     'approvals.expire': ('crm.core.approvals.expire_overdue', 'frequent', 15),

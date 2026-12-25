@@ -94,8 +94,11 @@ class CompanySettings(Versioned):
         default=200, help_text='Counts leads in the active pool only. When everyone is at the limit new leads still go to the '
                                'least loaded person (and the managers are told) instead of waiting unassigned.')
     legacy_daily_quota = models.PositiveIntegerField(
-        'Legacy leads released per person per working day', default=10,
-        help_text='The old backlog is moved into a separate pool and released to its owner in small daily batches.')
+        'Parked leads to review per person per working day', default=15,
+        help_text='Each working day this many parked leads are offered to their owner on My Day: work it, put it back or close it. '
+                  '0 turns the review off.')
+    parked_review_wait_days = models.PositiveIntegerField(
+        'Days before a lead that was put back is offered again', default=60)
 
     # Attendance rules (late login, hours, leave). Nothing is judged before the start date.
     attendance_rules_from = models.DateField('Attendance rules start on', null=True, blank=True,

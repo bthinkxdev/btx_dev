@@ -11,7 +11,7 @@ from .catalog import Service, ServiceTaxRule  # noqa: F401
 from .clients import Client, Contact  # noqa: F401
 from .leads import (  # noqa: F401
     Campaign, DuplicateCandidate, FollowUp, Lead, LeadActivity, LeadAssignment, LeadInbox, LeadSource, LeadTag,
-    SalesTarget, StageHistory,
+    ParkedReview, SalesTarget, StageHistory,
 )
 from .quotations import Quotation, QuotationLine, QuotationMilestone, QuotationView  # noqa: F401
 from .billing import CreditNote, Invoice, InvoiceLine, ReceiptVoucher  # noqa: F401

@@ -19,6 +19,7 @@ from crm.models import (CompanySettings, FollowUp, Lead, LeadActivity, WorkEvent
 from crm.models.contact import ContactIntent
 from crm.models.leads import OPEN_STAGES
 from crm.models.work import ACTIVE, CATEGORY_LABELS
+from crm.modules.leads import pool
 
 UNLOGGED_AFTER = timedelta(minutes=30)      # a Call or WhatsApp press with nothing logged after this long counts as unlogged
 
@@ -93,6 +94,7 @@ def followup_check(user, day: date, now: datetime) -> dict:
                  for f in left[:50]],
         'new_leads': [{'lead': l.pk, 'code': l.code, 'name': l.name} for l in untouched[:50]],
         'unlogged': ContactIntent.objects.filter(user=user, clicked_at__gte=s, clicked_at__lt=cutoff, logged_at__isnull=True).count(),
+        'parked_review': pool.day_summary(user, day),
     }
 
 
