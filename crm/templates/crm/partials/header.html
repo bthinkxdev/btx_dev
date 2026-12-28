@@ -35,6 +35,9 @@
       <div class="2xsm:gap-3 flex items-center gap-2">
       {% if work %}<div class="hidden md:block">{% include "crm/partials/work_clock.html" with clock_id="work-clock-d" %}</div>{% endif %}
         <button type="button" class="icon-btn xl:hidden" @click.stop="appMenu = true; $nextTick(() => document.querySelector('#app-menu input[type=search]').focus())" aria-label="Search">{% icon 'search' 22 %}</button>
+        {# The installed app has no browser reload button: offer one on tablets and desktops (phones refresh by reopening). #}
+        <span class="hidden md:flex xl:hidden" x-show="$store.pwa.isStandalone" x-cloak><button type="button" class="icon-btn" @click="location.reload()" aria-label="Refresh" title="Refresh">{% icon 'refresh' 22 %}</button></span>
+        <button type="button" class="btn-icon hidden xl:flex" x-show="$store.pwa.isStandalone" x-cloak @click="location.reload()" aria-label="Refresh" title="Refresh">{% icon 'refresh' 20 %}</button>
         <button type="button" class="btn-icon hidden xl:flex" @click.prevent="darkMode = !darkMode" aria-label="Toggle dark mode">
           <span class="hidden dark:block">{% icon 'sun' 20 %}</span>
           <span class="dark:hidden">{% icon 'moon' 20 %}</span>
