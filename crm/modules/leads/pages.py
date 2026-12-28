@@ -90,6 +90,7 @@ def my_day(request):
     pending = ApprovalRequest.objects.filter(status='pending').exclude(requested_by=u)
     from crm.core import approvals as appr
     ctx['approvals_waiting'] = [r for r in pending.select_related('requested_by')[:100] if appr.can_decide(u, r)[0]][:MY_DAY_ROWS]
+    ctx['signoffs_waiting'] = signoff.waiting_for(u)
     target = SalesTarget.objects.filter(user=u, month=month).first()
     from crm.core import attribution
     collected = attribution.collected_total([u.pk], month, today)

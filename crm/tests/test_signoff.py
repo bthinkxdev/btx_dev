@@ -154,6 +154,19 @@ class ReviewerTests(SignoffCase):
         self.assertContains(r, 'Review')
         self.assertContains(self.web(self.u['sales_b']).get(reverse('crm:signoff_queue')), 'Nobody reports to you')
 
+    def test_a_waiting_request_shows_wherever_the_reviewer_looks_for_approvals(self):
+        s = self.ask()
+        link = reverse('crm:signoff_detail', args=[s.pk])
+        web = self.web(self.manager)
+        for name in ('crm:approval_list', 'crm:my_inbox', 'crm:my_day'):
+            with self.subTest(page=name):
+                page = web.get(reverse(name)).content.decode()
+                self.assertIn(link, page)
+                self.assertIn('asks to sign off', page)
+        self.assertNotIn(link, self.web(self.u['sales']).get(reverse('crm:approval_list')).content.decode())
+        svc.decide(s, self.manager, approve=True)
+        self.assertNotIn(link, web.get(reverse('crm:approval_list')).content.decode())
+
     def test_the_page_decision_approves(self):
         s = self.ask()
         r = self.web(self.manager).post(reverse('crm:signoff_decide', args=[s.pk]), {'decision': 'approve'})

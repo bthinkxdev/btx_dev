@@ -2,6 +2,15 @@
 {% block title %}Approvals{% endblock %}
 {% block page_header %}{% include "crm/components/page_header.html" with title="Approvals" subtitle="Requests waiting for your decision, and requests you raised." %}{% endblock %}
 {% block content %}
+{% if signoffs_waiting %}
+<section class="card mb-6" aria-labelledby="h-signoffs">
+  <div class="card-header"><h2 id="h-signoffs" class="card-title">Day sign-offs waiting for you {% badge 'requested' signoffs_waiting|length %}</h2><a class="btn-link text-sm" href="{% url 'crm:signoff_queue' %}">All sign-offs</a></div>
+  <ul class="divide-y divide-gray-100 dark:divide-gray-800">{% for s in signoffs_waiting %}
+    <li><a class="flex items-center justify-between gap-3 px-5 py-3 hover:bg-gray-50 sm:px-6 dark:hover:bg-white/3" href="{% url 'crm:signoff_detail' s.pk %}">
+      <span class="min-w-0"><span class="td-strong block">{{ s.user|uname }} asks to sign off</span><span class="text-theme-sm text-gray-500 dark:text-gray-400">Sent {{ s.requested_at|ago }} · open to approve or return</span></span>
+      {% icon 'chevron_right' 18 %}</a></li>{% endfor %}</ul>
+</section>
+{% endif %}
 <div class="card">
   <div class="flex gap-6 overflow-x-auto px-5 sm:px-6" role="tablist">
     <a href="?tab=mine" class="tab {% if tab == 'mine' %}tab-active{% else %}tab-inactive{% endif %}" role="tab">Waiting for me</a>

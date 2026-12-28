@@ -13,6 +13,26 @@
 {% endblock %}
 {% block content %}
 <div class="mx-auto flex max-w-3xl flex-col gap-6">
+  {% if signoffs_waiting %}
+  <section>
+    <div class="list-head"><h2>Day sign-offs</h2><a href="{% url 'crm:signoff_queue' %}" class="list-head-link">All sign-offs</a></div>
+    <ul class="list-group">
+      {% for s in signoffs_waiting %}
+      <li>
+        <a href="{% url 'crm:signoff_detail' s.pk %}" class="list-row">
+          <span class="list-icon list-icon-amber">{% icon 'check' 20 %}</span>
+          <span class="list-main">
+            <span class="list-title">{{ s.user|uname }} asks to sign off</span>
+            <span class="list-sub">Sent {{ s.requested_at|ago }} · open to approve or return</span>
+          </span>
+          <span class="list-chevron">{% icon 'chevron_right' 18 %}</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
   {% if approvals_waiting %}
   <section>
     <div class="list-head"><h2>Waiting for you</h2><a href="{% url 'crm:approval_list' %}" class="list-head-link">All approvals</a></div>

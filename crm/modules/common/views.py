@@ -19,6 +19,7 @@ from django.views.decorators.http import require_POST
 from crm.core import approvals, audit, crypto, permissions
 from crm.core.forms import validate_upload
 from crm.core.views import back, staff_required
+from crm.modules.signoff import services as signoff
 
 
 # ---------------------------------------------------------------- notifications (13.3)
@@ -74,11 +75,13 @@ def my_inbox(request):
     from crm.modules.reports.dashboards import pending_approvals_for
     show = request.GET.get('show', 'all')
     approvals_waiting = [] if permissions.is_client(request.user) else pending_approvals_for(request.user)[:20]
+    signoffs_waiting = [] if permissions.is_client(request.user) else signoff.waiting_for(request.user)
     qs = Notification.objects.filter(user=request.user)
     if show == 'unread':
         qs = qs.filter(read_at__isnull=True)
     page = Paginator(qs.order_by('read_at', '-id'), 30).get_page(request.GET.get('page'))
-    return render(request, 'crm/common/inbox.html', {'approvals_waiting': approvals_waiting, 'page_obj': page, 'show': show,
+    return render(request, 'crm/common/inbox.html', {'approvals_waiting': approvals_waiting, 'signoffs_waiting': signoffs_waiting,
+                                                    'page_obj': page, 'show': show,
                                                     'unread_total': Notification.objects.filter(user=request.user, read_at__isnull=True).count()})
 
 
@@ -137,7 +140,9 @@ def approval_list(request):
         overdue = 24 if request.GET.get('overdue') == '1' else None
         qs = qs.filter(pk__in=[r.pk for r in pending_approvals_for(request.user, overdue_hours=overdue)])
     page = Paginator(qs, 25).get_page(request.GET.get('page'))
-    return render(request, 'crm/common/approvals.html', {'page_obj': page, 'tab': tab, 'overdue': request.GET.get('overdue') == '1'})
+    return render(request, 'crm/common/approvals.html', {
+        'page_obj': page, 'tab': tab, 'overdue': request.GET.get('overdue') == '1',
+        'signoffs_waiting': signoff.waiting_for(request.user) if tab == 'mine' else []})
 
 
 @staff_required

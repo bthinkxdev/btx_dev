@@ -225,6 +225,13 @@
       </ul>
     </section>
     {% endif %}
+    {% if signoffs_waiting %}
+    <section class="md-card" aria-labelledby="h-signoffs">
+      <div class="md-head"><h2 id="h-signoffs">Sign-offs waiting for you · {{ signoffs_waiting|length }}</h2><a class="md-link" href="{% url 'crm:signoff_queue' %}">All</a></div>
+      <ul class="md-list">{% for s in signoffs_waiting %}<li><a class="md-item" href="{% url 'crm:signoff_detail' s.pk %}">
+        <span><span class="md-name">{{ s.user|uname }} asks to sign off</span><span class="md-sub">Sent {{ s.requested_at|ago }} · open to approve or return</span></span>{% icon 'chevron_right' 18 %}</a></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
     {% if approvals_waiting %}
     <section class="md-card" aria-labelledby="h-approvals">
       <div class="md-head"><h2 id="h-approvals">Waiting for your approval</h2><a class="md-link" href="{% url 'crm:approval_list' %}">All</a></div>
