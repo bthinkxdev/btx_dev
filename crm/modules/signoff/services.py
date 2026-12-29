@@ -8,7 +8,8 @@ Rules, in the order they apply:
   above them, and so on up; with nobody in the chain, to the owners.
 * The reviewer approves or returns it. A return needs a reason; the person fixes what was asked and asks again, as many times as it
   takes. Every round is kept.
-* Approval ends the working day at the time of the request (not the time of the approval) and signs the person out everywhere.
+* Approval ends the working day at the time of the request (not the time of the approval) and signs the person out everywhere. Each
+  device lands on the sign-in page at its next page load with the day's report open to copy (see `report_to_show`).
 * A request left waiting longer than the company's limit is also sent to the reviewer's own manager. A day that was worked but never
   signed off is recorded as missed after midnight; a request still waiting stays in the queue for the morning."""
 from __future__ import annotations
@@ -23,7 +24,7 @@ from django.utils import timezone
 
 from crm.core import audit, crypto, notify, permissions
 from crm.core.forms import validate_upload
-from crm.models import CompanySettings, DaySignoff, SignoffFile, SignoffRound, WorkPeriod
+from crm.models import CompanySettings, DailyReport, DaySignoff, SignoffFile, SignoffRound, UserSession, WorkPeriod
 
 from . import review
 
@@ -155,7 +156,6 @@ def request(user, *, note: str, files=(), now: datetime | None = None) -> DaySig
 # ---------------------------------------------------------------- deciding
 
 def decide(s: DaySignoff, actor, *, approve: bool, reason: str = '', now: datetime | None = None) -> DaySignoff:
-    from crm.modules.hr.services import end_sessions
     from crm.modules.worktime import services as wt
     now = now or timezone.now()
     reason = (reason or '').strip()
@@ -177,7 +177,8 @@ def decide(s: DaySignoff, actor, *, approve: bool, reason: str = '', now: dateti
     if approve:
         wt.end_day_at(s.user, s.day, s.requested_at)
         if s.day == wt.local_day(now):
-            end_sessions(s.user)
+            # Ended, not deleted: the middleware signs each device out at its next page load and shows the report there.
+            UserSession.objects.filter(user=s.user, ended_at__isnull=True).update(ended_at=now)
         notify.notify([s.user], 'Your day is signed off', body=reason or f'{_name(actor)} signed off your day. You are signed out.',
                       url=reverse('crm:my_signoff'), event_type='signoff_approved', level='success', dedupe_key=f'signoff-ok:{s.pk}')
     else:
@@ -204,6 +205,17 @@ def logout_allowed(user) -> tuple[bool, str]:
     if s and s.status == 'returned':
         return False, 'Your sign-off was returned. Fix what was asked and request it again.'
     return False, 'Ask your manager to sign off your day before you sign out.'
+
+
+def report_to_show(user, now: datetime | None = None) -> DailyReport | None:
+    """The report of the person's most recent signed-off day, for the sign-in page they land on when the approval signs them out.
+    Only within a day of the approval, so an old report never pops up."""
+    now = now or timezone.now()
+    s = (DaySignoff.objects.filter(user=user, status='approved', decided_at__gte=now - timedelta(days=1))
+         .order_by('-decided_at').first())
+    if s is None:
+        return None
+    return DailyReport.objects.filter(user=user, day=s.day).order_by('-seq').first()
 
 
 def needs_request(user) -> bool:

@@ -1,0 +1,62 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}My daily reports{% endblock %}
+{% block page_header %}
+<div class="mb-5">
+  <h1 class="page-title">My daily reports</h1>
+  <p class="muted mt-1">The report made when your day ends, for each day you worked. Copy one again whenever you need it. The text cannot be changed.</p>
+</div>
+{% endblock %}
+{% block content %}
+{% if reports %}
+<div class="space-y-4" id="my-reports">
+  {% for row in reports %}{% with r=row.report %}
+  <details class="card group" {% if forloop.first %}open{% endif %}>
+    <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+      <span class="min-w-0">
+        <span class="block font-semibold text-gray-800 dark:text-white/90">{{ r.day|date:"l j F" }}</span>
+        <span class="block text-theme-xs text-gray-500 dark:text-gray-400">{% if r.data.time.worked %}Worked {{ r.data.time.worked }} · {% endif %}{% if r.copied_at %}Copied {{ r.copied_at|dt }}{% else %}Not copied yet{% endif %}</span>
+      </span>
+      <span class="shrink-0 text-gray-400 transition group-open:rotate-90">{% icon 'chevron_right' 18 %}</span>
+    </summary>
+    <div class="border-t border-gray-100 px-5 py-4 dark:border-gray-800">
+      <pre id="rep-{{ r.pk }}" class="whitespace-pre-wrap break-words rounded-xl bg-gray-50 p-3 font-mono text-xs leading-5 text-gray-800 dark:bg-white/5 dark:text-gray-200">{{ r.text }}</pre>
+      <div class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <p class="text-theme-xs text-gray-500 dark:text-gray-400">Code <strong class="font-mono text-gray-700 dark:text-gray-300">{{ r.code }}</strong></p>
+        <button type="button" class="btn btn-primary w-full justify-center sm:w-auto" data-report="{{ r.pk }}" data-token="{{ row.token }}">{% icon 'copy' 18 %} Copy report</button>
+      </div>
+    </div>
+  </details>
+  {% endwith %}{% endfor %}
+</div>
+<script>
+(function () {
+  function cookie(n) { var m = document.cookie.match('(?:^|; )' + n + '=([^;]*)'); return m ? decodeURIComponent(m[1]) : ''; }
+  function fallback(text) {
+    var ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select(); var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove(); return ok;
+  }
+  document.getElementById('my-reports').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-report]');
+    if (!b) return;
+    var text = document.getElementById('rep-' + b.dataset.report).textContent;
+    function done() {
+      window.crmToast('Report copied. Paste it in your group.', 'success');
+      fetch('{% url "crm:report_event" %}', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRFToken': cookie('csrftoken') },
+        body: new URLSearchParams({ token: b.dataset.token, event: 'copied' }) }).catch(function () {});
+    }
+    function failed() { window.crmToast('Could not copy automatically. Select the text and copy it.', 'error'); }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(done, function () { fallback(text) ? done() : failed(); });
+    } else { fallback(text) ? done() : failed(); }
+  });
+})();
+</script>
+{% else %}
+<div class="card"><div class="card-body text-center">
+  <p class="font-medium text-gray-800 dark:text-white/90">No reports yet</p>
+  <p class="muted mt-1">Your report is made when your day ends: when you sign out, or when your manager signs off your day.</p>
+</div></div>
+{% endif %}
+{% endblock %}

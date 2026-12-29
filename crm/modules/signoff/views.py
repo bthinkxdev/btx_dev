@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from django.contrib import messages
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -43,6 +43,15 @@ def my_signoff(request):
     if ctx['can_ask']:
         ctx['r'] = review.build(u, day, timezone.now())
     return render(request, 'crm/signoff/mine.html', ctx)
+
+
+@staff_required
+@never_cache
+def my_signoff_status(request):
+    """Checked by the waiting page. Once the day is approved the device is signed out, so this answers 401 and the page reloads
+    onto the sign-in page with the day's report."""
+    s = svc.today_for(request.user)
+    return JsonResponse({'status': s.status if s else ''})
 
 
 @staff_required

@@ -1,8 +1,11 @@
 """Performance profile of a salesperson, and the board of a team.
 
 Who sees it: administrators and HR for anyone; a sales manager for the people on their team (and themselves). A sales
-executive has no profile page: their own results are on the Targets page. Every view is written to the audit log."""
+executive has no profile page: their own results are on the Targets page. Every view is written to the audit log.
+Everyone whose time is tracked reads and copies their own end-of-day reports on My daily reports."""
 from __future__ import annotations
+
+from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.contrib import messages
@@ -126,7 +129,7 @@ def board_people(viewer) -> list:
 @staff_required
 def daily_board(request):
     """Every report for one day, for the people the viewer may see, with a box to look a report up by its code."""
-    from datetime import date, timedelta
+    from datetime import date
     from crm.models import DailyReport
     viewer = request.user
     if not can_open_board(viewer):
@@ -173,6 +176,18 @@ def daily_report(request, pk):
         'report': report, 'versions': DailyReport.objects.filter(user=report.user, day=report.day).order_by('seq'),
         'genuine': daily.verify(report), 'pasted': pasted, 'matches': daily.same_text(report, pasted) if pasted else None,
         'person': report.user})
+
+
+@staff_required
+def my_reports(request):
+    """The person's own end-of-day reports, newest first, to read and copy again at any time. One per day: the latest version."""
+    from crm.models import DailyReport
+    since = india.today() - timedelta(days=daily.MAX_HISTORY_DAYS)
+    latest = {}
+    for r in DailyReport.objects.filter(user=request.user, day__gte=since).order_by('day', 'seq'):
+        latest[r.day] = r
+    reports = [{'report': r, 'token': daily.token_for(r)} for r in sorted(latest.values(), key=lambda r: r.day, reverse=True)]
+    return render(request, 'crm/performance/my_reports.html', {'reports': reports})
 
 
 @require_POST

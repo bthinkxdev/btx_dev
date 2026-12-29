@@ -15,12 +15,27 @@
 <div class="card mb-5"><div class="card-body flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
   <div>
     <p class="font-medium text-gray-800 dark:text-white/90">{% badge s.status s.get_status_display %}
-      {% if s.status == 'requested' %}Sent to {{ s.reviewer|uname }} at {{ s.requested_at|tm }}. You are signed out when it is approved.
+      {% if s.status == 'requested' %}Sent to {{ s.reviewer|uname }} at {{ s.requested_at|tm }}. When it is approved you are signed out and your daily report opens, ready to copy.
       {% elif s.status == 'returned' %}{{ s.decided_by|uname }} returned it. Fix what was asked below, then ask again.
       {% elif s.status == 'approved' %}{{ s.decided_by|uname }} signed off your day at {{ s.decided_at|tm }}. Your day ended at {{ s.requested_at|tm }}.{% endif %}</p>
   </div>
+  {% if s.status == 'approved' %}<a href="{% url 'crm:my_reports' %}" class="btn btn-secondary w-full justify-center sm:w-auto">{% icon 'document' 18 %} My daily reports</a>{% endif %}
   {% if can_sign_out %}<form method="post" action="{% url 'crm:logout' %}">{% csrf_token %}<button class="btn btn-primary w-full justify-center sm:w-auto">{% icon 'logout' 18 %} Sign out</button></form>{% endif %}
 </div></div>
+{% if s.status == 'requested' %}
+<script>
+(function () {   /* the decision shows up by itself: approved opens the sign-in page with the report, returned shows what to fix */
+  var timer = setInterval(function () {
+    if (document.hidden) return;
+    fetch('{% url "crm:my_signoff_status" %}', { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+      .then(function (r) { return (r.status === 401 || r.redirected) ? { status: 'signed-out' } : r.json(); })
+      .then(function (d) { if (d.status !== 'requested') { clearInterval(timer); location.reload(); } })
+      .catch(function () {});
+  }, 15000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) location.reload(); });   /* back to the app */
+})();
+</script>
+{% endif %}
 {% endif %}
 
 {% if can_ask %}

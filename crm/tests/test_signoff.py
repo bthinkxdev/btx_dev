@@ -11,8 +11,8 @@ from django.test import Client as HttpClient
 from django.urls import reverse
 from django.utils import timezone
 
-from crm.models import (AuditLog, ChecklistTick, CompanySettings, DaySignoff, LeadActivity, Notification, SignoffFile, TeamDayReport,
-                        UserProfile, WorkPeriod)
+from crm.models import (AuditLog, ChecklistTick, CompanySettings, DailyReport, DaySignoff, LeadActivity, Notification, SignoffFile, TeamDayReport,
+                        UserProfile, UserSession, WorkPeriod)
 from crm.modules.signoff import jobs as signoff_jobs
 from crm.modules.signoff import services as svc
 from crm.modules.teamday import services as team
@@ -304,3 +304,70 @@ class EngineeringTaskTests(TaskCentreBase):
         self.assertEqual(r.status_code, 302)
         task.refresh_from_db()
         self.assertEqual(task.test_result, 'blocked')
+
+
+class ReportAfterApprovalTests(SignoffCase):
+    """Approval signs the person out on every device; the next page they open is the sign-in page with the day's report, which they
+    can close, open again and copy. Every report stays under My daily reports."""
+
+    def sign_in(self, user):
+        c = HttpClient()                                                       # through the sign-in page, so the device is on record
+        c.post(reverse('crm:login'), {'username': user.username, 'password': PASSWORD})
+        return c
+
+    def waiting(self):
+        c = self.sign_in(self.dev)
+        self.ask()
+        return c
+
+    def test_the_next_page_after_approval_opens_the_report_on_the_sign_in_page(self):
+        c = self.waiting()
+        self.assertEqual(c.get(reverse('crm:my_signoff_status'), HTTP_X_REQUESTED_WITH='XMLHttpRequest').json(), {'status': 'requested'})
+        svc.decide(svc.today_for(self.dev), self.manager, approve=True)
+        r = c.get(reverse('crm:my_day'))
+        self.assertEqual(r.status_code, 302)
+        self.assertIn('/crm/login/?report=', r['Location'])
+        page = c.get(r['Location'])
+        report = DailyReport.objects.filter(user=self.dev, day=wt.local_day()).latest('seq')
+        self.assertContains(page, 'Your daily report')
+        self.assertContains(page, report.code)
+        self.assertContains(page, 'View my daily report')                      # closing it leaves a way back to it
+        self.assertContains(page, 'Your day is signed off')
+        self.assertFalse(c.get(reverse('crm:my_day')).wsgi_request.user.is_authenticated)   # really signed out
+
+    def test_background_requests_do_not_use_up_the_report_page(self):
+        c = self.waiting()
+        svc.decide(svc.today_for(self.dev), self.manager, approve=True)
+        r = c.get(reverse('crm:my_signoff_status'), HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(r.status_code, 401)                                   # the waiting page sees it and reloads
+        r = c.get(reverse('crm:my_day'), HTTP_SEC_FETCH_MODE='cors')
+        self.assertEqual(r.status_code, 401)
+        self.assertIn('?report=', c.get(reverse('crm:my_day'), HTTP_SEC_FETCH_MODE='navigate')['Location'])
+
+    def test_every_device_is_signed_out(self):
+        phone, laptop = self.waiting(), self.sign_in(self.dev)
+        svc.decide(svc.today_for(self.dev), self.manager, approve=True)
+        for c in (phone, laptop):
+            self.assertIn('/crm/login/?report=', c.get(reverse('crm:my_day'))['Location'])
+        self.assertFalse(UserSession.objects.filter(user=self.dev, ended_at__isnull=True).exists())
+
+    def test_a_returned_request_keeps_them_signed_in(self):
+        c = self.waiting()
+        svc.decide(svc.today_for(self.dev), self.manager, approve=False, reason='Add the test report please')
+        self.assertEqual(c.get(reverse('crm:my_signoff_status'), HTTP_X_REQUESTED_WITH='XMLHttpRequest').json(), {'status': 'returned'})
+        self.assertEqual(c.get(reverse('crm:my_day')).status_code, 200)
+
+    def test_my_daily_reports_lists_only_my_own_and_copying_is_recorded(self):
+        c = self.waiting()
+        svc.decide(svc.today_for(self.dev), self.manager, approve=True)
+        c.get(reverse('crm:my_day'))                                           # signed out, report shown
+        c = self.web(self.dev)                                                 # the next morning, signed in again
+        mine = DailyReport.objects.filter(user=self.dev).latest('seq')
+        page = c.get(reverse('crm:my_reports'))
+        self.assertContains(page, mine.code)
+        self.assertContains(page, 'Copy report')
+        self.assertContains(c.get(reverse('crm:my_day')), reverse('crm:my_reports'))   # in the name menu
+        self.assertNotContains(self.web(self.manager).get(reverse('crm:my_reports')), mine.code)
+        c.post(reverse('crm:report_event'), {'token': page.context['reports'][0]['token'], 'event': 'copied'})
+        mine.refresh_from_db()
+        self.assertEqual(mine.copy_count, 1)

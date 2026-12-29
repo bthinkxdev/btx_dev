@@ -401,3 +401,22 @@ class ProfileTabTests(ReportCase):
             self.login(who)
             page = self.client.get(self.url)
             self.assertNotContains(page, self.report.code, status_code=page.status_code)
+
+
+class ReopenTests(ReportCase):
+    def test_closing_the_popup_leaves_a_button_to_open_it_again(self):
+        c = HttpClient()
+        c.post(reverse('crm:login'), {'username': 'sales', 'password': PASSWORD})
+        page = c.get(c.post(reverse('crm:logout'))['Location'])
+        html = page.content.decode()
+        self.assertIn('id="dr-reopen"', html)
+        self.assertIn("reopen.addEventListener('click', open)", html)
+        self.assertNotIn('modal.remove()', html)                              # never thrown away
+        self.assertIn('My daily reports', html)                                # and where to find it later
+
+    def test_no_template_note_leaks_onto_the_page(self):
+        c = HttpClient()
+        c.post(reverse('crm:login'), {'username': 'sales', 'password': PASSWORD})
+        page = c.get(c.post(reverse('crm:logout'))['Location'])
+        self.assertNotContains(page, '{#')
+        self.assertNotContains(page, 'Needs: report')

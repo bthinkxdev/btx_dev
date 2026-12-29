@@ -29,7 +29,7 @@ HANDED_ON = ('internal_review', 'supervisor_review', 'client_review', 'approved'
 ON_TIME_GRACE = timedelta(hours=1)
 ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 TOKEN_SALT = 'crm-daily-report'
-TOKEN_MAX_AGE = 600
+TOKEN_MAX_AGE = 12 * 3600      # the sign-in page with the report can stay open on a phone all evening
 MAX_NAMES = 3
 
 

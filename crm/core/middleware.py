@@ -3,6 +3,7 @@ Request middleware for the CRM:
 
 * request id + actor context for audit rows and logs
 * idle timeout for staff sessions (Part 3.6)
+* sessions ended elsewhere (a manager's sign-off): the device is signed out and shown the day's report
 * one-time form tokens: the first submission wins, a repeat gets the same
   result instead of a duplicate record (Part 2.2 rule 1)
 """
@@ -16,7 +17,7 @@ from contextlib import contextmanager
 from django.contrib import messages
 from django.contrib.auth import logout
 from django.db import IntegrityError, transaction
-from django.http import HttpResponseRedirect
+from django.http import HttpResponseRedirect, JsonResponse
 from django.utils import timezone
 
 logger = logging.getLogger('crm')
@@ -74,7 +75,7 @@ class CrmRequestMiddleware:
         })
         try:
             if request.path.startswith(CRM_PREFIX):
-                early = (self._idle_timeout(request) or self._client_wall(request) or self._force_password_change(request)
+                early = (self._ended_elsewhere(request) or self._idle_timeout(request) or self._client_wall(request) or self._force_password_change(request)
                          or self._break_gate(request))
                 if early is not None:
                     return early
@@ -99,7 +100,7 @@ class CrmRequestMiddleware:
         if not request.path.startswith(CRM_PREFIX):
             return None
         from django.core.exceptions import PermissionDenied
-        from django.http import Http404, JsonResponse
+        from django.http import Http404
         from django.shortcuts import render
         is_json = request.headers.get('x-requested-with') == 'XMLHttpRequest'
         if isinstance(exception, PermissionDenied):
@@ -113,6 +114,34 @@ class CrmRequestMiddleware:
             public = request.path.startswith(PUBLIC_PREFIXES)
             return render(request, 'crm/errors/404.html', {'public': public}, status=404)
         return None
+
+    # ---------------------------------------------------------- ended elsewhere
+    @staticmethod
+    def _ended_elsewhere(request):
+        """The session was ended on the server while the device was away, today only by a manager approving the day's sign-off.
+        A page load signs the device out and opens the sign-in page with the day's report ready to copy. A background request (a
+        list refreshing itself, chat checking for messages) is refused but changes nothing, so it cannot use up that page."""
+        user = getattr(request, 'user', None)
+        key = request.session.session_key if user and user.is_authenticated else None
+        if not key:
+            return None
+        from crm.models import UserSession
+        if not UserSession.objects.filter(session_key=key, ended_at__isnull=False).exists():
+            return None
+        background = (request.headers.get('x-requested-with') == 'XMLHttpRequest'
+                      or request.headers.get('Sec-Fetch-Mode', 'navigate') != 'navigate')
+        if background:
+            return JsonResponse({'ok': False, 'error': 'You are signed out.'}, status=401)
+        from django.urls import reverse
+        from crm.modules.performance import daily
+        from crm.modules.signoff import services as signoff
+        report = signoff.report_to_show(user)
+        logout(request)
+        if report is None:
+            messages.info(request, 'You were signed out.')
+            return HttpResponseRedirect(reverse('crm:login'))
+        messages.success(request, 'Your day is signed off. Copy your report and share it in your group.')
+        return HttpResponseRedirect(reverse('crm:login') + '?report=' + daily.token_for(report))
 
     # ---------------------------------------------------------- idle timeout
     def _idle_timeout(self, request):
