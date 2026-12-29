@@ -202,19 +202,31 @@ class CrawlTest(CrmTestCase):
              '?export=csv', '?view=board', '?preset=fy', '?quick=overdue', '?tab=log', '?status=failed']
 
     def test_no_page_errors_for_any_role(self):
+        """Also: wherever a page offers Up (the page it belongs to), that page opens for the same person."""
+        import re
         urls = self._urls()
         self.assertGreater(len(urls), 150)
-        failures = []
+        failures, ups = [], 0
         self.client.raise_request_exception = False
         for key in self.u:
             self.login(key)
+            checked = {}
             for url in urls:
                 variants = [url] + ([url + x for x in self.EXTRA] if key == 'owner' else [])
                 for v in variants:
                     r = self.client.get(v)
                     if r.status_code >= 500:
                         failures.append(f'{key} {v} -> {r.status_code}')
+                    up = re.search(r'<a href="([^"]+)" class="up-link">', r.content.decode(errors='ignore')) if r.status_code == 200 and not r.streaming else None
+                    if up:
+                        ups += 1
+                        href = up.group(1).replace('&amp;', '&')
+                        if href not in checked:
+                            checked[href] = self.client.get(href, follow=True).status_code
+                        if checked[href] != 200:
+                            failures.append(f'{key} {v}: Up {href} -> {checked[href]}')
         self.assertEqual(failures, [], '\n'.join(failures[:50]))
+        self.assertGreater(ups, 100)
 
     def test_anonymous_is_sent_to_login(self):
         from crm.core.middleware import PUBLIC_PREFIXES

@@ -1,6 +1,6 @@
 {% extends "crm/base.html" %}{% load crm_tags %}
 {% block title %}Chat with {{ session }}{% endblock %}
-{% block page_header %}{% include "crm/components/page_header.html" with title=session subtitle="Website chat transcript" crumbs=crumbs %}{% endblock %}
+{% block page_header %}{% include "crm/components/page_header.html" with title=session subtitle="Website chat transcript" %}{% endblock %}
 {% block content %}
 <div class="grid gap-6 lg:grid-cols-3">
   <div class="card lg:col-span-2">

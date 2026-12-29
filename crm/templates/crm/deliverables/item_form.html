@@ -1,6 +1,6 @@
 {% extends "crm/base.html" %}{% load crm_tags %}
 {% block title %}{{ title }}{% endblock %}
-{% block page_header %}{% include "crm/components/page_header.html" with title=title subtitle="Say what is promised and when it falls due. Dates for the next 30 days are created when you save. Editing an item changes it for every month still to come; to change one month only, open that month's item." crumbs=crumbs %}{% endblock %}
+{% block page_header %}{% include "crm/components/page_header.html" with title=title subtitle="Say what is promised and when it falls due. Dates for the next 30 days are created when you save. Editing an item changes it for every month still to come; to change one month only, open that month's item." %}{% endblock %}
 {% block content %}
 <form method="post" class="card max-w-4xl" novalidate data-dirty-check x-data="{ f: '{{ form.frequency.value|default:'monthly' }}', scope: '{{ form.scope.value|default:'permanent' }}' }">{% csrf_token %}{% idem %}
   <div class="card-body grid grid-cols-1 gap-5 sm:grid-cols-2">

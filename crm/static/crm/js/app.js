@@ -1,6 +1,6 @@
 /*
  * BThinkX Business OS: app behaviour on top of ordinary pages.
- * Back arrow, collapsing top bar title, navigation progress, slide direction for page transitions,
+ * Back and forward, collapsing top bar title, navigation progress, slide direction for page transitions,
  * pull to refresh on phones, and folding of stacked notices. No page depends on this file: without it
  * every link and form still works.
  */
@@ -15,16 +15,30 @@
   // iOS only applies :active styles when a touch listener exists.
   document.addEventListener('touchstart', function () {}, { passive: true });
 
-  /* ---------------------------------------------------------------- back arrow */
+  /* ---------------------------------------------------------------- back and forward */
+  // Back goes to the previous page of this app; with none (opened from a notification or a new window) it goes up to the
+  // page this one belongs to (data-back). Forward is greyed out when there is nothing ahead.
+  var nav = window.navigation;
+  function canGoBack() {
+    if (nav && 'canGoBack' in nav) return nav.canGoBack;
+    try { return history.length > 1 && !!document.referrer && new URL(document.referrer).origin === location.origin; } catch (err) { return false; }
+  }
+  function syncForward() {
+    document.querySelectorAll('[data-history="forward"]').forEach(function (b) {
+      b.disabled = !(nav && 'canGoForward' in nav) ? false : !nav.canGoForward;
+    });
+  }
   document.addEventListener('click', function (e) {
+    var fwd = e.target.closest('[data-history="forward"]');
+    if (fwd) { e.preventDefault(); history.forward(); return; }
     var btn = e.target.closest('[data-back]');
     if (!btn) return;
     e.preventDefault();
-    var sameOrigin = false;
-    try { sameOrigin = document.referrer && new URL(document.referrer).origin === location.origin; } catch (err) { sameOrigin = false; }
-    if (sameOrigin && history.length > 1) history.back();
+    if (canGoBack()) history.back();
     else location.href = btn.getAttribute('data-back') || '/crm/';
   });
+  syncForward();
+  window.addEventListener('pageshow', syncForward);
 
   /* ---------------------------------------------------------------- top bar: title appears once the big title scrolls away */
   var header = document.querySelector('header.topbar');

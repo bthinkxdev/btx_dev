@@ -1,6 +1,6 @@
 {% extends "crm/base.html" %}{% load crm_tags %}
 {% block title %}{{ req.title }}{% endblock %}
-{% block page_header %}{% url 'crm:approval_list' as list_url %}{% include "crm/components/page_header.html" with title=req.title crumbs=None %}{% endblock %}
+{% block page_header %}{% include "crm/components/page_header.html" with title=req.title %}{% endblock %}
 {% block content %}
 <div class="grid grid-cols-1 gap-6 xl:grid-cols-3">
   <div class="space-y-6 xl:col-span-2">

@@ -1,6 +1,6 @@
 {% extends "crm/base.html" %}{% load crm_tags %}
 {% block title %}Generate payment link{% endblock %}
-{% block page_header %}{% url 'crm:link_list' as lu %}{% include "crm/components/page_header.html" with title="Generate payment link" subtitle="The customer pays on a secure page. The tax breakup shown is frozen on the link." crumbs=None %}{% endblock %}
+{% block page_header %}{% include "crm/components/page_header.html" with title="Generate payment link" subtitle="The customer pays on a secure page. The tax breakup shown is frozen on the link." %}{% endblock %}
 {% block content %}
 {% if errors %}
   <div class="alert alert-error mb-6" role="alert"><span class="text-error-500">{% icon 'alert' 20 %}</span><div class="text-sm text-gray-700 dark:text-gray-300"><p class="font-medium">A link cannot be generated yet.</p><ul class="mt-1 list-disc pl-5">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul><a href="{{ back_url }}" class="link mt-2 inline-block">Back to {{ source.display_number }}</a></div></div>

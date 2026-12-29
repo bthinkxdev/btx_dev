@@ -274,6 +274,13 @@ def icon(name, size=20, css=''):
     return mark_safe(ui.icon_svg(name, int(size), css))
 
 
+@register.simple_tag(takes_context=True)
+def up_link(context):
+    """The page this one belongs to ({'href', 'label'}), or None on a top-level page."""
+    from crm.core.nav import up_link as parent
+    return parent(context)
+
+
 # ---------------------------------------------------------------- permissions
 
 @register.simple_tag(takes_context=True)

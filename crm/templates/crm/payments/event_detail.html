@@ -24,7 +24,6 @@
       <form method="post" action="{% url 'crm:event_action' ev.pk 'ignore' %}" data-confirm="Mark this event ignored?" data-confirm-reason="required">{% csrf_token %}<button class="btn btn-secondary btn-sm">Mark ignored</button></form>
     </div>{% endif %}
     </div>
-    <a href="{% url 'crm:gateway_events' %}" class="link text-sm">Back to gateway events</a>
   </div>
 </div>
 {% endblock %}

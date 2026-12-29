@@ -160,7 +160,8 @@ def checklist(request):
     else:
         who = ''
     rows = _decorate(base.order_by('assignee__first_name', 'assignee__username', 'client__display_name', 'due_date', 'id')[:600], user)
-    can_edit = set(permissions.scoped(Deliverable.objects.filter(pk__in=[d.pk for d in rows]), user, MODULE, 'edit').values_list('pk', flat=True))
+    can_edit = set(permissions.scoped(Deliverable.objects.filter(pk__in=[d.pk for d in rows]), user, MODULE, 'edit').values_list('pk', flat=True)
+                   ) if permissions.has_perm(user, MODULE, 'edit') else set()   # read-only roles (auditor) see it without edit controls
     for d in rows:
         if d.pk not in can_edit:
             d.step = None

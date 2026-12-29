@@ -8,13 +8,19 @@
         @click.stop="sidebarToggle = !sidebarToggle" aria-label="Toggle sidebar">
         {% icon 'menu' 22 %}
       </button>
+      {# An installed app window has no browser toolbar, so on computers it gets its own back, forward and refresh. #}
+      <div class="hidden items-center gap-1 xl:flex" x-show="$store.pwa.isStandalone" x-cloak role="group" aria-label="Page history">
+        <button type="button" class="btn-icon" data-history="back" data-back="{% if up %}{{ up.href }}{% else %}{% url 'crm:home' %}{% endif %}" aria-label="Back" title="Back (Alt+←)">{% icon 'arrow_left' 20 %}</button>
+        <button type="button" class="btn-icon" data-history="forward" aria-label="Forward" title="Forward (Alt+→)">{% icon 'arrow_right' 20 %}</button>
+        <button type="button" class="btn-icon" @click="location.reload()" aria-label="Refresh" title="Refresh (F5)">{% icon 'refresh' 20 %}</button>
+      </div>
 
       {% if is_tab_root %}
       <a href="{% url 'crm:home' %}" class="topbar-brand xl:hidden" aria-label="{{ company.display_name|default:'BThinkX' }} home">
         <img src="{% static 'crm/images/logo.jpg' %}" alt="" class="h-9 w-9 rounded-xl object-cover object-top">
       </a>
       {% else %}
-      <button type="button" class="icon-btn xl:hidden" data-back="{% url 'crm:home' %}" aria-label="Back">{% icon 'arrow_left' 22 %}</button>
+      <button type="button" class="icon-btn xl:hidden" data-back="{% if up %}{{ up.href }}{% else %}{% url 'crm:home' %}{% endif %}" aria-label="Back">{% icon 'arrow_left' 22 %}</button>
       {% endif %}
       <span class="topbar-title xl:hidden" id="topbar-title"></span>
       <script>(function(){var t=document.getElementById('topbar-title');if(t)t.textContent=document.title.split(' | ')[0];})();</script>
@@ -35,9 +41,8 @@
       <div class="2xsm:gap-3 flex items-center gap-2">
       {% if work %}<div class="hidden md:block">{% include "crm/partials/work_clock.html" with clock_id="work-clock-d" %}</div>{% endif %}
         <button type="button" class="icon-btn xl:hidden" @click.stop="appMenu = true; $nextTick(() => document.querySelector('#app-menu input[type=search]').focus())" aria-label="Search">{% icon 'search' 22 %}</button>
-        {# The installed app has no browser reload button: offer one on tablets and desktops (phones refresh by reopening). #}
+        {# Tablets in the installed app: refresh beside search (the back arrow is on the left; phones pull to refresh). #}
         <span class="hidden md:flex xl:hidden" x-show="$store.pwa.isStandalone" x-cloak><button type="button" class="icon-btn" @click="location.reload()" aria-label="Refresh" title="Refresh">{% icon 'refresh' 22 %}</button></span>
-        <button type="button" class="btn-icon hidden xl:flex" x-show="$store.pwa.isStandalone" x-cloak @click="location.reload()" aria-label="Refresh" title="Refresh">{% icon 'refresh' 20 %}</button>
         <button type="button" class="btn-icon hidden xl:flex" @click.prevent="darkMode = !darkMode" aria-label="Toggle dark mode">
           <span class="hidden dark:block">{% icon 'sun' 20 %}</span>
           <span class="dark:hidden">{% icon 'moon' 20 %}</span>

@@ -578,6 +578,45 @@ header.topbar.show-title .topbar-title {
   opacity: 1;
   transform: none;
 }
+
+/* Up: the page this one belongs to, above the page on computers (phones use the back arrow in the top bar). */
+.up-link {
+  display: none;
+}
+@media (min-width: 1280px) {
+  .up-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    max-width: 100%;
+    margin: -0.25rem 0 0.75rem -0.25rem;
+    padding: 0.25rem 0.5rem 0.25rem 0.25rem;
+    border-radius: 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--color-gray-500);
+  }
+  .up-link span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .up-link:hover {
+    background: var(--color-gray-100);
+    color: var(--color-gray-800);
+  }
+  .dark .up-link {
+    color: var(--color-gray-400);
+  }
+  .dark .up-link:hover {
+    background: rgb(255 255 255 / 0.05);
+    color: var(--color-white);
+  }
+}
+.btn-icon:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
 .clock-strip {
   display: flex;
   justify-content: flex-start;

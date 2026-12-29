@@ -10,7 +10,6 @@
     <h1 class="page-title">{{ app.full_name }} <span class="ml-2 align-middle">{% status_badge app %}</span></h1>
     <p class="muted mt-1">Applied {% if app.job %}for <strong>{{ app.job.title }}</strong>{% else %}as a <strong>general application</strong>{% endif %} on {{ app.created_at|dt }}.</p>
   </div>
-  <a href="{% url 'crm:career_applications' %}" class="btn btn-secondary">Back to applications</a>
 </div>
 {% endblock %}
 {% block content %}

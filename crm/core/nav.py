@@ -526,3 +526,103 @@ def quick_actions(user) -> list:
             except NoReverseMatch:
                 continue
     return out
+
+
+# ------------------------------------------------------------------ "up": the page this one belongs to
+# Back (history) returns to wherever the person came from. Up always leads to the page above this one, so a page opened
+# from a notification, a shared link or a fresh app window still has a way out. Most parents follow from the URL names
+# (invoice_edit -> invoice_detail -> invoice_list). A list page is only offered when it is in the person's own menu, which
+# is permission-checked, so Up never leads to "not allowed".
+UP_PARENTS = {  # pages the names cannot place: parents to try, nearest first
+    'studio_detail': ('studio_list', 'studio_mine'),
+    'studio_requirement': ('studio_requirements',),
+    'signoff_detail': ('signoff_queue',),
+    'team_report': ('team_today',),
+    'person_time': ('team_time',),
+    'staff_profile': ('performance_board',),
+    'daily_report': ('daily_board',),
+    'deliverable_detail': ('deliverable_list', 'deliverable_checklist', 'deliverable_mine'),
+    'webinar_lead_detail': ('webinar_registrations',),
+    'event_detail': ('gateway_events',),
+    'allocate_payment': ('payment_detail',),
+    'campaign_edit': ('source_list',),
+    'contact_add': ('client_detail',),
+    'contact_edit': ('client_detail',),
+    'studio_image': ('studio_detail',),
+    'studio_client_logins': ('client_detail',),
+    'desk_goals': ('desk_home',),
+    'desk_plan': ('desk_home',),
+    'bee_chat': ('bee_chats', 'desk_home'),
+}
+
+
+def up_link(context) -> dict | None:
+    """{'href', 'label'} of the parent page, or None on a top-level page."""
+    request = context.get('request')
+    match = getattr(request, 'resolver_match', None)
+    if match is None or not match.url_name or match.namespace not in ('crm', 'teamchat'):
+        return None
+    name, kwargs, ns = match.url_name, match.kwargs, match.namespace
+    menu = {k['href']: k['label'] for g in context.get('menu_groups') or () for i in g['items'] for k in i['children']}
+    for tab in context.get('bar_tabs') or ():
+        menu.setdefault(tab['href'], tab['label'])
+    if request.path in menu or name in ('home', 'my_day'):
+        return None
+    for parent, with_args in _up_candidates(name, kwargs):
+        if with_args:
+            # The record this page is about (a task's image -> that task), else the record whose address this one extends.
+            obj = _page_object(context, parent)
+            href = _reverse(f'{ns}:{parent}', {'pk': obj.pk}) if obj else _reverse(f'{ns}:{parent}', kwargs)
+            if href and href != request.path and (obj or request.path.startswith(href)):
+                return {'href': href, 'label': str(obj) if obj else _model_for(parent).capitalize()}
+            continue
+        href = _reverse(f'{ns}:{parent}', None)
+        if href and href != request.path and href in menu:
+            return {'href': href, 'label': menu[href]}
+    for item in (i for g in context.get('menu_groups') or () for i in g['items']):
+        if item.get('active') and item['children'][0]['href'] != request.path:
+            return {'href': item['children'][0]['href'], 'label': item['children'][0]['label']}
+    return None
+
+
+def _up_candidates(name: str, kwargs: dict):
+    """Parents to try, nearest first: (url name, reverse with this page's arguments?)."""
+    if name in UP_PARENTS:
+        for parent in UP_PARENTS[name]:
+            if kwargs:
+                yield parent, True
+            yield parent, False
+        return
+    parts = name.split('_')
+    for cut in range(len(parts) - 1, 0, -1):
+        stem = '_'.join(parts[:cut])
+        if kwargs:
+            yield f'{stem}_detail', True
+        for parent in (f'{stem}_list', f'{stem}s', f'{stem}_home', stem):
+            yield parent, False
+
+
+def _reverse(name: str, kwargs: dict | None) -> str:
+    """The parent's address, given this page's arguments; a record parent needs only the record's own pk."""
+    for args in ([kwargs, {'pk': kwargs['pk']}] if kwargs and 'pk' in kwargs and len(kwargs) > 1 else [kwargs]):
+        try:
+            return reverse(name, kwargs=args)
+        except NoReverseMatch:
+            continue
+    return ''
+
+
+UP_MODELS = {'studio': 'worktask', 'career_application': 'jobapplication', 'signoff': 'daysignoff'}   # url stem -> model, where they differ
+
+
+def _model_for(parent: str) -> str:
+    stem = parent.rsplit('_', 1)[0]
+    return UP_MODELS.get(stem, stem.replace('_', ''))
+
+
+def _page_object(context, parent: str):
+    """The record of the parent's kind that this page shows (its own object, or the one it belongs to)."""
+    from django.db.models import Model
+    model_name = _model_for(parent)
+    values = [v for d in context.dicts for v in d.values()] + [getattr(context.get('form'), 'instance', None)]
+    return next((v for v in values if isinstance(v, Model) and v.pk and v._meta.model_name == model_name), None)

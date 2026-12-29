@@ -40,6 +40,7 @@
   <div id="ptr" aria-hidden="true"><span class="ptr-spinner"></span></div>
   <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-999999 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2">Skip to content</a>
 
+  {% up_link as up %}
   <div class="flex h-screen overflow-hidden">
     {% include "crm/partials/sidebar.html" %}
 
@@ -73,6 +74,7 @@
 
       <main id="main" tabindex="-1">
         <div class="mx-auto max-w-(--breakpoint-2xl) p-4 pb-24 md:p-6 md:pb-24 xl:pb-6">
+          {% if up %}<a href="{{ up.href }}" class="up-link">{% icon 'chevron_left' 16 %}<span>{{ up.label }}</span></a>{% endif %}
           <div class="banners" data-banners>{% block banners %}{% endblock %}</div>
           {% block page_header %}{% endblock %}
           {% block content %}{% endblock %}
