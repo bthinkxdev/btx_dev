@@ -1918,3 +1918,70 @@ a.block,
 .file-card-action:hover { border-color: var(--color-brand-300); color: var(--color-brand-600); background: var(--color-brand-25, #f2f7ff); }
 .dark .file-card-action { border-color: var(--color-gray-700); color: var(--color-gray-300); }
 .dark .file-card-action:hover { background: rgb(70 95 255 / .1); color: var(--color-brand-300); }
+
+/* ------------------------------------------------------------ task page */
+/* The header as one card: number and kind, title, state, then the facts that matter at a glance and the share actions. */
+.task-hero {
+  border: 1px solid var(--line); border-radius: 1.25rem; background: var(--surface);
+  box-shadow: var(--shadow-card); padding: 1rem;
+}
+@media (min-width: 640px) { .task-hero { padding: 1.25rem 1.5rem; } }
+.task-hero-num { font-size: 12px; font-weight: 600; letter-spacing: .02em; color: var(--brand); margin-bottom: .125rem; }
+.task-hero-client { display: inline-flex; min-height: 1.75rem; align-items: center; gap: .3rem; border-radius: 9999px; background: var(--color-gray-100); padding: .125rem .625rem; font-size: 12px; color: var(--color-gray-700); }
+.dark .task-hero-client { background: rgb(255 255 255 / .06); color: var(--color-gray-300); }
+a.task-hero-client:hover { color: var(--brand); }
+.task-hero-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin-top: .875rem; }
+@media (min-width: 768px) { .task-hero-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.task-hero-facts > div { min-width: 0; border-radius: .875rem; background: var(--color-gray-50); padding: .5rem .75rem; }
+.dark .task-hero-facts > div { background: rgb(255 255 255 / .04); }
+.task-hero-facts dt { font-size: 11px; color: var(--ink-3); }
+.task-hero-facts dd { display: flex; align-items: center; gap: .375rem; margin-top: 1px; font-size: 13px; font-weight: 600; color: var(--ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.task-hero-avatar { display: inline-flex; flex: none; width: 1.375rem; height: 1.375rem; align-items: center; justify-content: center; border-radius: 9999px; background: var(--color-brand-100); color: var(--color-brand-700); font-size: 10px; font-weight: 700; }
+.dark .task-hero-avatar { background: rgb(70 95 255 / .2); color: var(--color-brand-300); }
+.task-hero-bar { display: block; height: 4px; margin-top: .375rem; border-radius: 9999px; background: var(--color-gray-200); overflow: hidden; }
+.dark .task-hero-bar { background: var(--color-gray-700); }
+.task-hero-bar > span { display: block; height: 100%; max-width: 100%; border-radius: inherit; background: var(--brand); }
+.task-hero-actions { display: flex; gap: .5rem; margin-top: .875rem; padding-top: .875rem; border-top: 1px solid var(--line); }
+.task-hero-actions > * { flex: none; }
+.task-hero-actions .btn { border-radius: 9999px; }
+@media (max-width: 639px) {
+  /* on a phone the actions are one row you can swipe, not two wrapped rows */
+  .task-hero-actions { overflow-x: auto; scrollbar-width: none; margin-inline: -1rem; padding-inline: 1rem; }
+  .task-hero-actions::-webkit-scrollbar { display: none; }
+  .task-hero-actions .inline-flex.flex-wrap { flex-wrap: nowrap; }
+}
+
+/* Section cards: a header row with a tinted icon, rounder corners, inset list items. */
+.task-page .card { border-radius: 1.25rem; overflow: hidden; }
+.task-page .card-header { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.task-page .card-title { display: inline-flex; align-items: center; gap: .625rem; }
+.tp-ico { display: inline-flex; flex: none; width: 1.875rem; height: 1.875rem; align-items: center; justify-content: center; border-radius: .625rem; background: var(--color-brand-50); color: var(--color-brand-600); }
+.dark .tp-ico { background: rgb(70 95 255 / .14); color: var(--color-brand-300); }
+.task-page .card > ul.divide-y { display: flex; flex-direction: column; gap: .5rem; padding: .25rem .75rem .75rem; }
+.task-page .card > ul.divide-y > li { border-width: 0; border-radius: .875rem; background: var(--color-gray-50); padding: .875rem 1rem; }
+.dark .task-page .card > ul.divide-y > li { background: rgb(255 255 255 / .03); }
+
+/* The next step is the one card that should catch the eye. */
+.tp-next { border-color: var(--color-brand-200) !important; background: linear-gradient(180deg, var(--color-brand-25, #f2f7ff), var(--surface) 70%) !important; }
+.dark .tp-next { border-color: rgb(70 95 255 / .35) !important; background: linear-gradient(180deg, rgb(70 95 255 / .10), var(--surface) 70%) !important; }
+.tp-next .card-body { border-top-width: 0; padding-top: .25rem; }
+.tp-next .btn { border-radius: .875rem; }
+
+/* Details as tiles: label above value, two to a row. */
+.tp-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; font-size: 13px; }
+.tp-facts > div { display: flex; flex-direction: column; justify-content: flex-start; gap: 1px; min-width: 0; border-radius: .75rem; background: var(--color-gray-50); padding: .5rem .75rem; }
+.dark .tp-facts > div { background: rgb(255 255 255 / .04); }
+.tp-facts .dl-label { font-size: 11px; }
+.tp-facts .dl-value { font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+
+/* Manage as an action grid. */
+.tp-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.tp-actions .btn { min-height: 2.875rem; border-radius: .875rem; white-space: normal; text-align: center; line-height: 1.2; }
+
+/* The update box sits on a tinted panel under the conversation. */
+.tp-composer { border-top: 1px solid var(--line); background: var(--color-gray-50); padding: 1rem; }
+.dark .tp-composer { background: rgb(255 255 255 / .02); }
+.tp-composer .form-textarea { background: var(--surface); border-radius: .875rem; }
+@media (min-width: 640px) { .tp-composer { padding: 1.25rem 1.5rem; } }
+.tp-actions .btn.text-error-600 { color: var(--color-error-600); }
+.dark .tp-actions .btn.text-error-600 { color: var(--color-error-400); }

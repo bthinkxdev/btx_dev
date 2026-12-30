@@ -1,6 +1,6 @@
 {% load crm_tags %}{% comment %}Notes on a task, kept apart by who wrote them. A client only ever receives this partial with the coordinator notes that were shared with them.{% endcomment %}
 <section class="card order-3" id="notes" aria-labelledby="h-notes" x-data="{ kind: '{% if note_kinds %}{{ note_kinds.0.0 }}{% endif %}', body: '', replaces: '', share: false, edit(n) { this.kind = n.kind; this.body = n.body; this.replaces = n.id; this.$nextTick(() => document.getElementById('n-body').focus()); }, clear() { this.body = ''; this.replaces = ''; } }">
-  <div class="card-header"><h2 id="h-notes" class="card-title">{% if is_client %}Messages from us{% else %}Notes{% endif %}</h2></div>
+  <div class="card-header"><h2 id="h-notes" class="card-title"><span class="tp-ico">{% icon 'note' 16 %}</span>{% if is_client %}Messages from us{% else %}Notes{% endif %}</h2></div>
   <div class="card-body space-y-3 text-sm">
     {% for n in notes %}
     <div class="rounded-lg border border-gray-100 p-3 dark:border-gray-800 {% if n.pk in replaced_ids %}opacity-60{% endif %}">

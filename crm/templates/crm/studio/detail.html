@@ -3,19 +3,27 @@
 {% block page_header %}
 <div class="mb-4">
   {% if is_client %}<a href="{% url 'crm:studio_list' %}" class="btn-link text-sm max-xl:hidden">&larr; All my work</a>
-  {% else %}{% with siblings=task.requirement.tasks.count %}{% if siblings > 1 %}<a href="{% url 'crm:studio_requirement' task.requirement_id %}" class="btn-link text-sm max-xl:hidden">&larr; All {{ siblings }} from this submission</a>{% else %}<a href="{% url 'crm:studio_mine' %}" class="btn-link text-sm max-xl:hidden">&larr; My tasks</a>{% endif %}{% endwith %}{% endif %}
-  <div class="mt-2 flex flex-wrap items-start justify-between gap-3">
-    <div class="order-last flex flex-wrap gap-2">{% if not is_client %}<a href="#timeline" class="btn btn-secondary btn-sm">History</a>{% include "crm/studio/_copy_message.html" %}{% endif %}{% include "crm/studio/_share.html" with share_title=task.number %}</div>
+  {% else %}{% with siblings=task.requirement.tasks.count %}{% if siblings > 1 %}<a href="{% url 'crm:studio_requirement' task.requirement_id %}" class="btn-link text-sm">&larr; All {{ siblings }} from this submission</a>{% endif %}{% endwith %}{% endif %}
+  <div class="task-hero mt-2">
     <div class="min-w-0">
-      <h1 class="page-title break-words">{{ task.number }} <span class="font-normal text-gray-500">· {{ task.title }}</span></h1>
-      <p class="mt-2 flex flex-wrap items-center gap-2">
+      <p class="task-hero-num">{{ task.number }}{% if not is_client %} · {{ task.get_category_display }}{% endif %}</p>
+      <h1 class="page-title break-words">{{ task.title }}</h1>
+      <div class="mt-2 flex flex-wrap items-center gap-2">
         {% if task.awaiting_ok and not is_client and task.status != 'cancelled' %}<span class="badge badge-amber">Waiting for approval</span>{% else %}{% badge task.status label tone %}{% endif %}
         {% if not is_client %}{% if task.priority == 'urgent' %}<span class="badge badge-red">Urgent</span>{% elif task.priority == 'high' %}<span class="badge badge-amber">High priority</span>{% endif %}{% endif %}
         {% if task.is_overdue and not is_client %}<span class="badge badge-red">Overdue</span>{% endif %}
         {% if task.archived_at %}<span class="badge badge-grey">Removed</span>{% endif %}
-        {% if not is_client %}<span class="text-sm text-gray-600 dark:text-gray-400">{% if task.client_id %}<a class="inline-flex min-h-10 items-center hover:text-brand-500" href="{% url 'crm:client_detail' task.client_id %}">{{ task.client.display_name }}</a>{% else %}Internal task{% endif %}</span>{% endif %}
-      </p>
+        {% if not is_client %}{% if task.client_id %}<a class="task-hero-client" href="{% url 'crm:client_detail' task.client_id %}">{% icon 'briefcase' 14 %} {{ task.client.display_name }}</a>{% else %}<span class="task-hero-client">Internal task</span>{% endif %}{% endif %}
+      </div>
     </div>
+    <dl class="task-hero-facts">
+      <div><dt>{% if is_client %}Expected{% else %}Deadline{% endif %}</dt><dd class="{% if task.is_overdue and not is_client %}text-error-600{% endif %}">{{ task.deadline|d }}</dd></div>
+      {% if not is_client %}<div><dt>{{ assignee_label }}</dt><dd>{% if task.assignee %}<span class="task-hero-avatar">{{ task.assignee|initials }}</span>{{ task.assignee|uname }}{% else %}<span class="text-error-600">Not assigned</span>{% endif %}</dd></div>{% endif %}
+      {% if task.has_client_step and task.draft_limit %}<div><dt>Drafts</dt><dd>{{ task.drafts_sent }}{% if not is_client %} of {{ task.draft_limit }}{% endif %}</dd>
+        {% if not is_client %}<span class="task-hero-bar" aria-hidden="true"><span style="width: {% widthratio task.drafts_sent task.draft_limit 100 %}%"></span></span>{% endif %}</div>{% endif %}
+      <div><dt>Last update</dt><dd>{{ task.last_activity_at|dt }}</dd></div>
+    </dl>
+    <div class="task-hero-actions">{% if not is_client %}<a href="#timeline" class="btn btn-secondary btn-sm">{% icon 'clock' 16 %} History</a>{% include "crm/studio/_copy_message.html" %}{% endif %}{% include "crm/studio/_share.html" with share_title=task.number %}</div>
   </div>
 </div>
 {% endblock %}
@@ -42,7 +50,7 @@
 <div class="alert alert-info mb-5"><p class="text-sm">Removed {{ task.archived_at|d }} by {{ task.archived_by|uname }}. {{ task.archive_reason }} Nothing was deleted: its files and history are kept.</p></div>
 {% endif %}
 
-<div x-data="{ rv: '', rt: '', cmp: false, sel: {{ sel_start }} }">
+<div x-data="{ rv: '', rt: '', cmp: false, sel: {{ sel_start }} }" class="task-page">
 <div class="grid grid-cols-1 gap-5 xl:grid-cols-3">
   {# On a phone both columns dissolve into one list so the next-step buttons come right after the picture; from a wide screen they are two columns again. #}
   <div class="contents xl:col-span-2 xl:block xl:space-y-5">
@@ -86,11 +94,11 @@
     </section>
 
     <section class="card order-6" id="timeline" aria-labelledby="h-time">
-      <div class="card-header"><h2 id="h-time" class="card-title">Updates</h2><span class="text-theme-xs text-gray-500 dark:text-gray-400">Step by step. Share any update on WhatsApp.</span></div>
+      <div class="card-header"><h2 id="h-time" class="card-title"><span class="tp-ico">{% icon 'chat' 16 %}</span>Updates</h2><span class="text-theme-xs text-gray-500 dark:text-gray-400">Step by step. Share any update on WhatsApp.</span></div>
       <div class="card-body">
         {% include "crm/studio/_timeline.html" %}
       </div>
-      <form method="post" enctype="multipart/form-data" action="{% url 'crm:studio_action' task.pk 'comment' %}" class="border-t border-gray-100 p-4 dark:border-gray-800" x-data="{ voice: null, sending: false, err: '', files: [] }"
+      <form method="post" enctype="multipart/form-data" action="{% url 'crm:studio_action' task.pk 'comment' %}" class="tp-composer" x-data="{ voice: null, sending: false, err: '', files: [] }"
             @submit="if (voice) { $event.preventDefault(); sending = true; err = ''; sendVoice('{% url 'crm:studio_voice_post' task.pk %}', voice, { body: $el.querySelector('#c-body').value, visibility: ($el.querySelector('input[name=visibility]:checked') || {}).value || 'client', files: files }).then(function (r) { if (r.ok) { window.location.hash = 'timeline'; window.location.reload(); } else { err = r.error; sending = false; } }); }">{% csrf_token %}{% idem %}
         <label class="form-label" for="c-body">{% if is_client %}Write to us{% else %}Post an update{% endif %}</label>
         <textarea id="c-body" name="body" rows="3" class="form-textarea" :required="!voice && !files.length" placeholder="{% if is_client %}Your suggestion, question or more detail…{% else %}Write an update…{% endif %}"></textarea>
@@ -138,8 +146,8 @@
 
   <div class="contents xl:block xl:space-y-5">
     {% if steps %}
-    <section class="card order-2 border-brand-200 dark:border-brand-500/40" aria-label="Next step">
-      <div class="card-header"><h2 class="card-title">{% if is_client %}What you can do{% else %}Next step{% endif %}</h2></div>
+    <section class="card tp-next order-2" aria-label="Next step">
+      <div class="card-header"><h2 class="card-title"><span class="tp-ico">{% icon 'arrow_right' 16 %}</span>{% if is_client %}What you can do{% else %}Next step{% endif %}</h2></div>
       <div class="card-body flex flex-col gap-2">
         {% if not is_client and task.has_client_step and task.status in 'editing,revision_in_progress,changes_internal' %}
           {% if open_files %}<p class="text-sm text-gray-700 dark:text-gray-300">Draft {{ task.open_draft }} has {{ open_files }} file{{ open_files|pluralize }}. Submit it when it is complete.</p>
@@ -161,7 +169,7 @@
 
     {% if questions %}
     <section class="card order-2" id="questions" aria-labelledby="h-q">
-      <div class="card-header"><h2 id="h-q" class="card-title">Questions</h2>{% if open_questions %}<span class="badge badge-amber">{{ open_questions|length }} waiting</span>{% endif %}</div>
+      <div class="card-header"><h2 id="h-q" class="card-title"><span class="tp-ico">{% icon 'chat' 16 %}</span>Questions</h2>{% if open_questions %}<span class="badge badge-amber">{{ open_questions|length }} waiting</span>{% endif %}</div>
       <ul class="divide-y divide-gray-100 text-sm dark:divide-gray-800">
         {% for q in questions %}
         <li class="p-4 {% if not q.is_open %}opacity-80{% endif %}">
@@ -187,11 +195,10 @@
     {% endif %}
 
     <section class="card order-4" aria-label="Details">
-      <div class="card-header"><h2 class="card-title">Details</h2></div>
-      <dl class="card-body space-y-3 text-sm">
+      <div class="card-header"><h2 class="card-title"><span class="tp-ico">{% icon 'info' 16 %}</span>Details</h2></div>
+      <dl class="card-body tp-facts">
         {% if not is_client %}
         <div class="flex justify-between gap-3"><dt class="dl-label">Kind of work</dt><dd class="dl-value">{{ task.get_category_display }}</dd></div>
-        <div class="flex justify-between gap-3"><dt class="dl-label">{{ assignee_label }}</dt><dd class="dl-value">{% if task.assignee %}{{ task.assignee|uname }}{% else %}<span class="text-error-600">Not assigned</span>{% endif %}</dd></div>
         {% if task.assignee %}{% if task.assigned_by %}<div class="flex justify-between gap-3"><dt class="dl-label">Given by</dt><dd class="dl-value">{{ task.assigned_by|uname }}</dd></div>{% endif %}
         <div class="flex justify-between gap-3"><dt class="dl-label">Opened</dt><dd class="dl-value">{% if opened_at %}{{ opened_at|dt }}{% else %}<span class="text-warning-600">Not opened yet</span>{% endif %}</dd></div>{% endif %}
         <div class="flex justify-between gap-3"><dt class="dl-label">Coordinator</dt><dd class="dl-value">{% if task.coordinator %}{{ task.coordinator|uname }}{% elif task.client_id %}{{ task.client.owner|uname }}{% endif %}</dd></div>
@@ -206,10 +213,7 @@
         <div class="flex justify-between gap-3"><dt class="dl-label">Priority</dt><dd class="dl-value">{{ task.get_priority_display }}</dd></div>
         {% endif %}
         {% if task.client_deadline and not is_client %}<div class="flex justify-between gap-3"><dt class="dl-label">Client asked for</dt><dd class="dl-value">{{ task.client_deadline|d }}</dd></div>{% endif %}
-        <div class="flex justify-between gap-3"><dt class="dl-label">{% if is_client %}Expected{% else %}Deadline{% endif %}</dt><dd class="dl-value {% if task.is_overdue and not is_client %}text-error-600{% endif %}">{{ task.deadline|d }}</dd></div>
         <div class="flex justify-between gap-3"><dt class="dl-label">Sent</dt><dd class="dl-value">{{ task.created_at|dt }}</dd></div>
-        <div class="flex justify-between gap-3"><dt class="dl-label">Last update</dt><dd class="dl-value">{{ task.last_activity_at|dt }}</dd></div>
-        {% if task.drafts_sent or task.open_draft > 1 %}<div class="flex justify-between gap-3"><dt class="dl-label">Drafts sent</dt><dd class="dl-value">{{ task.drafts_sent }}{% if not is_client %} of {{ task.draft_limit }}{% endif %}</dd></div>{% endif %}
         {% if task.revision_count %}<div class="flex justify-between gap-3"><dt class="dl-label">Revisions</dt><dd class="dl-value">{{ task.revision_count }}</dd></div>{% endif %}
         {% if not is_client %}<div class="flex justify-between gap-3"><dt class="dl-label">Submission</dt><dd class="dl-value"><a class="inline-flex min-h-10 items-center hover:text-brand-500" href="{% url 'crm:studio_requirement' task.requirement_id %}">{{ task.requirement.number }}</a></dd></div>{% endif %}
       </dl>
@@ -217,7 +221,7 @@
 
     {% if time %}
     <section class="card order-4" aria-labelledby="h-timecard">
-      <div class="card-header"><h2 id="h-timecard" class="card-title">Time spent</h2><span class="text-sm font-semibold text-gray-800 dark:text-white/90">{{ time.text }}</span></div>
+      <div class="card-header"><h2 id="h-timecard" class="card-title"><span class="tp-ico">{% icon 'clock' 16 %}</span>Time spent</h2><span class="text-sm font-semibold text-gray-800 dark:text-white/90">{{ time.text }}</span></div>
       <div class="card-body space-y-3 text-sm">
         {% for p in time.people %}<p class="flex justify-between gap-3"><span>{{ p.user|uname }}{% if p.running %} <span class="badge badge-green">Timer running</span>{% endif %}</span><span class="font-medium">{{ p.minutes|default:0 }} min</span></p>
         {% empty %}<p class="muted">No time yet. The timer starts by itself when the work starts and stops when it is sent for review.</p>{% endfor %}
@@ -237,7 +241,7 @@
     {% endif %}
 
     <section class="card order-3" aria-label="Instructions">
-      <div class="card-header"><h2 class="card-title">{% if is_client %}What you asked for{% elif task.category == 'photo_edit' %}Editing instructions{% else %}What was asked for{% endif %}</h2>{% if can_coord and not task.archived_at %}<button type="button" class="btn-link text-sm" @click="$store.modal.show('instructions')">Edit</button>{% endif %}</div>
+      <div class="card-header"><h2 class="card-title"><span class="tp-ico">{% icon 'note' 16 %}</span>{% if is_client %}What you asked for{% elif task.category == 'photo_edit' %}Editing instructions{% else %}What was asked for{% endif %}</h2>{% if can_coord and not task.archived_at %}<button type="button" class="btn-link text-sm" @click="$store.modal.show('instructions')">Edit</button>{% endif %}</div>
       <div class="card-body space-y-3 text-sm">
         <p class="whitespace-pre-line text-gray-800 dark:text-gray-200">{% if task.instructions %}{{ task.instructions }}{% elif not brief_voices %}<span class="text-gray-500">Nothing yet.</span>{% endif %}</p>
         {% for v in brief_voices %}<div><p class="text-theme-xs text-gray-500">{% if is_client %}Your voice message{% elif task.has_client_step %}Client voice message{% else %}Voice message{% endif %} · {{ v.seconds }}s</p><audio controls preload="none" class="mt-1 h-10 w-full" src="{% url 'crm:studio_voice' v.pk %}"></audio></div>{% endfor %}
@@ -248,7 +252,7 @@
 
     {% if qa and qa.required and not is_client %}
     <section class="card order-2" aria-labelledby="h-qa">
-      <div class="card-header"><h2 id="h-qa" class="card-title">Quality check</h2><span class="badge {% if qa.complete %}badge-green{% else %}badge-amber{% endif %}">{{ qa.passed }} of {{ qa.total }}{% if qa.version %} on {{ qa.version.label }}{% endif %}</span></div>
+      <div class="card-header"><h2 id="h-qa" class="card-title"><span class="tp-ico">{% icon 'check' 16 %}</span>Quality check</h2><span class="badge {% if qa.complete %}badge-green{% else %}badge-amber{% endif %}">{{ qa.passed }} of {{ qa.total }}{% if qa.version %} on {{ qa.version.label }}{% endif %}</span></div>
       {% if can_qa and qa.version %}
       <form method="post" action="{% url 'crm:studio_action' task.pk 'qa' %}" class="card-body space-y-3 text-sm">{% csrf_token %}{% idem %}
         {% for r in qa.rows %}<div class="rounded-lg border border-gray-100 p-3 dark:border-gray-800"><label class="flex items-start gap-2"><input type="checkbox" name="qa_{{ r.item.pk }}" value="1" class="form-checkbox-box mt-0.5" {% if r.check and r.check.passed %}checked{% endif %}> <span>{{ r.item.label }}</span></label>
@@ -264,7 +268,7 @@
 
     {% if ads or can_ads %}
     <section class="card order-2" aria-labelledby="h-ads">
-      <div class="card-header"><h2 id="h-ads" class="card-title">{% if is_client %}Your ads{% else %}Ads and campaigns{% endif %}</h2></div>
+      <div class="card-header"><h2 id="h-ads" class="card-title"><span class="tp-ico">{% icon 'target' 16 %}</span>{% if is_client %}Your ads{% else %}Ads and campaigns{% endif %}</h2></div>
       <ul class="divide-y divide-gray-100 text-sm dark:divide-gray-800">
         {% for r in ads %}
         <li class="p-4" x-data="{ check: false }">
@@ -318,7 +322,7 @@
 
     {% if publications or can_plan %}
     <section class="card order-2" aria-labelledby="h-pub">
-      <div class="card-header"><h2 id="h-pub" class="card-title">{% if is_client %}Where it goes{% else %}Publishing{% endif %}</h2></div>
+      <div class="card-header"><h2 id="h-pub" class="card-title"><span class="tp-ico">{% icon 'send' 16 %}</span>{% if is_client %}Where it goes{% else %}Publishing{% endif %}</h2></div>
       <ul class="divide-y divide-gray-100 text-sm dark:divide-gray-800">
         {% for p in publications %}
         <li class="p-4">
@@ -347,7 +351,7 @@
 
     {% if approvals %}
     <section class="card order-3" aria-labelledby="h-appr">
-      <div class="card-header"><h2 id="h-appr" class="card-title">How the client decided</h2></div>
+      <div class="card-header"><h2 id="h-appr" class="card-title"><span class="tp-ico">{% icon 'star' 16 %}</span>How the client decided</h2></div>
       <ul class="divide-y divide-gray-100 text-sm dark:divide-gray-800">{% for ap in approvals %}
         <li class="p-4"><p class="flex flex-wrap items-center gap-2"><span class="badge {% if ap.decision == 'approved' %}badge-green{% else %}badge-amber{% endif %}">{{ ap.get_decision_display }}</span><span>{{ ap.get_channel_display }}</span><span class="text-theme-xs text-gray-500">{{ ap.created_at|dt }}</span></p>
           <p class="mt-1 text-gray-700 dark:text-gray-300">{% if ap.given_by_name %}{{ ap.given_by_name }}{% endif %}{% if ap.on_behalf %} · recorded by {{ ap.recorded_by|uname }}{% endif %}</p>
@@ -359,7 +363,7 @@
 
     {% if extras %}
     <section class="card order-2" aria-labelledby="h-extra">
-      <div class="card-header"><h2 id="h-extra" class="card-title">Outside the package</h2></div>
+      <div class="card-header"><h2 id="h-extra" class="card-title"><span class="tp-ico">{% icon 'rupee' 16 %}</span>Outside the package</h2></div>
       <ul class="divide-y divide-gray-100 text-sm dark:divide-gray-800">
         {% for x in extras %}
         <li class="p-4">
@@ -381,7 +385,7 @@
     {% endif %}
 
     {% if brief %}
-    <section class="card order-3" aria-label="Brief"><div class="card-header"><h2 class="card-title">Brief</h2></div>
+    <section class="card order-3" aria-label="Brief"><div class="card-header"><h2 class="card-title"><span class="tp-ico">{% icon 'book' 16 %}</span>Brief</h2></div>
       <dl class="card-body space-y-3 text-sm">{% for r in brief %}<div><dt class="dl-label">{{ r.label }}</dt><dd class="dl-value mt-0.5 whitespace-pre-line text-gray-800 dark:text-gray-200">{{ r.value }}</dd></div>{% endfor %}</dl>
     </section>
     {% endif %}
@@ -390,8 +394,8 @@
 
     {% if can_coord and not task.archived_at %}
     <section class="card order-5" aria-label="More actions">
-      <div class="card-header"><h2 class="card-title">Manage</h2></div>
-      <div class="card-body grid grid-cols-2 gap-2">
+      <div class="card-header"><h2 class="card-title"><span class="tp-ico">{% icon 'settings' 16 %}</span>Manage</h2></div>
+      <div class="card-body tp-actions">
         {% if can_assign and task.status != 'delivered' %}<button type="button" class="btn btn-secondary btn-sm justify-center" @click="$store.modal.show('assign')">{% if task.assignee %}Change {{ assignee_label|lower }}{% else %}Assign {{ assignee_label|lower }}{% endif %}</button>{% endif %}
         <button type="button" class="btn btn-secondary btn-sm justify-center" @click="$store.modal.show('schedule')">Priority and deadline</button>
         <button type="button" class="btn btn-secondary btn-sm justify-center" @click="$store.modal.show('upload')">Add reference</button>
