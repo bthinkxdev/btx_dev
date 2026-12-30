@@ -231,7 +231,10 @@ if REDIS_URL:
 # process; without Redis (a fresh local checkout, tests) it stays inside one process and the page falls back to checking.
 ASGI_APPLICATION = 'config.asgi.application'
 if REDIS_URL:
-  CHANNEL_LAYERS = {'default': {'BACKEND': 'channels_redis.core.RedisChannelLayer', 'CONFIG': {'hosts': [REDIS_URL], 'prefix': 'btx-chat'}}}
+  # Each chat connection waits on Redis for up to 5 s at a time (BZPOPMIN). redis-py 8 also gives up reading after 5 s by
+  # default, so every quiet wait ended in a timeout error and a reconnect. Reads get room above the 5 s wait.
+  CHANNEL_LAYERS = {'default': {'BACKEND': 'channels_redis.core.RedisChannelLayer', 'CONFIG': {
+      'hosts': [{'address': REDIS_URL, 'socket_timeout': 30, 'socket_connect_timeout': 5}], 'prefix': 'btx-chat'}}}
 else:
   CHANNEL_LAYERS = {'default': {'BACKEND': 'channels.layers.InMemoryChannelLayer'}}
 TEAMCHAT_SYNC_TASKS = False      # tests turn this on so BEE replies and alerts run in line
