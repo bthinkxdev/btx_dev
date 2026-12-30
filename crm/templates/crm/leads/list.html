@@ -4,7 +4,7 @@
 <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
   <div>
     <h1 class="page-title">Leads <span class="ml-1 text-base font-normal text-gray-500 dark:text-gray-400">({{ total }})</span></h1>
-    <p class="muted mt-1">Every enquiry with an owner and a dated next action.</p>
+    <p class="muted mt-1">{% if hiding %}Parked and lost leads are hidden. Search finds any lead, or open <a class="btn-link" href="?quick=legacy">Parked</a> or Stage: Lost.{% else %}Every enquiry with an owner and a dated next action.{% endif %}</p>
   </div>
   <div class="flex flex-wrap items-center gap-2">
     {% lead_views 'table' %}

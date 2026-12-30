@@ -27,7 +27,7 @@ STAGE_LABELS = dict(STAGES)
 @staff_required
 def pipeline(request):
     permissions.require(request.user, 'leads', 'view', request)
-    qs = scoped_leads(request).filter(archived_at__isnull=True).select_related('owner', 'client').prefetch_related('quotations')
+    qs = scoped_leads(request).filter(archived_at__isnull=True).exclude(work_pool='legacy', stage__in=OPEN_STAGES).select_related('owner', 'client').prefetch_related('quotations')
     g = request.GET
     if g.get('owner', '').isdigit():
         qs = qs.filter(owner_id=int(g['owner']))

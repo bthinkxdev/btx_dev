@@ -166,7 +166,9 @@ def _parked_review_ctx(user, today) -> dict:
         r.wa_text = (f'Hi {first}, this is {me} from {company}. You had asked us about growing your business online. '
                      f'Is this a good time to continue?')
         r.group = 'Robotic' if any(t.name == pool.ROBOTIC_TAG for t in r.lead.tags.all()) else 'Inactive'
+        r.carried = r.previous in ('pending', 'expired')
     return {'review': pending, 'review_offered': len(rows), 'review_done': len(rows) - len(pending),
+            'review_carried': sum(r.carried for r in pending),
             'review_month': pool.month_results(user, today), 'review_kinds': FollowUp.KINDS,
             'put_back_reasons': ParkedReview.PUT_BACK_REASONS, 'close_reasons': pool.CLOSE_REASONS,
             'review_tomorrow': india.next_working_day_at().date()}

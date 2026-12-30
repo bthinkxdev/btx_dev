@@ -131,6 +131,18 @@ class LeadList(ListPage):
     def extra_scope_q(self):
         return lead_scope_extra(self.request.user)
 
+    def apply_filters(self, qs):
+        """Parked and lost leads stay out of the list unless asked for: a search finds them, and so do the Parked views,
+        the Stage filter and the lost-date range. Parked leads are worked through the daily review on My Day."""
+        qs = super().apply_filters(qs)
+        g = self.request.GET
+        self.hiding = not (g.get('q', '').strip() or g.get('quick') in ('legacy', 'parked_stale', 'archived'))
+        if self.hiding:
+            qs = qs.exclude(work_pool='legacy', stage__in=OPEN_STAGES)
+            if 'stage' not in self.active_filters and g.get('on') != 'lost':
+                qs = qs.exclude(stage='lost')
+        return qs
+
     def get(self, request, *args, **kwargs):
         view = request.GET.get('view')
         if view in ('table', 'board'):
@@ -169,6 +181,7 @@ class LeadList(ListPage):
             'bulk_form': BulkForm(user=user), 'now': timezone.now(),
             'export_blocked': self.request.GET.get('export_blocked'),
             'search_placeholder': 'Search L-number, name, company, phone, email',
+            'hiding': getattr(self, 'hiding', False),
             'truly_empty': not Lead.objects.exists(),
         }
 

@@ -8,13 +8,14 @@ offered on My Day, Robotic before Inactive, never-reviewed first. For each one t
   work it   - it joins the daily list with the next step they choose;
   put back  - it stays parked and is not offered again for a while (three put-backs in a row move a Robotic lead to Inactive);
   close     - it is marked lost with a reason.
-Offers not decided that day lapse; tomorrow is a fresh batch, never a growing pile."""
+Offers not decided that day are marked 'not reviewed' for that day and come back first on the next working day, on top of
+the new batch, until each one gets a decision."""
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
 from django.db import transaction
-from django.db.models import Case, Count, Exists, F, IntegerField, Max, OuterRef, Subquery, When
+from django.db.models import Case, Count, Exists, F, IntegerField, Max, Min, OuterRef, Subquery, When
 from django.urls import reverse
 from django.utils import timezone
 
@@ -73,11 +74,25 @@ def _expire(before: date, user=None) -> int:
     return (qs.filter(user=user) if user else qs).update(decision='expired')
 
 
+def _parked(user):
+    return Lead.objects.filter(owner=user, work_pool='legacy', stage__in=OPEN_STAGES, archived_at__isnull=True)
+
+
+def _last_decision_before(day: date, lead_ref: str = 'pk'):
+    return (ParkedReview.objects.filter(lead=OuterRef(lead_ref), day__lt=day).order_by('-day', '-pk').values('decision')[:1])
+
+
+def _unreviewed(user, day: date):
+    """Parked leads offered on an earlier day and never decided: they come back with the next batch, oldest offer first."""
+    return (_parked(user).annotate(last_decision=Subquery(_last_decision_before(day)), first_offer=Min('parked_reviews__day'))
+            .filter(last_decision__in=['pending', 'expired']).order_by('first_offer', 'pk'))
+
+
 def _candidates(user, day: date):
     wait = CompanySettings.get().parked_review_wait_days
     recently_put_back = ParkedReview.objects.filter(decision='put_back', day__gt=day - timedelta(days=wait)).values('lead_id')
     robotic = Lead.tags.through.objects.filter(lead_id=OuterRef('pk'), leadtag__name=ROBOTIC_TAG)
-    return (Lead.objects.filter(owner=user, work_pool='legacy', stage__in=OPEN_STAGES, archived_at__isnull=True)
+    return (_parked(user)
             .exclude(pk__in=recently_put_back)
             .annotate(robotic=Exists(robotic), last_review=Max('parked_reviews__day'),
                       reached=Case(When(first_contacted_at__isnull=False, then=1), default=0, output_field=IntegerField()))
@@ -85,7 +100,8 @@ def _candidates(user, day: date):
 
 
 def review_queue(user, day: date | None = None):
-    """Today's offers for this person, made on first use. Empty on non-working days or when the review is off."""
+    """Today's offers for this person, made on first use: everything left undecided on earlier days, then a fresh batch of
+    the daily size. Empty on non-working days or when the review is off."""
     day = day or india.today()
     _expire(day, user)
     rows = ParkedReview.objects.filter(user=user, day=day)
@@ -93,12 +109,14 @@ def review_queue(user, day: date | None = None):
         size = CompanySettings.get().legacy_daily_quota
         if size <= 0 or not india.is_working_day(day):
             return rows.none()
-        pick = list(_candidates(user, day).values_list('pk', flat=True)[:size])
+        carried = list(_unreviewed(user, day).values_list('pk', flat=True))
+        pick = carried + list(_candidates(user, day).exclude(pk__in=carried).values_list('pk', flat=True)[:size])
         ParkedReview.objects.bulk_create([ParkedReview(lead_id=pk, user=user, day=day) for pk in pick], ignore_conflicts=True)
     last_note = (LeadActivity.objects.filter(lead=OuterRef('lead_id'))
                  .exclude(kind__in=['system', 'assignment', 'stage']).order_by('-occurred_at').values('summary')[:1])
     return (ParkedReview.objects.filter(user=user, day=day).select_related('lead', 'lead__source')
-            .prefetch_related('lead__tags').annotate(last_note=Subquery(last_note)))
+            .prefetch_related('lead__tags')
+            .annotate(last_note=Subquery(last_note), previous=Subquery(_last_decision_before(day, 'lead_id'))))
 
 
 def build_all_queues(day: date | None = None) -> dict:

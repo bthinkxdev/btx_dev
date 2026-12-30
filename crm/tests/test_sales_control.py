@@ -275,9 +275,34 @@ class ParkedReviewTests(SalesCase):
         a.refresh_from_db()
         self.assertEqual((a.stage, a.lost_reason), ('lost', 'invalid'))
         tomorrow = next_working_day(self.day + timedelta(days=1))
-        self.queue(tomorrow)
+        self.assertEqual([r.lead_id for r in self.queue(tomorrow)], [b.pk])                # the undecided one comes back
         self.assertEqual(ParkedReview.objects.get(pk=rows[b.pk].pk).decision, 'expired')
         self.assertEqual(pool.day_summary(self.u['sales'], self.day), {'offered': 2, 'worked': 0, 'put_back': 0, 'closed': 1, 'left': 1})
+
+    def test_undecided_offers_come_back_first_on_top_of_the_new_batch_until_decided(self):
+        CompanySettings.objects.update(legacy_daily_quota=2)
+        leads_ = self.parked(7)
+        day1 = self.queue()
+        with mock.patch.object(india, 'today', return_value=self.day):
+            pool.put_back(day1[0], self.u['sales'], reason='not_now')
+        day2_date = next_working_day(self.day + timedelta(days=1))
+        day2 = self.queue(day2_date)
+        self.assertEqual(len(day2), 3)                                                     # 1 left over + 2 new
+        self.assertEqual(day2[0].lead_id, day1[1].lead_id)                                 # carried first
+        self.assertEqual([r.previous for r in day2], ['expired', None, None])
+        day3 = self.queue(next_working_day(day2_date + timedelta(days=1)))                 # nothing decided on day 2
+        self.assertEqual(len(day3), 5)
+        self.assertEqual([r.lead_id for r in day3[:3]], [r.lead_id for r in day2])
+        self.assertNotIn(day1[0].lead_id, {r.lead_id for r in day3})                       # put back stays away
+        self.assertEqual(len({r.lead_id for r in day3}), 5)
+        self.assertTrue({r.lead_id for r in day3} <= {l.pk for l in leads_})
+
+    def test_a_carried_lead_that_left_the_pool_is_not_offered_again(self):
+        a, b = self.parked(2)
+        self.queue()
+        Lead.objects.filter(pk=a.pk).update(work_pool='active')
+        tomorrow = next_working_day(self.day + timedelta(days=1))
+        self.assertEqual([r.lead_id for r in self.queue(tomorrow)], [b.pk])
 
     def test_only_the_owner_decides_and_only_once(self):
         self.parked(1)
@@ -366,3 +391,36 @@ class ContactTrackingTests(SalesCase):
             for tag in re.finditer(r'<a [^>]*href="(?:tel:\{\{ (?:l|lead|fu\.lead)\.phone|https://wa\.me/\{\{ (?:l|lead|fu\.lead)\.phone)[^>]*>', text):
                 if 'class="btn' in tag.group(0) or 'btn-icon' in tag.group(0):          # the buttons, not plain phone numbers
                     self.assertIn('data-contact', tag.group(0), f'{name}: {tag.group(0)[:80]}')
+
+
+class HiddenFromLeadListTests(SalesCase):
+    """Parked and lost leads stay off the Leads list and the board; a search or the matching filter still finds them."""
+
+    def setUp(self):
+        super().setUp()
+        owner = self.u['sales']
+        self.open = self.lead(owner, name='Working Lead')
+        self.parked = self.lead(owner, name='Parked Lead', pool_name='legacy')
+        self.lost = self.lead(owner, name='Lost Lead', stage='lost')
+        self.won = self.lead(owner, name='Won Lead', stage='won')
+
+    def names(self, **params):
+        r = self.client_for('sales').get(reverse('crm:lead_list'), params)
+        self.assertEqual(r.status_code, 200)
+        return {l.name for l in r.context['object_list']}
+
+    def test_the_default_list_shows_only_working_and_won_leads(self):
+        self.assertEqual(self.names(), {'Working Lead', 'Won Lead'})
+
+    def test_search_and_filters_still_find_them(self):
+        self.assertIn('Parked Lead', self.names(q='Parked'))
+        self.assertIn('Lost Lead', self.names(q='Lost'))
+        self.assertIn('Parked Lead', self.names(quick='legacy'))
+        self.assertEqual(self.names(stage='lost'), {'Lost Lead'})
+        self.assertEqual(self.names(stage='contacted'), {'Working Lead'})               # a stage filter alone never shows parked
+
+    def test_the_board_leaves_parked_leads_out(self):
+        r = self.client_for('sales').get(reverse('crm:pipeline'))
+        shown = {c.name for col in r.context['columns'] for c in col['cards']}
+        self.assertIn('Working Lead', shown)
+        self.assertNotIn('Parked Lead', shown)

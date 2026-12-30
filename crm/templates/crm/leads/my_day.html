@@ -60,6 +60,7 @@
   .md-tag { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 99px; background: #f2f4f7; font-size: 11px; color: #475467; vertical-align: 1px; }
   .dark .md-pick { background: rgba(255,255,255,.03); }
   .dark .md-tag { background: #1d2939; color: #98a2b3; }
+  .md-hint { padding: 8px 16px; font-size: 12.5px; color: #667085; border-bottom: 1px solid #f2f4f7; }
   .md-note { border-radius: 16px; background: #f9fafb; padding: 12px 16px; font-size: 13px; color: #475467; }
   .dark .md-top h1, .dark .md-tile b, .dark .md-head h2, .dark .md-name, .dark .md-amt, .dark .md-stats b { color: rgba(255,255,255,.9); }
   .dark .md-tile b.md-red, .dark .md-sub.md-late { color: #f97066; }
@@ -169,10 +170,11 @@
     {% if review_offered %}
     <section class="md-card" role="tabpanel" x-show="tab == 'review'"{% if first_tab != 'review' %} x-cloak{% endif %} aria-labelledby="h-review">
       <div class="md-head"><h2 id="h-review">Parked leads to review: {{ review_done }} of {{ review_offered }} done</h2><a class="md-link" href="{% url 'crm:lead_list' %}?quick=legacy">All parked</a></div>
+      <p class="md-hint">{% if review_carried %}{{ review_carried }} carried over from earlier days. {% endif %}Any not reviewed today come back tomorrow, on top of the new ones.</p>
       <ul class="md-list">
         {% for r in review %}{% with l=r.lead %}
         <li class="md-row" x-data="{ open: '' }">
-          <a href="{% url 'crm:lead_detail' l.pk %}" class="md-who"><span class="md-name"><span class="lead-code">{{ l.code }}</span> {{ l.name }}{% if l.company %} · {{ l.company }}{% endif %}<span class="md-tag">{{ r.group }}</span></span>
+          <a href="{% url 'crm:lead_detail' l.pk %}" class="md-who"><span class="md-name"><span class="lead-code">{{ l.code }}</span> {{ l.name }}{% if l.company %} · {{ l.company }}{% endif %}<span class="md-tag">{{ r.group }}</span>{% if r.carried %}<span class="md-tag">Carried over</span>{% endif %}</span>
             <span class="md-sub">{% if l.last_activity_at %}Last activity {{ l.last_activity_at|timesince }} ago{% else %}Never contacted{% endif %}{% if l.source %} · {{ l.source.name }}{% endif %}</span>
             {% if r.last_note %}<span class="md-sub">“{{ r.last_note|truncatechars:90 }}”</span>{% endif %}</a>
           <div class="md-acts">
