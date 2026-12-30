@@ -88,11 +88,11 @@
 {% block content %}
 <div class="md-grid" x-data="{ tab: '{{ first_tab }}' }">
   <div class="md-col">
-    {% if signoff_reviewer %}
+    {% if signoff_reviewers %}
     <div class="md-card">
       <div class="md-row">
-        {% if not signoff %}<p class="md-name">End of day: ask {{ signoff_reviewer|uname }} to sign off your day before you sign out.</p>
-        {% elif signoff.status == 'requested' %}<p class="md-name">Your sign-off is waiting for {{ signoff.reviewer|uname }}.</p>
+        {% if not signoff %}<p class="md-name">End of day: ask {{ signoff_reviewers }} to sign off your day before you sign out.</p>
+        {% elif signoff.status == 'requested' %}<p class="md-name">Your sign-off is waiting for {{ signoff_reviewers }}.</p>
         {% elif signoff.status == 'returned' %}<p class="md-name text-error-600">Your sign-off was returned. Fix what was asked and request it again.</p>
         {% else %}<p class="md-name text-success-600">Your day is signed off.</p>{% endif %}
         <div class="md-acts"><a href="{% url 'crm:my_signoff' %}" class="md-act{% if not signoff or signoff.status == 'returned' %} md-main{% endif %}">{% if not signoff or signoff.status == 'returned' %}Request sign-off{% else %}Open{% endif %}</a></div>

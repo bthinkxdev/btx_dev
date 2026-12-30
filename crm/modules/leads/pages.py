@@ -78,7 +78,7 @@ def my_day(request):
     from crm.modules.signoff import services as signoff
     if signoff.required() and signoff.applies_to(u):
         ctx['signoff'] = signoff.today_for(u)
-        ctx['signoff_reviewer'] = signoff.reviewer_for(u, today)
+        ctx['signoff_reviewers'] = signoff.names(signoff.deciders(u, today))
     if permissions.has_perm(u, 'quotations', 'view'):
         ctx['quotes_to_chase'] = list(Quotation.objects.filter(owner=u, status__in=['sent', 'viewed'])
                                       .select_related('client', 'lead').order_by('valid_until')[:MY_DAY_ROWS])

@@ -16,7 +16,7 @@
   <ul class="divide-y divide-gray-100 dark:divide-gray-800">
   {% for s in waiting %}<li class="flex flex-wrap items-center justify-between gap-3 py-3">
     <span><span class="font-medium text-gray-800 dark:text-white/90">{{ s.user|uname }}</span>
-      <span class="block text-theme-xs text-gray-500">{% if s.day != day %}{{ s.day|d }} · {% endif %}asked at {{ s.requested_at|tm }} ({{ s.requested_at|ago }}){% if s.reviewer_id != request.user.pk %} · sent to {{ s.reviewer|uname }}{% endif %}</span></span>
+      <span class="block text-theme-xs text-gray-500">{% if s.day != day %}{{ s.day|d }} · {% endif %}asked at {{ s.requested_at|tm }} ({{ s.requested_at|ago }})</span></span>
     <a class="btn btn-primary btn-sm" href="{% url 'crm:signoff_detail' s.pk %}">Review</a></li>{% endfor %}
   </ul>
   {% else %}<p class="muted">Nothing is waiting.</p>{% endif %}

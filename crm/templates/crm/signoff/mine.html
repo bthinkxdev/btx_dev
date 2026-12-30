@@ -3,7 +3,7 @@
 {% block page_header %}
 <div class="mb-5">
   <h1 class="page-title">Sign off my day</h1>
-  <p class="muted mt-1">{{ day|d }}. {% if reviewer %}{{ reviewer|uname }} reviews your day and signs it off.{% endif %} Your day ends at the time you ask, not when it is approved.</p>
+  <p class="muted mt-1">{{ day|d }}. {% if reviewers %}{{ reviewers }} reviews your day and signs it off.{% endif %} Your day ends at the time you ask, not when it is approved.</p>
 </div>
 {% endblock %}
 {% block content %}
@@ -15,7 +15,7 @@
 <div class="card mb-5"><div class="card-body flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
   <div>
     <p class="font-medium text-gray-800 dark:text-white/90">{% badge s.status s.get_status_display %}
-      {% if s.status == 'requested' %}Sent to {{ s.reviewer|uname }} at {{ s.requested_at|tm }}. When it is approved you are signed out and your daily report opens, ready to copy.
+      {% if s.status == 'requested' %}Sent to {{ reviewers }} at {{ s.requested_at|tm }}. When it is approved you are signed out and your daily report opens, ready to copy.
       {% elif s.status == 'returned' %}{{ s.decided_by|uname }} returned it. Fix what was asked below, then ask again.
       {% elif s.status == 'approved' %}{{ s.decided_by|uname }} signed off your day at {{ s.decided_at|tm }}. Your day ended at {{ s.requested_at|tm }}.{% endif %}</p>
   </div>

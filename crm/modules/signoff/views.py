@@ -39,7 +39,7 @@ def my_signoff(request):
     allowed, why = svc.logout_allowed(u)
     ctx = {'s': s, 'rounds': list(s.rounds.prefetch_related('files').order_by('-seq')) if s else [], 'day': day,
            'can_ask': s is None or s.status == 'returned', 'can_sign_out': allowed, 'why': why, 'required': svc.required(),
-           'reviewer': svc.reviewer_for(u, day)}
+           'reviewers': svc.names(svc.deciders(u, day))}
     if ctx['can_ask']:
         ctx['r'] = review.build(u, day, timezone.now())
     return render(request, 'crm/signoff/mine.html', ctx)
@@ -59,7 +59,7 @@ def my_signoff_status(request):
 def signoff_request(request):
     try:
         s = svc.request(request.user, note=request.POST.get('note', ''), files=request.FILES.getlist('files'))
-        messages.success(request, f'Sent to {svc._name(s.reviewer)}. You are signed out when your day is approved.')
+        messages.success(request, f'Sent to {svc.names(svc.deciders(s.user, s.day, s.reviewer))}. You are signed out when your day is approved.')
     except svc.SignoffError as exc:
         messages.error(request, str(exc))
     return redirect('crm:my_signoff')
@@ -92,6 +92,7 @@ def signoff_detail(request, pk):
     rounds = list(s.rounds.select_related('decided_by').prefetch_related('files').order_by('-seq'))
     return render(request, 'crm/signoff/detail.html', {
         's': s, 'rounds': rounds, 'current': rounds[0] if rounds else None, 'r': rounds[0].review if rounds else None,
+        'sent_to': svc.names(svc.deciders(s.user, s.day, s.reviewer)),
         'can_decide': s.status == 'requested' and svc.can_review(request.user, s)})
 
 

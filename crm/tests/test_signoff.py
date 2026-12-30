@@ -139,6 +139,20 @@ class ReviewerTests(SignoffCase):
         self.assertEqual(self.web(self.u['sales_b']).get(reverse('crm:signoff_detail', args=[s.pk])).status_code, 404)
         self.assertEqual(self.web(self.manager).get(reverse('crm:signoff_detail', args=[s.pk])).status_code, 200)
 
+    def test_every_request_also_goes_to_the_administrators_and_either_side_can_decide(self):
+        s = self.ask()
+        for who in (self.manager, self.owner):
+            self.assertTrue(Notification.objects.filter(user=who, event_type='signoff_requested').exists())
+            self.assertIn(s, svc.waiting_for(who))
+        self.assertIn(svc._name(self.owner), svc.logout_allowed(self.dev)[1])
+        svc.decide(s, self.owner, approve=False, reason='Add the screenshots of the form')
+        self.assertTrue(Notification.objects.filter(user=self.manager, event_type='signoff_decided').exists())
+        self.assertFalse(Notification.objects.filter(user=self.owner, event_type='signoff_decided').exists())
+        s = self.ask()
+        svc.decide(s, self.manager, approve=True)
+        self.assertEqual(DaySignoff.objects.get(pk=s.pk).status, 'approved')
+        self.assertEqual(svc.waiting_for(self.owner), [])
+
     def test_when_the_manager_is_away_the_request_goes_up_to_their_manager(self):
         UserProfile.objects.filter(user=self.manager).update(is_available=False)
         self.assertEqual(self.ask().reviewer, self.owner)

@@ -4,8 +4,8 @@ Rules, in the order they apply:
 
 * Everyone whose time is tracked (all staff except administrators) asks for a sign-off before they sign out, once the company
   setting is on. Someone on approved leave, or who has not started their day, has nothing to sign off.
-* The request goes to the person's manager. When that manager is on approved leave or marked unavailable, it goes to the manager
-  above them, and so on up; with nobody in the chain, to the owners.
+* The request goes to the person's manager (when that manager is on approved leave or marked unavailable, to the manager above them,
+  and so on up) and, always, to every administrator. Any of them can decide; the others are told who did.
 * The reviewer approves or returns it. A return needs a reason; the person fixes what was asked and asks again, as many times as it
   takes. Every round is kept.
 * Approval ends the working day at the time of the request (not the time of the approval) and signs the person out everywhere. Each
@@ -84,6 +84,20 @@ def reviewer_for(user, day: date):
     return next((o for o in notify.owners() if o.pk != user.pk), None)
 
 
+def deciders(user, day: date, reviewer=None) -> list:
+    """Everyone a request goes to: the person's reviewer first, then every administrator. Any of them may approve or return it."""
+    reviewer = reviewer or reviewer_for(user, day)
+    out = [reviewer] if reviewer else []
+    seen = {u.pk for u in out} | {user.pk}
+    return out + [o for o in notify.owners() if o.pk not in seen]
+
+
+def names(users) -> str:
+    """Veena or Achu; Veena, Divya or Achu."""
+    names_ = [_name(u) for u in users]
+    return ' or '.join(names_) if len(names_) < 3 else ', '.join(names_[:-1]) + ' or ' + names_[-1]
+
+
 def can_review(actor, s: DaySignoff) -> bool:
     if actor is None or actor.pk == s.user_id:
         return False
@@ -132,7 +146,8 @@ def request(user, *, note: str, files=(), now: datetime | None = None) -> DaySig
     if len(note) < MIN_NOTE:
         raise SignoffError('Write what you did today, what is pending and anything blocking you.')
     reviewer = reviewer_for(user, day)
-    if reviewer is None:
+    to = deciders(user, day, reviewer)
+    if not to:
         raise SignoffError('Nobody can review your day. Ask an administrator to set your manager.')
     with transaction.atomic():
         s, _ = DaySignoff.objects.select_for_update().get_or_create(user=user, day=day)
@@ -146,9 +161,9 @@ def request(user, *, note: str, files=(), now: datetime | None = None) -> DaySig
         s.status, s.reviewer, s.requested_at = 'requested', reviewer, now
         s.escalated_at = s.decided_by = s.decided_at = None
         s.save()
-        audit.log('signoff.requested', s, actor=user, changes={'day': day.isoformat(), 'round': seq, 'reviewer': _name(reviewer)})
+        audit.log('signoff.requested', s, actor=user, changes={'day': day.isoformat(), 'round': seq, 'sent_to': [_name(u) for u in to]})
     again = ' again' if seq > 1 else ''
-    notify.notify([reviewer], f'{_name(user)} asks to sign off{again}', body=note[:200], url=reverse('crm:signoff_detail', args=[s.pk]),
+    notify.notify(to, f'{_name(user)} asks to sign off{again}', body=note[:200], url=reverse('crm:signoff_detail', args=[s.pk]),
                   event_type='signoff_requested', level='info', dedupe_key=f'signoff:{s.pk}:{seq}')
     return s
 
@@ -174,6 +189,11 @@ def decide(s: DaySignoff, actor, *, approve: bool, reason: str = '', now: dateti
         s.save(update_fields=['status', 'decided_by', 'decided_at'])
         audit.log('signoff.approved' if approve else 'signoff.returned', s, actor=actor,
                   changes={'day': s.day.isoformat(), 'round': rnd.seq}, reason=reason)
+    others = [u for u in deciders(s.user, s.day, s.reviewer) if u.pk != actor.pk]
+    if others:                                 # so nobody else opens a request that is already decided
+        notify.notify(others, f"{_name(actor)} {'approved' if approve else 'returned'} {_name(s.user)}'s sign-off",
+                      body=reason[:200], url=reverse('crm:signoff_detail', args=[s.pk]), event_type='signoff_decided', level='info',
+                      dedupe_key=f'signoff-done:{s.pk}:{rnd.seq}')
     if approve:
         wt.end_day_at(s.user, s.day, s.requested_at)
         if s.day == wt.local_day(now):
@@ -201,7 +221,7 @@ def logout_allowed(user) -> tuple[bool, str]:
     if s and s.status == 'approved':
         return True, ''
     if s and s.status == 'requested':
-        return False, f'Your sign-off is waiting for {_name(s.reviewer)}. You are signed out when it is approved.'
+        return False, f'Your sign-off is waiting for {names(deciders(user, day, s.reviewer))}. You are signed out when it is approved.'
     if s and s.status == 'returned':
         return False, 'Your sign-off was returned. Fix what was asked and request it again.'
     return False, 'Ask your manager to sign off your day before you sign out.'
@@ -227,18 +247,20 @@ def needs_request(user) -> bool:
 # ---------------------------------------------------------------- jobs
 
 def escalate(now: datetime | None = None) -> int:
-    """Requests waiting longer than the limit also go to the reviewer's own manager, once."""
+    """Requests waiting longer than the limit: a reminder, once, to everyone who can decide and to the reviewer's own manager."""
     now = now or timezone.now()
     limit = timedelta(minutes=CompanySettings.get().signoff_escalate_minutes)
     n = 0
     for s in DaySignoff.objects.filter(status='requested', escalated_at__isnull=True, requested_at__lte=now - limit).select_related('user', 'reviewer'):
         above = next((m for m in _chain(s.reviewer) if m.pk != s.user_id), None) if s.reviewer else None
-        to = [above] if above else [o for o in notify.owners() if o.pk not in (s.user_id, s.reviewer_id)]
+        to = deciders(s.user, s.day, s.reviewer)
+        if above and above.pk not in {u.pk for u in to}:
+            to.append(above)
         if not to:
             continue
         DaySignoff.objects.filter(pk=s.pk).update(escalated_at=now)
         waited = int((now - s.requested_at).total_seconds() // 60)
-        notify.notify(to, f"{_name(s.user)}'s sign-off is waiting", body=f'Sent to {_name(s.reviewer)} {waited} minutes ago.',
+        notify.notify(to, f"{_name(s.user)}'s sign-off is waiting", body=f'Asked {waited} minutes ago. Waiting for {names(deciders(s.user, s.day, s.reviewer))}.',
                       url=reverse('crm:signoff_detail', args=[s.pk]), event_type='signoff_escalated', level='warning',
                       dedupe_key=f'signoff-up:{s.pk}:{s.rounds.count()}')
         audit.log('signoff.escalated', s, actor=None, changes={'to': [_name(u) for u in to], 'waited_minutes': waited})
@@ -248,7 +270,7 @@ def escalate(now: datetime | None = None) -> int:
 
 def record_missed(day: date) -> int:
     """After the day: everyone who worked but was never signed off, or was returned and did not ask again, is recorded as missed.
-    Their reviewer gets one list."""
+    Everyone who reviews them gets one list."""
     from crm.modules.worktime import services as wt
     if not required():
         return 0
@@ -264,11 +286,11 @@ def record_missed(day: date) -> int:
             DaySignoff.objects.filter(pk=s.pk).update(status='missed')
         audit.log('signoff.missed', s, actor=None, changes={'day': day.isoformat()})
         missed.append(s)
-    by_reviewer: dict = {}
+    by_person: dict = {}
     for s in missed:
-        if s.reviewer_id:
-            by_reviewer.setdefault(s.reviewer, []).append(_name(s.user))
-    for reviewer, names in by_reviewer.items():
-        notify.notify([reviewer], f'Not signed off on {day:%d %b}: {len(names)}', body=', '.join(names), url=reverse('crm:signoff_queue'),
-                      event_type='signoff_missed', level='warning', dedupe_key=f'signoff-missed:{reviewer.pk}:{day}')
+        for u in deciders(s.user, day, s.reviewer):
+            by_person.setdefault(u, []).append(_name(s.user))
+    for person, people in by_person.items():
+        notify.notify([person], f'Not signed off on {day:%d %b}: {len(people)}', body=', '.join(people), url=reverse('crm:signoff_queue'),
+                      event_type='signoff_missed', level='warning', dedupe_key=f'signoff-missed:{person.pk}:{day}')
     return len(missed)
