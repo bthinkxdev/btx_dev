@@ -1,0 +1,22 @@
+{# Everything a person did in a day, oldest first (performance.daylog.entries). Needs `log`. #}
+<div class="card mb-5" x-data="{ show: 'all' }"><div class="card-body">
+  <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <h2 class="text-base font-semibold text-gray-800 dark:text-white/90">Activity log</h2>
+    <div class="flex flex-wrap gap-2" role="group" aria-label="Show">
+      <button type="button" class="chip" :class="show === 'all' ? 'chip-active' : 'chip-inactive'" @click="show = 'all'">All {{ log.rows|length }}</button>
+      {% if log.counts.lead %}<button type="button" class="chip" :class="show === 'lead' ? 'chip-active' : 'chip-inactive'" @click="show = 'lead'">Leads {{ log.counts.lead }}</button>{% endif %}
+      {% if log.counts.task %}<button type="button" class="chip" :class="show === 'task' ? 'chip-active' : 'chip-inactive'" @click="show = 'task'">Tasks {{ log.counts.task }}</button>{% endif %}
+      {% if log.counts.press %}<button type="button" class="chip" :class="show === 'press' ? 'chip-active' : 'chip-inactive'" @click="show = 'press'">Call / WhatsApp presses {{ log.counts.press }}</button>{% endif %}
+      <button type="button" class="chip" :class="show === 'time' ? 'chip-active' : 'chip-inactive'" @click="show = 'time'">Sign-in and sign-off</button>
+    </div>
+  </div>
+  {% if log.rows %}
+  <ol class="day-log">{% for x in log.rows %}
+    <li class="day-log-row{% if x.quiet %} is-quiet{% endif %}" x-show="show === 'all' || show === '{{ x.kind }}' || (show === 'time' && '{{ x.kind }}' === 'signoff')">
+      <time class="day-log-time">{{ x.time }}</time>
+      <span class="day-log-tag">{{ x.tag }}</span>
+      {% if x.url %}<a class="day-log-text hover:text-brand-500" href="{{ x.url }}">{{ x.text|truncatechars:220 }}</a>{% else %}<span class="day-log-text">{{ x.text|truncatechars:220 }}</span>{% endif %}
+    </li>{% endfor %}</ol>
+  {% if log.cut %}<p class="mt-2 text-theme-xs text-gray-500">Only the first {{ log.rows|length }} entries are shown.</p>{% endif %}
+  {% else %}<p class="muted">Nothing recorded on this day.</p>{% endif %}
+</div></div>

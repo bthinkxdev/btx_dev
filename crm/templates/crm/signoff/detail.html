@@ -44,4 +44,10 @@
 {% else %}
 <div class="card">{% include "crm/components/empty_state.html" with title="No request was made" text="This day was worked but nobody asked for a sign-off." icon="clock" %}</div>
 {% endif %}
+
+{% if log %}
+<h2 class="mb-1 text-base font-semibold text-gray-800 dark:text-white/90">Everything they did that day</h2>
+<p class="muted mb-3">As it stands now, minute by minute. Open any line to see the lead or task.</p>
+{% include "crm/performance/_day_log.html" %}
+{% endif %}
 {% endblock %}

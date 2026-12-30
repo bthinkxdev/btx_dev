@@ -1,0 +1,23 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}{{ e.name }}: {{ day|d }}{% endblock %}
+{% block page_header %}
+<div class="mb-5 flex flex-wrap items-start justify-between gap-3">
+  <div>
+    <h1 class="page-title">{{ e.name }}: {{ day|date:"D j M Y" }}</h1>
+    <p class="mt-1 text-theme-sm text-gray-500 dark:text-gray-400">{% if live %}Figures worked out from today's records{% if report is None %}; no report was saved for this day{% endif %}.{% else %}The report saved at sign-out, code {{ report.code }}.{% endif %}
+      {% if signoff %}Sign-off: <a class="link" href="{% url 'crm:signoff_detail' signoff.pk %}">{{ signoff.get_status_display|lower }}</a>.{% endif %}</p>
+  </div>
+  <nav class="flex gap-2" aria-label="Other days">
+    <a class="btn btn-secondary btn-sm" href="{% url 'crm:employee_day' e.pk prev_day|date:'Y-m-d' %}">‹ {{ prev_day|date:"D j M" }}</a>
+    {% if next_day %}<a class="btn btn-secondary btn-sm" href="{% url 'crm:employee_day' e.pk next_day|date:'Y-m-d' %}">{{ next_day|date:"D j M" }} ›</a>{% endif %}
+  </nav>
+</div>
+{% endblock %}
+{% block content %}
+{% include "crm/performance/_day_sheet.html" with rows=data|day_sheet %}
+<details class="card mb-5"><summary class="card-body cursor-pointer text-base font-semibold text-gray-800 dark:text-white/90">The report as text</summary>
+  <div class="px-5 pb-5"><pre class="whitespace-pre-wrap rounded-xl bg-gray-50 p-4 font-sans text-sm text-gray-700 dark:bg-white/[0.03] dark:text-gray-300">{% if report %}{{ report.text }}{% else %}{{ data|day_text }}{% endif %}</pre>
+  {% if report %}<p class="mt-2"><a class="link text-sm" href="{% url 'crm:daily_report' report.pk %}">Open the saved report and check its code</a></p>{% endif %}</div>
+</details>
+{% include "crm/performance/_day_log.html" %}
+{% endblock %}

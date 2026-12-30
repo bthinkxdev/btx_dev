@@ -378,9 +378,12 @@ class ProfileTabTests(ReportCase):
         for who in ('hr', 'owner'):
             self.login(who)
             page = self.client.get(self.url)
-            self.assertContains(page, self.report.code)
-            self.assertContains(page, 'Calls 3 (2)')
+            self.assertContains(page, '3 (2 connected)')
+            self.assertContains(page, reverse('crm:employee_day', args=[self.emp.pk, DAY.isoformat()]))
             self.assertEqual(page.context['history']['totals']['calls'], 3)
+            day = self.client.get(reverse('crm:employee_day', args=[self.emp.pk, DAY.isoformat()]))
+            self.assertContains(day, self.report.code)
+            self.assertContains(day, 'Activity log')
         self.assertTrue(AuditLog.objects.filter(action='dailyreport.viewed').exists())
 
     def test_the_date_filter_leaves_other_days_out(self):
@@ -401,6 +404,60 @@ class ProfileTabTests(ReportCase):
             self.login(who)
             page = self.client.get(self.url)
             self.assertNotContains(page, self.report.code, status_code=page.status_code)
+            day = self.client.get(reverse('crm:employee_day', args=[self.emp.pk, DAY.isoformat()]))
+            self.assertNotContains(day, self.report.code, status_code=day.status_code)
+            self.assertNotEqual(day.status_code, 200)
+
+
+class DaySheetTests(ReportCase):
+    """The day as a table and minute by minute: the same measures everywhere, flags where a manager should look."""
+
+    def test_the_report_records_when_crm_work_started_and_the_days_follow_ups(self):
+        d = self.busy_day().data
+        self.assertEqual(d['activity']['first'], '11:00')
+        s = d['sales_data']
+        self.assertEqual((s['leads_worked'], s['fu_due'], s['fu_due_done'], s['fu_left']), (1, 3, 2, 0))     # 'Lead won' was closed by the system, not them
+        sheet = {r['key']: r for r in daily.sheet(d)}
+        self.assertEqual(sheet['first']['tone'], '')                                       # 9:05 sign-in, 11:00 first work: under two hours
+        self.assertEqual(sheet['calls']['value'], '3 (2 connected)')
+        self.assertIn('Work in the CRM: first 11:00', daily.render(d))
+
+    def test_signing_in_and_doing_nothing_is_flagged(self):
+        s = self.u['sales']
+        wt.on_login(s, at(9))
+        d = daily.build(s, DAY, now=at(12))
+        self.assertEqual({r['key']: r for r in daily.sheet(d)}['first']['tone'], 'bad')
+        self.assertIn('Work in the CRM: nothing logged', daily.render(d))
+
+    def test_the_same_follow_up_marked_done_twice_minutes_apart_is_counted(self):
+        s = self.u['sales']
+        lead = self.lead(s, day=DAY, created_by=s)
+        self.fu(lead, s, at(10), 'done', completed=at(10, 1))
+        self.fu(lead, s, at(10), 'done', completed=at(10, 4))
+        self.fu(lead, s, at(10), 'done', completed=at(15))
+        from crm.models import FollowUp
+        FollowUp.objects.filter(lead=lead).update(completed_by=s)
+        self.assertEqual(daily._repeats(s, at(0), at(0) + timedelta(days=1)), 1)
+
+    def test_reports_saved_before_the_new_measures_still_show(self):
+        d = self.busy_day().data
+        del d['activity']
+        for k in ('leads_worked', 'fu_due', 'fu_due_done', 'fu_left', 'fu_planned', 'parked_offered', 'parked_decided', 'repeats'):
+            del d['sales_data'][k]
+        rows = {r['key']: r for r in daily.sheet(d)}
+        self.assertNotIn('first', rows)
+        self.assertEqual(rows['leads']['value'], '—')
+
+    def test_the_log_has_sign_in_breaks_and_every_lead_action_in_order(self):
+        from crm.modules.performance import daylog
+        self.busy_day()
+        log = daylog.entries(self.u['sales'], DAY)
+        tags = [r['tag'] for r in log['rows']]
+        self.assertEqual(tags[0], 'Signed in')
+        self.assertIn('Call: connected', tags)
+        self.assertIn('Back', tags)
+        self.assertEqual([r['at'] for r in log['rows']], sorted(r['at'] for r in log['rows']))
+        self.assertEqual(log['counts']['lead'], 6)
 
 
 class ReopenTests(ReportCase):

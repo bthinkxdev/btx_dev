@@ -65,6 +65,20 @@ def d(value):
 
 
 @register.filter
+def day_sheet(data):
+    """A day's figures (a daily report's or a sign-off review's) as measure and value rows: performance.daily.sheet."""
+    from crm.modules.performance import daily
+    return daily.sheet(data) if data else []
+
+
+@register.filter
+def day_text(data):
+    """A day's figures as the daily report's words: performance.daily.render."""
+    from crm.modules.performance import daily
+    return daily.render(data) if data else ''
+
+
+@register.filter
 def hm(minutes):
     """95 -> 1h 35m; 0 -> blank."""
     try:

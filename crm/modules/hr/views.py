@@ -158,6 +158,36 @@ def employee_detail(request, pk):
 
 
 @staff_required
+def employee_day(request, pk, day):
+    """One day of one person: the day's figures as a table, the report they copied, and everything they did, minute by minute.
+    Open to whoever may read their daily reports."""
+    from datetime import date as date_cls
+    from crm.models import DailyReport, DaySignoff
+    from crm.modules.performance import daily, daylog
+    from crm.modules.performance.views import can_view as can_see_reports
+    from crm.modules.worktime import services as wt
+    e = get_object_or_404(Employee.objects.select_related('user'), pk=pk)
+    if not (e.user_id and can_see_reports(request.user, e.user)):
+        permissions.denied(request.user, 'employees', 'view', request, detail='daily reports')
+    try:
+        day = date_cls.fromisoformat(day)
+    except ValueError:
+        raise Http404
+    today = wt.local_day()
+    if day > today:
+        raise Http404
+    report = DailyReport.objects.filter(user=e.user, day=day).order_by('-seq').first()
+    live = report is None or day == today and wt.day_summary(e.user, day)['state'] in ('working', 'break')
+    data = daily.build(e.user, day) if live else report.data
+    audit.log('dailyreport.viewed', actor=request.user, object_type='user', object_id=str(e.user_id), object_repr=e.name[:200],
+              changes={'day': day.isoformat()})
+    return render(request, 'crm/hr/employee_day.html', {
+        'e': e, 'day': day, 'data': data, 'live': live, 'report': report if not live else None,
+        'signoff': DaySignoff.objects.filter(user=e.user, day=day).first(), 'log': daylog.entries(e.user, day),
+        'prev_day': day - timedelta(days=1), 'next_day': day + timedelta(days=1) if day < today else None})
+
+
+@staff_required
 @require_POST
 def employee_action(request, pk, action):
     e = get_object_or_404(Employee, pk=pk)

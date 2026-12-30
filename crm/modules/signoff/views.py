@@ -13,6 +13,7 @@ from django.views.decorators.http import require_POST
 from crm.core import permissions
 from crm.core.views import staff_required
 from crm.models import DaySignoff, SignoffFile
+from crm.modules.performance import daylog
 from crm.modules.worktime import services as wt
 
 from . import review
@@ -93,6 +94,7 @@ def signoff_detail(request, pk):
     return render(request, 'crm/signoff/detail.html', {
         's': s, 'rounds': rounds, 'current': rounds[0] if rounds else None, 'r': rounds[0].review if rounds else None,
         'sent_to': svc.names(svc.deciders(s.user, s.day, s.reviewer)),
+        'log': daylog.entries(s.user, s.day),
         'can_decide': s.status == 'requested' and svc.can_review(request.user, s)})
 
 

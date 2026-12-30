@@ -1,0 +1,8 @@
+{# A day as measure and value rows (performance.daily.sheet). Needs `rows`; `title` is optional. #}
+<div class="card mb-5"><div class="card-body">
+  <h2 class="mb-3 text-base font-semibold text-gray-800 dark:text-white/90">{{ title|default:"Day at a glance" }}</h2>
+  <dl class="day-sheet">{% for c in rows %}
+    <div class="day-sheet-row"><dt class="text-gray-600 dark:text-gray-400">{{ c.label }}</dt>
+      <dd class="font-medium {% if c.tone == 'bad' %}text-error-600{% elif c.tone == 'warn' %}text-warning-700{% else %}text-gray-800 dark:text-white/90{% endif %}">{{ c.value }}</dd></div>
+  {% endfor %}</dl>
+</div></div>
