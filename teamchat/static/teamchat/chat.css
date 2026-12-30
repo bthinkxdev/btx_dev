@@ -65,7 +65,7 @@
 .tc-who b { color: var(--ink); font-size: .9rem; }
 .tc-who time, .tc-who .tc-tag { color: var(--ink-4); font-size: .72rem; }
 .tc-tag.is-red { color: #e5484d; font-weight: 700; }
-.tc-text { color: var(--ink-2); font-size: .925rem; line-height: 1.5; overflow-wrap: anywhere; }
+.tc-text { color: var(--ink-2); font-size: .925rem; line-height: 1.5; overflow-wrap: break-word; }
 .tc-text strong { color: var(--ink); }
 .tc-text a { color: var(--brand-ink); text-decoration: underline; text-underline-offset: 2px; }
 .tc-text code { background: var(--surface-3); padding: .05rem .3rem; border-radius: 5px; font-size: .85em; }
@@ -93,6 +93,7 @@ html.dark .tc-mention[data-me], html.dark .tc-mention-all { color: #fde68a; }
 .tc-msg.is-mine .tc-who { justify-content: flex-end; }
 .tc-msg.is-mine .tc-reacts, .tc-msg.is-mine .tc-files { justify-content: flex-end; }
 .tc-msg.is-mine .tc-editbox { align-self: stretch; }
+.tc-msg.is-mine .tc-content { align-self: stretch; text-align: right; }   /* full width, so the bubble sizes to its text and sits on the right */
 .tc-msg.is-mine.is-urgent { box-shadow: inset -3px 0 0 #e5484d; }
 .tc-msg.is-mine .tc-actions, .tc-msg.is-mine .tc-menu { right: auto; left: .75rem; }
 @media (max-width: 767px) { .tc-bubble { max-width: 88%; } .tc-msg.is-mine .tc-gutter { width: 12px; } }

@@ -41,7 +41,7 @@
       </template>
 
       <template x-if="editing !== m.id">
-        <div>
+        <div class="tc-content">
           <div class="tc-deleted tc-bubble" x-show="m.deleted">This message was deleted.</div>
           <div class="tc-text tc-bubble" x-show="!m.deleted && m.html" x-html="m.html"></div>
           <span class="tc-tag" style="color:var(--ink-4);font-size:.72rem" x-show="m.edited && !m.deleted">(edited)</span>
