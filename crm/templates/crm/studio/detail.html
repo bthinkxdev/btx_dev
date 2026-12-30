@@ -82,21 +82,7 @@
           </span>{% endfor %}
         </div>
       </div>
-      {% if not is_client and file_groups %}
-      <div class="border-t border-gray-100 text-theme-xs text-gray-600 dark:border-gray-800 dark:text-gray-400">
-        {% for heading, group, zipkey in file_groups %}
-        <p class="flex flex-wrap items-center justify-between gap-2 bg-gray-50 px-4 py-1.5 dark:bg-white/5"><span class="font-semibold uppercase tracking-wide text-gray-500">{{ heading }}{% if heading == 'Production files' %}{% if task.status == 'delivered' %} · handed to the client{% else %} · the client gets these on delivery{% endif %}{% endif %}</span>
-          {% if zipkey and group|length > 1 %}<a class="btn-link inline-flex min-h-8 items-center gap-1" href="{% url 'crm:studio_zip' task.pk %}?group={{ zipkey }}">{% icon 'download' 14 %} All {{ group|length }} as ZIP</a>{% endif %}</p>
-        <ul class="divide-y divide-gray-100 dark:divide-gray-800">
-          {% for v in group %}<li class="flex flex-wrap items-center justify-between gap-2 px-4 py-2"><button type="button" class="text-left" @click="sel = {{ v.pk }}; cmp = false"><strong class="text-gray-800 dark:text-white/90">{{ v.code }}</strong> · {{ v.label }}{% if v.decision == 'approved' %} · <span class="text-success-700">client approved</span>{% elif v.decision == 'rejected' %} · <span class="text-error-600">changes: {{ v.decision_reason|truncatechars:80 }}{% if v.decision_suggestion %} (suggestion: {{ v.decision_suggestion|truncatechars:60 }}){% endif %}</span>{% elif v.is_final %} · <span class="text-success-700">approved</span>{% endif %}{% if v.superseded_at %} · replaced{% endif %}{% if v.is_image %} · {{ v.width }}x{{ v.height }}{% else %} · {{ v.original_name|truncatechars:40 }}{% endif %} · {{ v.size|filesizeformat }}{% if v.note %} · {{ v.note|truncatechars:60 }}{% endif %}</button>
-            <span class="flex flex-wrap items-center gap-2">{{ v.uploaded_by|uname }} · {{ v.uploaded_at|dt }}{% if v.kind == 'edit' or v.kind == 'reference' %}{% if v.client_visible %} · client can see{% else %} · team only{% endif %}{% endif %}
-              <a class="btn-link" href="{% url 'crm:studio_image' v.pk %}">Open</a><a class="btn-link" href="{% url 'crm:studio_file' v.pk %}?dl=1">Download</a>
-              {% if v.kind == 'edit' and v.is_image and watermarked %}<a class="btn-link" href="{% url 'crm:studio_file' v.pk %}?proof=1&dl=1" title="The copy the client sees, to send on WhatsApp">Watermarked copy</a>{% endif %}</span></li>{% endfor %}
-        </ul>
-        {% endfor %}
-        {% if watermarked %}<p class="px-4 py-2 text-gray-500">The client sees each draft picture with a watermark and can download it only after approving it. Every file is named by its code, for example {{ task.number }}-V1. Videos and documents are not watermarked.</p>{% endif %}
-      </div>
-      {% endif %}
+      {% if not is_client and file_groups %}{% include "crm/studio/_files.html" %}{% endif %}
     </section>
 
     <section class="card order-6" id="timeline" aria-labelledby="h-time">

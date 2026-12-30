@@ -1,0 +1,43 @@
+{% load crm_tags %}{# Every file on a task as a card under its group: a picture to tap (it opens in the viewer above), what it is, its state, and what you can do with it. Team only. #}
+<div class="space-y-5 border-t border-gray-100 p-4 dark:border-gray-800">
+  {% for heading, group, zipkey in file_groups %}
+  <div>
+    <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+      <h3 class="flex items-center gap-2 text-theme-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{{ heading }}<span class="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium normal-case tracking-normal text-gray-600 dark:bg-white/5 dark:text-gray-400">{{ group|length }}</span>
+        {% if heading == 'Production files' %}<span class="font-normal normal-case tracking-normal">{% if task.status == 'delivered' %}handed to the client{% else %}the client gets these on delivery{% endif %}</span>{% endif %}</h3>
+      {% if zipkey and group|length > 1 %}<a class="btn btn-secondary btn-sm" href="{% url 'crm:studio_zip' task.pk %}?group={{ zipkey }}">{% icon 'download' 14 %} All {{ group|length }} as ZIP</a>{% endif %}
+    </div>
+    <ul class="file-cards">
+      {% for v in group %}
+      <li class="file-card" :class="sel === {{ v.pk }} && !cmp ? 'is-selected' : ''">
+        <button type="button" class="file-card-thumb" @click="sel = {{ v.pk }}; cmp = false; $el.closest('section').scrollIntoView({ behavior: 'smooth', block: 'start' })" aria-label="Show {{ v.code }} above">
+          {% if v.is_image %}<img src="{% url 'crm:studio_thumb' v.pk %}" alt="" loading="lazy">
+          {% else %}<span class="file-card-icon">{% if v.media == 'video' %}{% icon 'video' 22 %}{% else %}{% icon 'document' 22 %}{% endif %}<span>{{ v.media }}</span></span>{% endif %}
+          {% if v.superseded_at %}<span class="file-card-flag">Replaced</span>{% endif %}
+        </button>
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <strong class="text-sm text-gray-800 dark:text-white/90">{{ v.code }}</strong>
+            {% if v.decision == 'approved' %}<span class="badge badge-green">Client approved</span>
+            {% elif v.decision == 'rejected' %}<span class="badge badge-red">Changes asked</span>
+            {% elif v.is_final %}<span class="badge badge-green">Approved</span>
+            {% elif v.can_decide %}<span class="badge badge-amber">Needs an OK</span>{% endif %}
+            {% if v.kind == 'edit' or v.kind == 'reference' %}<span class="file-card-chip">{% if v.client_visible %}{% icon 'users' 12 %} Client can see{% else %}{% icon 'lock' 12 %} Team only{% endif %}</span>{% endif %}
+          </div>
+          <p class="mt-0.5 truncate text-theme-xs text-gray-600 dark:text-gray-400">{{ v.label }}{% if v.is_image %} · {{ v.width }}×{{ v.height }}{% else %} · {{ v.original_name }}{% endif %} · {{ v.size|filesizeformat }}</p>
+          <p class="truncate text-theme-xs text-gray-500">{{ v.uploaded_by|uname }} · {{ v.uploaded_at|dt }}</p>
+          {% if v.decision == 'rejected' %}<p class="mt-1 rounded-lg bg-error-50 px-2 py-1 text-theme-xs text-error-700 dark:bg-error-500/10 dark:text-error-400">{{ v.decision_reason|truncatechars:120 }}{% if v.decision_suggestion %} · Suggestion: {{ v.decision_suggestion|truncatechars:80 }}{% endif %}</p>{% endif %}
+          {% if v.note %}<p class="mt-1 line-clamp-2 text-theme-xs text-gray-600 dark:text-gray-400">{{ v.note }}</p>{% endif %}
+          <div class="mt-2 flex flex-wrap gap-1.5">
+            <a class="file-card-action" href="{% url 'crm:studio_image' v.pk %}">{% icon 'eye' 14 %} Open</a>
+            <a class="file-card-action" href="{% url 'crm:studio_file' v.pk %}?dl=1">{% icon 'download' 14 %} Download</a>
+            {% if v.kind == 'edit' and v.is_image and watermarked %}<a class="file-card-action" href="{% url 'crm:studio_file' v.pk %}?proof=1&dl=1" title="The copy the client sees, to send on WhatsApp">{% icon 'shield' 14 %} Watermarked</a>{% endif %}
+          </div>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endfor %}
+  {% if watermarked %}<p class="text-theme-xs text-gray-500">The client sees each draft picture with a watermark and can download it only after approving it. Every file is named by its code, for example {{ task.number }}-V1. Videos and documents are not watermarked.</p>{% endif %}
+</div>

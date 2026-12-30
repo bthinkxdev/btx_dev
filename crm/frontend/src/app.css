@@ -1890,3 +1890,31 @@ a.block,
   background: var(--surface);
   min-width: 11rem;
 }
+
+/* Task files: one card per file, a thumbnail to tap (it shows in the viewer above), its state and its actions. */
+.file-cards { display: grid; grid-template-columns: 1fr; gap: .625rem; }
+@media (min-width: 768px) { .file-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.file-card {
+  display: flex; gap: .75rem; padding: .75rem; border-radius: 1rem;
+  border: 1px solid var(--color-gray-200); background: var(--surface, #fff);
+  box-shadow: 0 1px 2px rgb(16 24 40 / .04); transition: border-color .15s, box-shadow .15s;
+}
+.dark .file-card { border-color: var(--color-gray-800); background: rgb(255 255 255 / .02); }
+.file-card.is-selected { border-color: var(--color-brand-500); box-shadow: 0 0 0 3px rgb(70 95 255 / .12); }
+.file-card-thumb {
+  position: relative; flex: none; width: 4.75rem; height: 4.75rem; overflow: hidden; border-radius: .75rem;
+  background: var(--color-gray-100);
+}
+.dark .file-card-thumb { background: var(--color-gray-800); }
+.file-card-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.file-card-icon { display: flex; height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: .125rem; color: var(--color-gray-500); font-size: 10px; text-transform: uppercase; }
+.file-card-flag { position: absolute; inset-inline: 0; bottom: 0; background: rgb(0 0 0 / .6); color: #fff; font-size: 10px; text-align: center; padding: 1px 0; }
+.file-card-chip { display: inline-flex; align-items: center; gap: .25rem; border-radius: 9999px; background: var(--color-gray-100); padding: .125rem .5rem; font-size: 11px; color: var(--color-gray-600); }
+.dark .file-card-chip { background: rgb(255 255 255 / .05); color: var(--color-gray-400); }
+.file-card-action {
+  display: inline-flex; min-height: 2rem; align-items: center; gap: .3rem; border-radius: 9999px;
+  border: 1px solid var(--color-gray-200); padding: .25rem .7rem; font-size: 12px; font-weight: 500; color: var(--color-gray-700);
+}
+.file-card-action:hover { border-color: var(--color-brand-300); color: var(--color-brand-600); background: var(--color-brand-25, #f2f7ff); }
+.dark .file-card-action { border-color: var(--color-gray-700); color: var(--color-gray-300); }
+.dark .file-card-action:hover { background: rgb(70 95 255 / .1); color: var(--color-brand-300); }
