@@ -26,6 +26,7 @@
 {% endif %}
 {% if to_decide %}
 <div class="alert alert-info mb-5" role="status"><span class="text-brand-500">{% icon 'image' 20 %}</span><div class="text-sm text-gray-700 dark:text-gray-300"><p><strong>{% if to_decide|length == 1 %}1 picture is{% else %}{{ to_decide|length }} pictures are{% endif %} waiting for your decision.</strong> Open each one and, at the bottom, approve it or ask for changes. You can download a picture once you approve it.</p>
+  {% if task.drafts_sent %}<p class="mt-1">This is Draft {{ task.drafts_sent }} of {{ task.draft_limit }}{% if task.drafts_sent >= task.draft_limit %}, the last one included{% endif %}. An approved picture is final: no more changes are made to it.</p>{% endif %}
   <a href="{% url 'crm:studio_image' to_decide.0.pk %}" class="btn btn-primary btn-sm mt-2">Start with {{ to_decide.0.code }}</a></div></div>
 {% endif %}
 {% if is_client and task.status == 'clarification' %}
@@ -99,14 +100,21 @@
     </section>
 
     <section class="card order-6" id="timeline" aria-labelledby="h-time">
-      <div class="card-header"><h2 id="h-time" class="card-title">What has happened</h2></div>
+      <div class="card-header"><h2 id="h-time" class="card-title">Updates</h2><span class="text-theme-xs text-gray-500 dark:text-gray-400">Step by step. Share any update on WhatsApp.</span></div>
       <div class="card-body">
         {% include "crm/studio/_timeline.html" %}
       </div>
-      <form method="post" action="{% url 'crm:studio_action' task.pk 'comment' %}" class="border-t border-gray-100 p-4 dark:border-gray-800" x-data="{ voice: null, sending: false, err: '' }"
-            @submit="if (voice) { $event.preventDefault(); sending = true; err = ''; sendVoice('{% url 'crm:studio_voice_post' task.pk %}', voice, { body: $el.querySelector('#c-body').value, visibility: ($el.querySelector('input[name=visibility]:checked') || {}).value || 'client' }).then(function (r) { if (r.ok) { window.location.hash = 'timeline'; window.location.reload(); } else { err = r.error; sending = false; } }); }">{% csrf_token %}{% idem %}
-        <label class="form-label" for="c-body">{% if is_client %}Write to us{% else %}Add a comment{% endif %}</label>
-        <textarea id="c-body" name="body" rows="3" class="form-textarea" :required="!voice" placeholder="{% if is_client %}Ask a question or add more detail…{% else %}Write a note…{% endif %}"></textarea>
+      <form method="post" enctype="multipart/form-data" action="{% url 'crm:studio_action' task.pk 'comment' %}" class="border-t border-gray-100 p-4 dark:border-gray-800" x-data="{ voice: null, sending: false, err: '', files: [] }"
+            @submit="if (voice) { $event.preventDefault(); sending = true; err = ''; sendVoice('{% url 'crm:studio_voice_post' task.pk %}', voice, { body: $el.querySelector('#c-body').value, visibility: ($el.querySelector('input[name=visibility]:checked') || {}).value || 'client', files: files }).then(function (r) { if (r.ok) { window.location.hash = 'timeline'; window.location.reload(); } else { err = r.error; sending = false; } }); }">{% csrf_token %}{% idem %}
+        <label class="form-label" for="c-body">{% if is_client %}Write to us{% else %}Post an update{% endif %}</label>
+        <textarea id="c-body" name="body" rows="3" class="form-textarea" :required="!voice && !files.length" placeholder="{% if is_client %}Your suggestion, question or more detail…{% else %}Write an update…{% endif %}"></textarea>
+        {% if can_attach %}<div class="mt-3 flex flex-wrap items-center gap-2">
+          <label class="btn btn-secondary btn-sm cursor-pointer">{% icon 'image' 16 %} Add pictures
+            <input type="file" name="files" multiple accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" class="sr-only"
+                   @change="files = Array.from($event.target.files).slice(0, {{ max_post_files }}); if ($event.target.files.length > {{ max_post_files }}) err = 'Up to {{ max_post_files }} pictures with one message.'"></label>
+          <span class="text-theme-xs text-gray-500" x-text="files.length ? files.length + (files.length === 1 ? ' picture added' : ' pictures added') : 'Up to {{ max_post_files }} pictures, shown with your message.'">Up to {{ max_post_files }} pictures, shown with your message.</span>
+          <button type="button" class="btn-link text-sm" x-show="files.length" x-cloak @click="files = []; $el.closest('form').querySelector('input[name=files]').value = ''">Remove</button>
+        </div>{% endif %}
         <div class="mt-3"><div x-data="voiceRecorder({{ voice_max }})" @voice-ready="voice = $event.detail" @voice-cleared="voice = null" class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
   <template x-if="supported">
     <div>
@@ -135,7 +143,7 @@
             <label class="flex items-center gap-2"><input type="radio" name="visibility" value="client" class="form-checkbox-box"> Visible to the client</label>
           </fieldset>
           {% elif not is_client %}<p class="text-theme-xs text-gray-500">Team only. The client cannot see this.</p>{% else %}<span></span>{% endif %}
-          <button class="btn btn-primary" :disabled="sending" data-loading-text="Sending…"><span x-text="voice ? 'Send voice message' : '{% if is_client %}Send{% else %}Add comment{% endif %}'">{% if is_client %}Send{% else %}Add comment{% endif %}</span></button>
+          <button class="btn btn-primary" :disabled="sending" data-loading-text="Sending…"><span x-text="voice ? 'Send voice message' : 'Send'">Send</span></button>
         </div>
         <p x-show="err" x-cloak class="mt-2 text-sm text-error-600" x-text="err" role="alert"></p>
       </form>

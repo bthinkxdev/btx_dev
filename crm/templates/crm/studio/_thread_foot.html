@@ -1,0 +1,8 @@
+{% load crm_tags %}
+<div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-theme-xs text-gray-500 dark:text-gray-400">
+  <span>{% if by and e.actor_name %}{{ e.actor_name }} · {% endif %}{{ e.created_at|dt }}</span>
+  {% if e.share %}
+  <a href="{{ e.share.wa }}" target="_blank" rel="noopener" class="inline-flex min-h-8 items-center gap-1 font-medium text-success-700 hover:underline dark:text-success-500">{% icon 'whatsapp' 16 %} Share</a>
+  <button type="button" class="inline-flex min-h-8 items-center gap-1 hover:text-gray-800 dark:hover:text-white/90" data-copy="{{ e.share.link }}" data-copy-message="{% if e.share.public %}Link copied. Anyone with it can see this update, with the pictures watermarked.{% else %}Link copied. It opens after signing in.{% endif %}">{% icon 'link' 14 %} Copy link</button>
+  {% endif %}
+</div>

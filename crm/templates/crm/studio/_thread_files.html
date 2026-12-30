@@ -1,0 +1,11 @@
+{% load crm_tags %}{% if e.files %}
+<div class="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
+  {% for v in e.files %}
+  <a href="{% url 'crm:studio_image' v.pk %}" class="relative block overflow-hidden rounded-lg bg-gray-100 dark:bg-white/5" title="{{ v.code }} · {{ v.label }}">
+    {% if v.is_image %}<img src="{% url 'crm:studio_thumb' v.pk %}" alt="{{ v.code }} {{ v.label }}" loading="lazy" class="aspect-square w-full object-cover">
+    {% else %}<span class="flex aspect-square items-center justify-center break-all p-2 text-center text-theme-xs text-gray-600 dark:text-gray-300">{{ v.original_name|truncatechars:40 }}</span>{% endif %}
+    <span class="absolute inset-x-0 bottom-0 truncate px-1.5 py-0.5 text-[10px] text-white {% if v.decision == 'approved' %}bg-success-600/90{% elif v.decision == 'rejected' %}bg-warning-600/90{% else %}bg-black/55{% endif %}">{{ v.code }}{% if v.decision == 'approved' %} · Approved{% elif v.decision == 'rejected' %} · Changes asked{% endif %}</span>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}

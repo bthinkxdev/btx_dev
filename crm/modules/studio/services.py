@@ -5,10 +5,12 @@ timeline event (who, what, before, after, why) and tells the right people, so no
 from __future__ import annotations
 
 import logging
+from collections import defaultdict
 from datetime import timedelta
 from typing import Iterable
 
 from django.contrib.auth import get_user_model
+from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.db import OperationalError, transaction
 from django.db.models import Count, Exists, OuterRef, Q
@@ -52,9 +54,11 @@ FLOW = {
     'client_review': {'approved': 'KC', 'revision_requested': 'KC', 'on_hold': 'C', 'cancelled': 'C'},
     'revision_requested': {'revision_in_progress': 'EC', 'new': 'C', 'on_hold': 'C', 'cancelled': 'C'},
     'revision_in_progress': {'internal_review': 'EC', 'clarification': 'EC', 'on_hold': 'C', 'cancelled': 'C'},
-    'approved': {'scheduled': 'C', 'delivered': 'C', 'revision_requested': 'KC'},
-    'scheduled': {'delivered': 'C', 'revision_requested': 'KC', 'on_hold': 'C', 'cancelled': 'C'},
-    'delivered': {'revision_requested': 'KC'},           # reopened: something was wrong after delivery, said with a reason
+    # Approved means approved: the client cannot ask for more rounds afterwards. Only a coordinator can reopen it, with a reason, for a
+    # genuine mistake; that reopening counts as a revision and is raised as an extra when past the included rounds.
+    'approved': {'scheduled': 'C', 'delivered': 'C', 'revision_requested': 'C'},
+    'scheduled': {'delivered': 'C', 'revision_requested': 'C', 'on_hold': 'C', 'cancelled': 'C'},
+    'delivered': {'revision_requested': 'C'},
     'on_hold': {},                                    # resume() sends it back to where it was
     'cancelled': {'new': 'C'},
 }
@@ -445,7 +449,7 @@ def _lock(task) -> WorkTask:
 
 # ---------------------------------------------------------------- storing files
 
-def _store(task, processed, *, kind, label, actor, client_visible, note='', draft=None, name='') -> WorkVersion:
+def _store(task, processed, *, kind, label, actor, client_visible, note='', draft=None, name='', post=None) -> WorkVersion:
     last = task.versions.order_by('-number').first()
     number = (last.number if last else 0) + 1
     folder = task.client_id or 'internal'
@@ -461,7 +465,7 @@ def _store(task, processed, *, kind, label, actor, client_visible, note='', draf
     return WorkVersion.objects.create(
         task=task, kind=kind, number=number, label=label, storage_key=key, thumb_key=thumb_key, preview_key=preview_key, original_name=(name or task_title(task))[:255],
         mime_type=processed.mime, size=len(processed.data), width=processed.width, height=processed.height,
-        sha256=processed.sha256, note=note[:500], client_visible=client_visible, uploaded_by=actor, draft=draft,
+        sha256=processed.sha256, note=note[:500], client_visible=client_visible, uploaded_by=actor, draft=draft, post=post,
         shared_at=timezone.now() if client_visible and kind == 'edit' else None)
 
 
@@ -649,9 +653,11 @@ def transition(task, to: str, actor, *, reason: str = '', note: str = '', _quiet
         if acting_for_client and len(reason) < 5:
             raise WorkError('You are acting for the client. Say how they told you (a call, WhatsApp, in person).')
         now = timezone.now()
-        shared = None
+        shared = draft_file = None
         if to == 'internal_review':
-            if not _seal_draft(a):
+            if _seal_draft(a):
+                draft_file = a.versions.filter(kind='edit', draft=a.drafts_sent).order_by('number').first()
+            else:
                 if a.has_client_step:
                     raise WorkError('Upload the edited photo before sending it for review.' if a.category == 'photo_edit' else f'Upload Draft {a.open_draft} before sending it for review.')
                 if len((note or reason).strip()) < 5:
@@ -709,7 +715,7 @@ def transition(task, to: str, actor, *, reason: str = '', note: str = '', _quiet
             line = f'{line[:-1]} ({draft}).'
         ev = _event(a.requirement, 'status', actor, text, task=a, visibility='client' if client_visible else 'internal',
                     client_summary=(line + (f' {reason}' if reason and to in ('clarification', 'revision_requested') else '')).strip(),
-                    field='status', old=frm, new=to, reason=reason or note, version=shared)
+                    field='status', old=frm, new=to, reason=reason or note, version=shared or draft_file)
         audit.log('work.status', a, actor=actor, changes={'from': frm, 'to': to, 'reason': reason})
         if to in ('approved', 'revision_requested') and frm in ('client_review', 'approved', 'scheduled', 'delivered'):
             from . import release
@@ -1223,11 +1229,16 @@ def share_message(task, link: str) -> str:
 
 # ---------------------------------------------------------------- comments
 
-def comment(task, actor, body: str = '', *, visibility: str = 'internal', voice=None) -> WorkEvent:
-    """A written comment, or a spoken one (`voice` is the checked recording from storage.check_voice), or both."""
+def comment(task, actor, body: str = '', *, visibility: str = 'internal', voice=None, files=()) -> WorkEvent:
+    """A message on the task: written, spoken (`voice` is the checked recording from storage.check_voice), with pictures, or any mix.
+    The pictures are kept as references of the task, tied to the message, and seen by whoever can read the message."""
     body = (body or '').strip()
-    if voice is None and len(body) < 2:
+    files = [f for f in (files or ()) if f]
+    if len(files) > MAX_POST_FILES:
+        raise WorkError(f'Send at most {MAX_POST_FILES} pictures with one message.')
+    if voice is None and not files and len(body) < 2:
         raise WorkError('Write your comment first.')
+    pictures = [(storage.process(f), getattr(f, 'name', '')) for f in files]       # checked before anything is saved
     with transaction.atomic():
         a = _lock(task)
         kinds = actor_kinds(actor, a)
@@ -1238,21 +1249,28 @@ def comment(task, actor, body: str = '', *, visibility: str = 'internal', voice=
             visibility = 'client'
         elif 'C' not in kinds or not a.has_client_step:
             visibility = 'internal'          # editors and other staff speak to the team, not to the client
+        if pictures:
+            _upload_rights(a, actor, 'reference')
         v = _store_voice(a.client, a.requirement, a, actor, voice, visibility) if voice is not None else None
-        spoken = f'{name_of(actor)} left a voice message ({v.seconds}s).' if v else ''
-        text = f'{name_of(actor)}: {body}' if body else spoken
-        if body and v:
-            text = f'{text} (with a voice message, {v.seconds}s)'
-        ev = _event(a.requirement, 'voice' if (v and not body) else 'comment', actor, text, task=a, visibility=visibility,
+        who = name_of(actor)
+        pics = f'{len(pictures)} picture{"s" if len(pictures) != 1 else ""}'
+        text = f'{who}: {body}' if body else (f'{who} left a voice message ({v.seconds}s).' if v else f'{who} sent {pics}.')
+        extras = ([f'a voice message, {v.seconds}s'] if body and v else []) + ([pics] if pictures and (body or v) else [])
+        if extras:
+            text = f'{text} (with {" and ".join(extras)})'
+        ev = _event(a.requirement, 'voice' if (v and not body and not pictures) else 'comment', actor, text, task=a, visibility=visibility,
                     new=body[:2000], voice=v, client_summary=text if visibility == 'client' else '')
+        for processed, name in pictures:
+            _store(task=a, processed=processed, kind='reference', label='Reference', actor=actor,
+                   client_visible=visibility == 'client' and a.has_client_step, name=name, post=ev)
         if is_client and a.status == 'clarification':
             old = a.status
             a.status, a.status_changed_at = 'new', timezone.now()
             a.save(update_fields=['status', 'status_changed_at', 'updated_at'])
             _event(a.requirement, 'status', actor, f'{name_of(actor)} replied, so it moved from "Clarification required" to "New submission".',
                    task=a, visibility='client', client_summary='We received your reply.', field='status', old=old, new='new')
-        audit.log('work.comment', a, actor=actor, changes={'visibility': visibility, 'voice': bool(v)})
-    preview = body[:200] or 'Voice message'
+        audit.log('work.comment', a, actor=actor, changes={'visibility': visibility, 'voice': bool(v), 'pictures': len(pictures)})
+    preview = body[:200] or ('Voice message' if v else pics.capitalize())
     if is_client:
         _tell(coordinators_for(a) + ([a.assignee] if a.assignee_id else []), actor, f'{a.client.display_name} commented on {a.number}', preview, a, ev, 'work_comment', level='warning')
     elif visibility == 'client':
@@ -1260,6 +1278,112 @@ def comment(task, actor, body: str = '', *, visibility: str = 'internal', voice=
     else:
         _tell(([a.assignee] if a.assignee_id else []) + coordinators_for(a), actor, f'Note on {a.number}', preview, a, ev, 'work_note')
     return ev
+
+
+# ---------------------------------------------------------------- the conversation: every update step by step, each one shareable
+#
+# The task's timeline read as a conversation. Messages (written, spoken, with pictures) are bubbles; the steps that matter (a draft sent
+# with its pictures, a picture approved or sent back, changes asked, approval, delivery) are cards; everything else is a quiet line.
+# Every message and card has a WhatsApp share. What the client can see gets a private link that opens without signing in (pictures
+# watermarked, nothing team-only); a team-only update gets the task's own link, which needs signing in.
+
+MAX_POST_FILES = 10
+CARD_MOVES = ('internal_review', 'client_review', 'clarification', 'revision_requested', 'approved', 'delivered')
+POST_SALT = 'crm-studio-post'
+
+
+def _look(e) -> str:
+    if e.kind in ('comment', 'voice'):
+        return 'message'
+    if e.kind in ('image_decision', 'version') or (e.kind == 'status' and e.new_value in CARD_MOVES):
+        return 'card'
+    return 'line'
+
+
+def thread_for(user, task, *, base: str = '', public: bool = False) -> list:
+    """The task's updates in order, each with the pictures that belong to it and, when `base` (the site address) is given, its share.
+    `public` is the view of someone holding a shared link: exactly what the client sees."""
+    client = public or permissions.is_client(user)
+    events = WorkEvent.objects.filter(task=task, visibility='client') if public else events_for(user, task=task)
+    events = list(events.select_related('actor', 'voice', 'version').prefetch_related('attachments'))
+    versions = task.versions.filter(client_visible=True) if client else task.versions.all()
+    drafts = defaultdict(list)
+    for v in versions.filter(kind='edit', draft__isnull=False).order_by('number'):
+        drafts[v.draft].append(v)
+    for e in events:
+        e.look = _look(e)
+        own = e.version if e.version_id and (e.version.client_visible or not client) else None
+        if e.look == 'message':
+            e.files = [v for v in e.attachments.all() if v.client_visible or not client]
+        elif e.kind == 'status' and e.version_id and e.new_value in ('internal_review', 'client_review'):
+            e.files = drafts.get(e.version.draft) or ([own] if own else [])
+        elif e.kind in ('image_decision', 'version') and own:
+            e.files = [own]
+        else:
+            e.files = []
+        e.body = e.new_value if e.look == 'message' else ''
+        e.share = share_for(e, task, base) if base and shareable(e) else None
+    return events
+
+
+def shareable(e) -> bool:
+    return e.task_id is not None and _look(e) != 'line'
+
+
+def is_public(e, task) -> bool:
+    return e.visibility == 'client' and task.has_client_step
+
+
+def post_token(e) -> str:
+    return signing.Signer(salt=POST_SALT).sign(str(e.pk))
+
+
+def post_from_token(token: str):
+    """The update behind a shared link, or None when the link is wrong or the update is no longer for outside eyes."""
+    try:
+        pk = int(signing.Signer(salt=POST_SALT).unsign(token or ''))
+    except (signing.BadSignature, ValueError):
+        return None
+    e = WorkEvent.objects.select_related('task', 'task__client', 'voice').filter(pk=pk).first()
+    if e is None or e.task is None or not shareable(e) or not is_public(e, e.task):
+        return None
+    if e.task.archived_at or e.task.status == 'cancelled':
+        return None
+    return e
+
+
+def share_link(e, task, base: str) -> str:
+    if is_public(e, task):
+        return base + reverse('crm:studio_public_post', args=[post_token(e)])
+    return f'{base}{url_for(task)}#ev-{e.pk}'
+
+
+def share_text(e, task, link: str) -> str:
+    """The update as a WhatsApp message: the task, who said what, how many pictures, and the link."""
+    public = is_public(e, task)
+    body = (e.new_value or '').strip() if e.kind in ('comment', 'voice') else ''
+    if e.kind in ('comment', 'voice'):
+        line = f'{e.actor_name}: {body}' if body else (f'{e.actor_name} sent a voice message.' if e.voice_id else f'{e.actor_name} sent pictures.')
+    else:
+        line = e.text_for_client if public else e.summary
+    if e.reason and e.kind == 'status' and e.new_value in ('revision_requested', 'clarification') and e.reason not in line:
+        line = f'{line}\n{e.reason}'
+    if len(line) > 700:
+        line = line[:700].rstrip() + '…'
+    lines = [f'*{task.number}: {task.title}*', line]
+    if e.voice_id and e.voice:
+        lines.append(f'Voice message ({e.voice.seconds}s)')
+    pictures = sum(1 for v in getattr(e, 'files', []) if v.is_image)
+    if pictures:
+        lines.append(f'{pictures} picture{"s" if pictures != 1 else ""}')
+    lines += ['', ('See it here: ' if public else 'Open (sign in): ') + link]
+    return '\n'.join(lines)
+
+
+def share_for(e, task, base: str) -> dict:
+    from urllib.parse import quote
+    link = share_link(e, task, base)
+    return {'link': link, 'public': is_public(e, task), 'wa': 'https://wa.me/?text=' + quote(share_text(e, task, link))}
 
 
 # ---------------------------------------------------------------- questions: asked by the person doing the work, answered by the team or the client
@@ -1426,11 +1550,18 @@ def _upload_rights(a, actor, kind: str) -> set:
             permissions.denied(actor, MODULE, 'edit', detail=f'upload production file on {a}')
         if a.status not in PRODUCTION_STAGES:
             raise WorkError('Production files are added once a draft has been approved.')
-    else:
-        finished = a.status in ('delivered', 'cancelled')
-        if 'C' not in kinds and not (kinds & {'E', 'K'} and not finished):
-            permissions.denied(actor, MODULE, 'edit', detail=f'upload reference on {a}')
+    elif not _may_add_reference(a, kinds):
+        permissions.denied(actor, MODULE, 'edit', detail=f'upload reference on {a}')
     return kinds
+
+
+def _may_add_reference(a, kinds) -> bool:
+    """References (and pictures sent with a message): a coordinator any time, the person doing it and the client until it is finished."""
+    return 'C' in kinds or bool(kinds & {'E', 'K'} and a.status not in ('delivered', 'cancelled'))
+
+
+def can_attach(user, task) -> bool:
+    return not task.archived_at and _may_add_reference(task, actor_kinds(user, task))
 
 
 def _label_for(a, kind: str, position=None, total=None) -> str:

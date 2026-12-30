@@ -1,0 +1,61 @@
+{% load static crm_tags %}<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex, nofollow">
+<title>{{ title }} | {{ company.display_name }}</title>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{{ company.display_name }}">
+<meta property="og:title" content="{{ title }}">
+<meta property="og:description" content="{% if e.body %}{{ e.body|truncatechars:150 }}{% else %}{{ e.text_for_client|truncatechars:150 }}{% endif %}">
+<meta property="og:url" content="{{ page_url }}">
+{% if image_url %}<meta property="og:image" content="{{ image_url }}">
+<meta property="og:image:secure_url" content="{{ image_url }}">
+<meta property="og:image:type" content="image/jpeg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="{{ image_url }}">{% endif %}
+<link rel="stylesheet" href="{% asset 'crm/css/crm.css' %}"></head>
+<body class="bg-gray-50">
+<main class="mx-auto max-w-3xl px-4 py-6">
+  <header class="mb-5 flex items-center gap-3">
+    <img src="{% static 'crm/images/logo.jpg' %}" alt="" class="h-12 w-10 rounded-lg object-cover object-top">
+    <div class="min-w-0"><p class="text-lg font-semibold text-gray-900">{{ company.display_name }}</p>
+      <p class="truncate text-theme-sm text-gray-500">{{ task.number }}: {{ task.title }}</p></div>
+  </header>
+
+  <section class="card p-4 sm:p-5" aria-labelledby="h-shared">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h1 id="h-shared" class="text-base font-semibold text-gray-900">{% if e.look == 'message' %}{{ e.actor_name }}{% else %}{{ e.text_for_client }}{% endif %}</h1>
+      <span class="badge badge-{{ task.client_tone }}">{{ task.client_label }}</span>
+    </div>
+    <p class="mt-0.5 text-theme-xs text-gray-500">{% if e.look != 'message' and e.actor_name %}{{ e.actor_name }} · {% endif %}{{ e.created_at|dt }}{% if task.drafts_sent %} · Draft {{ task.drafts_sent }} of {{ task.draft_limit }}{% endif %}</p>
+    {% if e.look == 'message' and e.body %}<p class="mt-3 whitespace-pre-line break-words text-gray-800">{{ e.body }}</p>
+    {% elif e.look == 'message' and not e.voice_id and not e.files %}<p class="mt-3 text-gray-800">{{ e.text_for_client }}</p>{% endif %}
+    {% if e.voice_id %}<audio controls preload="none" class="mt-3 h-10 w-full max-w-sm" src="{% url 'crm:studio_public_post_voice' token e.voice_id %}">Your browser cannot play this voice message.</audio>{% endif %}
+    {% if e.files %}
+    <div class="mt-4 grid gap-3 {% if e.files|length > 1 %}sm:grid-cols-2{% endif %}">
+      {% for v in e.files %}{% if v.is_image %}
+      <figure class="overflow-hidden rounded-xl bg-gray-100">
+        <a href="{% url 'crm:studio_public_post_file' token v.pk %}" target="_blank" rel="noopener"><img src="{% url 'crm:studio_public_post_file' token v.pk %}" alt="{{ v.code }} {{ v.label }}" class="max-h-[70vh] w-full object-contain" loading="lazy"></a>
+        <figcaption class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-theme-xs text-gray-600"><span>{{ v.code }} · {{ v.label }}</span>{% if v.decision == 'approved' %}<span class="badge badge-green">Approved</span>{% elif v.decision == 'rejected' %}<span class="badge badge-amber">Changes asked</span>{% endif %}</figcaption>
+      </figure>
+      {% else %}<p class="rounded-xl bg-gray-100 p-3 text-theme-sm text-gray-700">{{ v.code }} · {{ v.original_name }} <span class="text-gray-500">(sign in to open)</span></p>{% endif %}{% endfor %}
+    </div>
+    {% endif %}
+  </section>
+
+  <p class="mt-4 text-center text-sm text-gray-600">Pictures here are watermarked previews. To approve, ask for changes or download, sign in to {{ company.display_name }}.</p>
+  <p class="mt-3 text-center"><a href="{{ open_url }}" class="btn btn-primary">Open in {{ company.display_name }}</a></p>
+
+  <section class="mt-8" aria-labelledby="h-steps">
+    <h2 id="h-steps" class="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-500">Step by step</h2>
+    <ol class="space-y-3">
+      {% for s in steps %}
+      <li class="rounded-xl bg-white p-3 ring-1 {% if s.pk == e.pk %}ring-2 ring-brand-300{% else %}ring-gray-100{% endif %}">
+        <p class="text-sm text-gray-800">{% if s.look == 'message' %}<strong class="font-medium">{{ s.actor_name }}:</strong> {% if s.body %}{{ s.body|linebreaksbr }}{% elif s.voice_id %}Voice message{% else %}Pictures{% endif %}{% else %}{{ s.text_for_client }}{% endif %}</p>
+        {% if s.voice_id and s.pk != e.pk %}<audio controls preload="none" class="mt-2 h-10 w-full max-w-xs" src="{% url 'crm:studio_public_post_voice' token s.voice_id %}">Your browser cannot play this voice message.</audio>{% endif %}
+        {% if s.files and s.pk != e.pk %}<div class="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-6">{% for v in s.files %}{% if v.is_image %}<a href="{% url 'crm:studio_public_post_file' token v.pk %}" target="_blank" rel="noopener" class="relative block overflow-hidden rounded-lg bg-gray-100"><img src="{% url 'crm:studio_public_post_file' token v.pk %}" alt="{{ v.code }}" loading="lazy" class="aspect-square w-full object-cover"><span class="absolute inset-x-0 bottom-0 truncate bg-black/55 px-1 text-[10px] text-white">{{ v.code }}</span></a>{% endif %}{% endfor %}</div>{% endif %}
+        <p class="mt-1 text-theme-xs text-gray-500">{{ s.created_at|dt }}{% if s.pk == e.pk %} · the update shared with you{% endif %}</p>
+      </li>
+      {% endfor %}
+    </ol>
+  </section>
+</main>
+</body></html>

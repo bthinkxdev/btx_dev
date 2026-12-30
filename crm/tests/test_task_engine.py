@@ -48,13 +48,16 @@ class ReopenTests(StudioBase):
         a.refresh_from_db()
         return a
 
-    def test_the_client_can_reopen_delivered_work_with_a_reason(self):
+    def test_approved_work_is_final_for_the_client_and_a_coordinator_reopens_it_with_a_reason(self):
         a = self.delivered()
         page = self.web(self.client_user).get(reverse('crm:studio_detail', args=[a.pk]))
-        self.assertContains(page, 'Something is wrong? Ask for a change')
+        self.assertNotContains(page, 'Reopen for changes')
+        with self.assertRaises(PermissionDenied):
+            svc.transition(a, 'revision_requested', self.client_user, reason='Change it again please')
+        self.assertContains(self.web(self.u['sales']).get(reverse('crm:studio_detail', args=[a.pk])), 'Reopen for changes')
         with self.assertRaises(svc.WorkError):
-            svc.transition(a, 'revision_requested', self.client_user, reason='')
-        svc.transition(a, 'revision_requested', self.client_user, reason='The phone number on the poster is wrong')
+            svc.transition(a, 'revision_requested', self.u['sales'], reason='')
+        svc.transition(a, 'revision_requested', self.u['sales'], reason='The phone number on the poster is wrong')
         a.refresh_from_db()
         self.assertEqual(a.status, 'revision_requested')
         self.assertEqual(a.revision_count, 1)       # reopening counts as a round of changes

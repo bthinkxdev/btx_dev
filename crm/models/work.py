@@ -320,6 +320,8 @@ class WorkVersion(models.Model):
     decided_by = models.ForeignKey(USER, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
     decided_at = models.DateTimeField(null=True, blank=True)
     share_token = models.CharField(max_length=40, null=True, blank=True, unique=True, help_text='The private link that shows this picture, watermarked, to anyone who has it.')
+    post = models.ForeignKey('crm.WorkEvent', null=True, blank=True, on_delete=models.PROTECT, related_name='attachments',
+                             help_text='The message this file was sent with, when it came with one.')
     uploaded_by = models.ForeignKey(USER, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
     uploaded_at = models.DateTimeField(default=timezone.now)
 

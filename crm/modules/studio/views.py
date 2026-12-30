@@ -488,7 +488,8 @@ def voice_post(request, pk):
         if file is None:
             raise svc.WorkError('No recording came through. Try again.')
         voice = storage.check_voice(file, request.POST.get('seconds'))
-        svc.comment(task, request.user, request.POST.get('body', ''), visibility=request.POST.get('visibility', 'internal'), voice=voice)
+        svc.comment(task, request.user, request.POST.get('body', ''), visibility=request.POST.get('visibility', 'internal'), voice=voice,
+                    files=request.FILES.getlist('files'))
         return JsonResponse({'ok': True})
     except (svc.WorkError, storage.WorkFileError) as exc:
         return JsonResponse({'ok': False, 'error': str(exc)}, status=400)
@@ -657,7 +658,7 @@ def detail(request, pk):
     ctx = {
         'sel_start': latest_edit.pk if latest_edit else (original.pk if original else 0),
         'task': task, 'opened_at': opened_at, 'is_client': client_view, 'kinds': kinds, 'versions': versions, 'original': original, 'latest_edit': latest_edit,
-        'events': list(svc.events_for(u, task=task)), 'steps': steps,
+        'events': svc.thread_for(u, task, base=request.build_absolute_uri('/').rstrip('/')), 'steps': steps,
         'can_coord': 'C' in kinds, 'is_editor': 'E' in kinds, 'is_owner_client': 'K' in kinds,
         'can_assign': 'C' in kinds and permissions.has_perm(u, MODULE, 'assign'),
         'editors': svc.assignable(u, task) if 'C' in kinds else [], 'assignee_label': svc.assignee_label(task.category, internal=internal),
@@ -673,7 +674,7 @@ def detail(request, pk):
         'tone': task.client_tone if client_view else task.tone,
         'siblings': list(svc.tasks_for(u).filter(requirement=task.requirement).exclude(pk=task.pk).values('pk', 'number', 'status')[:30]) if not client_view else [],
         'today': india.today(), 'progress': svc.progress(task.requirement),
-        'can_comment': True, 'quick': request.GET.get('quick', ''), 'brief_voices': _brief_voices(u, task.requirement),
+        'can_comment': True, 'can_attach': svc.can_attach(u, task), 'max_post_files': svc.MAX_POST_FILES, 'quick': request.GET.get('quick', ''), 'brief_voices': _brief_voices(u, task.requirement),
         'voice_max': storage.max_voice_seconds(),
         'deliverable': task.deliverable if (task.deliverable_id and not client_view and permissions.has_perm(u, 'deliverables', 'view')) else None,
         'plan_use': svc.plan_allowance(task.client, task.category, timezone.localtime(task.created_at).date()) if not client_view else None,
@@ -753,9 +754,8 @@ def _steps(user, task, kinds, latest_edit) -> list:
         steps += [{'verb': 'approve', 'label': f'Approve {draft}' if draft else 'Approve', 'style': 'btn-primary',
                    'confirm': f'Approve {draft}? We will then prepare the final files for you.' if draft else f'Approve this {n} as final?'},
                   {'verb': 'revision', 'label': 'Ask for a change', 'style': 'btn-secondary', 'modal': 'revision'}]
-    if s == 'delivered' and kinds & {'K', 'C'}:            # something was wrong after delivery: reopen it on the same task, with the reason
-        steps.append({'verb': 'revision', 'label': 'Something is wrong? Ask for a change' if 'K' in kinds else 'Reopen for changes',
-                      'style': 'btn-secondary', 'modal': 'revision'})
+    if s == 'delivered' and 'C' in kinds:                  # approved work is final; a coordinator reopens it only for a real mistake
+        steps.append({'verb': 'revision', 'label': 'Reopen for changes', 'style': 'btn-secondary', 'modal': 'revision'})
     if 'E' in kinds or 'C' in kinds:
         if s == 'assigned' and task.assignee_id:
             if task.is_meeting:
@@ -974,8 +974,9 @@ def _act_coordinator(request, a):
 
 
 def _act_comment(request, a):
-    svc.comment(a, request.user, request.POST.get('body', ''), visibility=request.POST.get('visibility', 'internal'))
-    return 'Comment added.'
+    files = request.FILES.getlist('files')
+    svc.comment(a, request.user, request.POST.get('body', ''), visibility=request.POST.get('visibility', 'internal'), files=files)
+    return 'Message sent.' if files else 'Comment added.'
 
 
 def _act_replace(request, a):
@@ -1444,6 +1445,80 @@ def public_image_file(request, token):
         raise Http404
     resp = HttpResponse(store.read(key), content_type='image/jpeg')
     resp['Cache-Control'] = 'public, max-age=600'
+    resp['X-Robots-Tag'] = 'noindex'
+    return resp
+
+
+# ---------------------------------------------------------------- one shared update: the link that goes into WhatsApp
+
+def _public_post(request, token):
+    from crm.core import ratelimit
+    from crm.core.middleware import client_ip
+    if not ratelimit.hit('public-post', client_ip(request) or '', limit=120, window_seconds=60):
+        return None, HttpResponse('Too many requests. Try again in a minute.', status=429)
+    e = svc.post_from_token(token)
+    if e is None:
+        raise Http404
+    return e, None
+
+
+@require_GET
+def public_post(request, token):
+    """A shared update, opened from WhatsApp without signing in: what was said, the voice message, the pictures (watermarked), and below
+    it every step of the work so far, the way the client sees it. Approving or downloading needs signing in."""
+    e, refused = _public_post(request, token)
+    if refused:
+        return refused
+    from crm.models import CompanySettings
+    task = e.task
+    steps = svc.thread_for(None, task, public=True)
+    shared = next(x for x in steps if x.pk == e.pk)
+    first = next((v for v in shared.files if v.is_image), None)
+    return render(request, 'crm/studio/public_post.html', {
+        'e': shared, 'task': task, 'steps': steps, 'token': token, 'company': CompanySettings.get(),
+        'page_url': request.build_absolute_uri(),
+        'image_url': request.build_absolute_uri(reverse('crm:studio_public_post_file', args=[token, first.pk])) if first else '',
+        'open_url': request.build_absolute_uri(svc.url_for(task)),
+        'title': f'{task.number}: {task.title}',
+    })
+
+
+@require_GET
+def public_post_file(request, token, vpk):
+    """A picture on a shared update's page. Drafts and production files are always the watermarked copy: a link can travel anywhere."""
+    e, refused = _public_post(request, token)
+    if refused:
+        return refused
+    v = e.task.versions.filter(pk=vpk, client_visible=True).first()
+    if v is None or not v.is_image:
+        raise Http404
+    store = storage.get_storage()
+    if v.kind in ('edit', 'final'):
+        try:
+            key, mime = svc.ensure_proof(v), 'image/jpeg'
+        except Exception:
+            logger.exception('Could not make the watermarked copy of %s', v.pk)
+            raise Http404
+    else:
+        key, mime = (v.preview_key, 'image/jpeg') if v.preview_key else (v.storage_key, v.mime_type)
+    if not store.exists(key):
+        raise Http404
+    resp = HttpResponse(store.read(key), content_type=mime)
+    resp['Cache-Control'] = 'public, max-age=600'
+    resp['X-Robots-Tag'] = 'noindex'
+    return resp
+
+
+@require_GET
+def public_post_voice(request, token, pk):
+    e, refused = _public_post(request, token)
+    if refused:
+        return refused
+    voice = WorkVoice.objects.filter(pk=pk, task=e.task, visibility='client').first()
+    store = storage.get_storage()
+    if voice is None or not store.exists(voice.storage_key):
+        raise Http404
+    resp = _ranged(request, store.read(voice.storage_key), voice.mime_type)
     resp['X-Robots-Tag'] = 'noindex'
     return resp
 

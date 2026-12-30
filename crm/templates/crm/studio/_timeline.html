@@ -1,16 +1,43 @@
 {% load crm_tags %}
-{# The activity timeline. Clients only ever receive the client-visible rows; internal rows are marked for the team. #}
-<ol class="relative space-y-4 border-l border-gray-200 pl-5 dark:border-gray-800">
+{% comment %}
+The task's updates as a conversation (services.thread_for). Messages are bubbles, the steps that matter (a draft sent with its pictures,
+a picture approved or sent back, changes asked, approval, delivery) are cards with their pictures, and the rest are quiet lines. A client
+only ever receives what is visible to them. Every message and card can be shared on WhatsApp. Rows without a `look` (a submission's
+history) are shown as lines.
+{% endcomment %}
+<ol class="space-y-3" aria-label="Updates">
   {% for e in events %}
-  <li class="relative">
-    <span class="absolute -left-[27px] mt-1.5 h-3 w-3 rounded-full border-2 border-white {% if e.kind == 'comment' %}bg-brand-500{% elif e.kind == 'status' %}bg-success-500{% elif e.visibility == 'internal' %}bg-gray-400{% else %}bg-blue-light-500{% endif %} dark:border-gray-900"></span>
-    <p class="text-sm text-gray-800 dark:text-white/90">{% if is_client %}{{ e.text_for_client }}{% else %}{{ e.summary }}{% endif %}{% if not is_client and e.visibility == 'internal' %} <span class="badge badge-grey ml-1">Team only</span>{% endif %}</p>
-    {% if e.voice_id %}<audio controls preload="none" class="mt-2 h-10 w-full max-w-xs" src="{% url 'crm:studio_voice' e.voice_id %}">Your browser cannot play this voice message.</audio>{% endif %}
-    {% if e.field and e.old_value != e.new_value and e.kind != 'status' and e.kind != 'comment' %}
-      <p class="mt-1 text-theme-xs text-gray-500 dark:text-gray-400">Was: <span class="text-gray-700 dark:text-gray-300">{{ e.old_value|default:"nothing"|truncatechars:160 }}</span><br>Now: <span class="text-gray-700 dark:text-gray-300">{{ e.new_value|default:"nothing"|truncatechars:160 }}</span></p>
+  <li id="ev-{{ e.pk }}" class="scroll-mt-24 rounded-xl target:ring-2 target:ring-brand-300 target:ring-offset-4 dark:target:ring-offset-gray-900">
+    {% if e.look == 'message' %}
+    <div class="flex{% if e.actor_id == request.user.pk %} justify-end{% endif %}">
+      <div class="max-w-[92%] rounded-2xl px-4 py-3 sm:max-w-[80%] {% if e.actor_id == request.user.pk %}bg-brand-50 dark:bg-brand-500/15{% else %}bg-gray-100 dark:bg-white/5{% endif %}">
+        <p class="text-theme-xs font-medium text-gray-600 dark:text-gray-400">{% if e.actor_id == request.user.pk %}You{% else %}{{ e.actor_name|default:"The system" }}{% if e.actor_role and not is_client %} · {{ e.actor_role }}{% endif %}{% endif %}{% if not is_client and e.visibility == 'internal' %} <span class="badge badge-grey ml-1">Team only</span>{% endif %}</p>
+        {% if e.body %}<p class="mt-1 whitespace-pre-line break-words text-sm text-gray-800 dark:text-white/90">{{ e.body }}</p>
+        {% elif not e.voice_id and not e.files %}<p class="mt-1 text-sm text-gray-800 dark:text-white/90">{% if is_client %}{{ e.text_for_client }}{% else %}{{ e.summary }}{% endif %}</p>{% endif %}
+        {% if e.voice_id %}<audio controls preload="none" class="mt-2 h-10 w-full max-w-xs" src="{% url 'crm:studio_voice' e.voice_id %}">Your browser cannot play this voice message.</audio>{% endif %}
+        {% include "crm/studio/_thread_files.html" %}
+        {% include "crm/studio/_thread_foot.html" %}
+      </div>
+    </div>
+    {% elif e.look == 'card' %}
+    <div class="rounded-xl border-l-4 bg-white px-4 py-3 ring-1 ring-gray-100 dark:bg-white/3 dark:ring-gray-800 {% if e.new_value == 'approved' or e.new_value == 'delivered' %}border-success-500{% elif e.new_value == 'rejected' or e.new_value == 'revision_requested' or e.new_value == 'clarification' %}border-warning-500{% elif e.kind == 'version' %}border-gray-300 dark:border-gray-700{% else %}border-brand-500{% endif %}">
+      <p class="text-sm font-medium text-gray-800 dark:text-white/90">{% if is_client %}{{ e.text_for_client }}{% else %}{{ e.summary }}{% endif %}{% if not is_client and e.visibility == 'internal' %} <span class="badge badge-grey ml-1">Team only</span>{% endif %}</p>
+      {% if e.reason and e.kind == 'status' and not is_client %}<p class="mt-1 whitespace-pre-line text-theme-sm text-gray-600 dark:text-gray-400">{% if e.new_value == 'internal_review' %}Note{% else %}Reason{% endif %}: {{ e.reason }}</p>{% endif %}
+      {% include "crm/studio/_thread_files.html" %}
+      {% include "crm/studio/_thread_foot.html" with by=True %}
+    </div>
+    {% else %}
+    <div class="flex items-start gap-2 px-1">
+      <span class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full {% if e.visibility == 'internal' %}bg-gray-300 dark:bg-gray-600{% else %}bg-blue-light-500{% endif %}" aria-hidden="true"></span>
+      <div class="min-w-0 text-theme-xs text-gray-500 dark:text-gray-400">
+        <p class="text-gray-700 dark:text-gray-300">{% if is_client %}{{ e.text_for_client }}{% else %}{{ e.summary }}{% endif %}{% if not is_client and e.visibility == 'internal' %} <span class="badge badge-grey ml-1">Team only</span>{% endif %}</p>
+        {% if e.voice_id %}<audio controls preload="none" class="mt-2 h-10 w-full max-w-xs" src="{% url 'crm:studio_voice' e.voice_id %}">Your browser cannot play this voice message.</audio>{% endif %}
+        {% if e.field and e.old_value != e.new_value and e.kind != 'status' and e.kind != 'comment' %}<p class="mt-1">Was: <span class="text-gray-700 dark:text-gray-300">{{ e.old_value|default:"nothing"|truncatechars:160 }}</span> · Now: <span class="text-gray-700 dark:text-gray-300">{{ e.new_value|default:"nothing"|truncatechars:160 }}</span></p>{% endif %}
+        {% if e.reason and e.kind != 'comment' %}<p class="mt-1 whitespace-pre-line">Reason: {{ e.reason }}</p>{% endif %}
+        <p class="mt-0.5">{% if e.actor_name %}{{ e.actor_name }}{% if e.actor_role and not is_client %} · {{ e.actor_role }}{% endif %} · {% endif %}{{ e.created_at|dt }}</p>
+      </div>
+    </div>
     {% endif %}
-    {% if e.reason and e.kind != 'comment' %}<p class="mt-1 whitespace-pre-line text-theme-xs text-gray-600 dark:text-gray-400">{% if e.kind == 'status' and e.new_value == 'internal_review' %}Note{% else %}Reason{% endif %}: {{ e.reason }}</p>{% endif %}
-    <p class="mt-0.5 text-theme-xs text-gray-500 dark:text-gray-400">{% if e.actor_name %}{{ e.actor_name }}{% if e.actor_role and not is_client %} · {{ e.actor_role }}{% elif e.actor_role == 'Client' %} · You{% endif %} · {% endif %}{{ e.created_at|dt }}</p>
   </li>
   {% empty %}<li class="text-sm text-gray-500">Nothing has happened yet.</li>{% endfor %}
 </ol>

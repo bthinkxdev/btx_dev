@@ -64,7 +64,11 @@ async function sendVoice(url, voice, fields) {
   var ext = type.indexOf('mp4') >= 0 ? 'm4a' : (type.indexOf('ogg') >= 0 ? 'ogg' : 'webm');
   fd.append('file', voice.blob, 'voice.' + ext);
   fd.append('seconds', String(voice.seconds || 0));
-  Object.keys(fields || {}).forEach(function (k) { fd.append(k, fields[k]); });
+  Object.keys(fields || {}).forEach(function (k) {
+    var value = fields[k];
+    if (Array.isArray(value)) value.forEach(function (item) { fd.append(k, item); });   // several files under one name
+    else fd.append(k, value);
+  });
   try {
     var res = await fetch(url, { method: 'POST', body: fd, credentials: 'same-origin',
       headers: { 'X-CSRFToken': document.body.dataset.csrf, 'X-Requested-With': 'XMLHttpRequest' } });
