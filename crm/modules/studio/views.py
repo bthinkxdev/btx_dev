@@ -170,9 +170,10 @@ class WorkList(ListPage):
         'client': ('With the client', lambda qs, r: qs.filter(status='client_review')),
         'revisions': ('Revisions', lambda qs, r: qs.filter(status__in=('revision_requested', 'revision_in_progress'))),
         'done': ('Approved or delivered', lambda qs, r: qs.filter(status__in=('approved', 'delivered'))),
+        'cancelled': ('Cancelled', lambda qs, r: qs.filter(status='cancelled')),
         'removed': ('Removed', lambda qs, r: qs),
     }
-    client_quick = ('client', 'revisions', 'done')
+    client_quick = ('client', 'revisions', 'done', 'cancelled')
     export_name = 'tasks'
     export_columns = [('Number', 'number'), ('Submission', lambda a: a.requirement.number), ('Client', lambda a: a.client_name),
                       ('Title', 'title'), ('Status', lambda a: a.status_label), ('Priority', lambda a: a.get_priority_display()),
@@ -196,9 +197,17 @@ class WorkList(ListPage):
             return qs.filter(archived_at__isnull=False)
         return qs.filter(archived_at__isnull=True)
 
+    def apply_filters(self, qs):
+        """Cancelled tasks stay out of the list unless asked for: a search finds them, and so do the Cancelled
+        and Removed views and the Status filter."""
+        qs = super().apply_filters(qs)
+        g = self.request.GET
+        self.hiding = not (g.get('q', '').strip() or g.get('quick') in ('cancelled', 'removed') or g.get('status', '').strip())
+        return qs.exclude(status='cancelled') if self.hiding else qs
+
     def extra_context(self, qs):
         u = self.request.user
-        return {'is_client': _is_client(self.request), 'can_upload': permissions.has_perm(u, MODULE, 'create'),
+        return {'is_client': _is_client(self.request), 'can_upload': permissions.has_perm(u, MODULE, 'create'), 'hiding': getattr(self, 'hiding', False),
                 'search_placeholder': 'Search number, title or client', 'statuses': STATUSES}
 
 

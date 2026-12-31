@@ -655,6 +655,20 @@ class TimelineTests(StudioBase):
         self.assertIsNone(b.archived_at)
         self.assertEqual(a.events.filter(kind='replaced').count(), 1)
 
+    def test_cancelled_tasks_are_off_the_list_unless_asked_for(self):
+        a, b = self.tasks(self.submit(n=2))
+        WorkTask.objects.filter(pk=b.pk).update(status='cancelled')
+        web, url = self.web(self.u['sales']), reverse('crm:studio_list')
+        def listed(query=''):
+            return {t.pk for t in web.get(url + query).context['page_obj'].object_list}
+        self.assertIn(a.pk, listed())
+        self.assertNotIn(b.pk, listed())                                            # hidden by default
+        self.assertIn('Cancelled ones are hidden', web.get(url).content.decode())
+        self.assertEqual(listed('?quick=cancelled'), {b.pk})                        # the Cancelled view
+        self.assertIn(b.pk, listed('?status=cancelled'))                             # the Status filter
+        self.assertIn(b.pk, listed('?q=' + b.number.lstrip('#')))                   # a search finds it
+        self.assertNotIn(b.pk, listed('?quick=mine'))
+
     def test_an_editor_cannot_overwrite_or_replace_the_original(self):
         a = self.tasks(self.submit(n=1))[0]
         self.assign(a)
