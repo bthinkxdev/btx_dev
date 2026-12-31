@@ -19,7 +19,7 @@ from crm.core import audit, india, permissions
 from crm.core.views import Filter, ListPage, get_scoped, staff_required
 from crm.models import (OperationalException, QaItem, WorkApproval, BriefField, Client, ClientAccess, WorkNote, WorkPackage, WorkTask, Requirement, WorkVersion, WorkVoice)
 from crm.models.operations import WORK_EXCEPTIONS
-from crm.models.work import ACTIVE, CATEGORIES, CLIENT_CATEGORIES, CLIENT_LABELS, FIELD_KINDS, PRIORITIES, SOURCES, STATUSES, TEST_RESULTS, VERSION_KINDS
+from crm.models.work import ACTIVE, CATEGORIES, ENGINEERING, CLIENT_CATEGORIES, CLIENT_LABELS, FIELD_KINDS, PRIORITIES, SOURCES, STATUSES, TEST_RESULTS, VERSION_KINDS
 
 from . import ads, briefs, monthly, packages, release
 from . import services as svc
@@ -167,6 +167,7 @@ class WorkList(ListPage):
         'review': ('Internal review', lambda qs, r: qs.filter(status='internal_review')),
         'approval': ('Supervisor approval', lambda qs, r: qs.filter(Q(status='supervisor_review') | Q(awaiting_ok=True)).exclude(status='cancelled')),
         'internal': ('Internal tasks', lambda qs, r: qs.filter(client__isnull=True)),
+        'engineering': ('Development and QA', lambda qs, r: qs.filter(category__in=ENGINEERING)),
         'client': ('With the client', lambda qs, r: qs.filter(status='client_review')),
         'revisions': ('Revisions', lambda qs, r: qs.filter(status__in=('revision_requested', 'revision_in_progress'))),
         'done': ('Approved or delivered', lambda qs, r: qs.filter(status__in=('approved', 'delivered'))),
@@ -679,7 +680,7 @@ def detail(request, pk):
         'stage_choices': [(k, l) for k, l in STATUSES if k != task.status and k not in svc.RETIRED_STATUSES
                           and (task.has_client_step or k not in svc.CLIENT_ONLY_STAGES)], 'noun': svc.noun(task),
         'my_acks': set(task.notes.filter(acks__user=u).values_list('pk', flat=True)) if not client_view else set(),
-        'label': task.client_label if client_view else task.status_label,
+        'label': task.client_label if client_view else task.status_label, 'dev_words': DEV_WORDS.get(task.category, {}),
         'tone': task.client_tone if client_view else task.tone,
         'siblings': list(svc.tasks_for(u).filter(requirement=task.requirement).exclude(pk=task.pk).values('pk', 'number', 'status')[:30]) if not client_view else [],
         'today': india.today(), 'progress': svc.progress(task.requirement),
@@ -744,6 +745,17 @@ def _a_an(word: str) -> str:
     return ('an ' if word[:1].lower() in 'aeiou' else 'a ') + word.lower()
 
 
+# The buttons of a development, bug or QA task, in the words of its stages (models.work.ENGINEERING_STAGES).
+DEV_WORDS = {
+    'development': {'start': 'Start developing', 'finish': 'Send for testing', 'back': 'Back to developing', 'fix': 'Needs a fix',
+                    'question': 'What did you build or change?', 'hint': 'What changed, what to test, and links (pull request, preview, build)'},
+    'bug': {'start': 'Start fixing', 'finish': 'Send for testing', 'back': 'Back to fixing', 'fix': 'Needs a fix',
+            'question': 'What was wrong, and how did you fix it?', 'hint': 'The cause, the fix, how to check it, and any links'},
+    'qa': {'start': 'Start testing', 'finish': 'Testing done', 'back': 'Back to testing', 'fix': 'Needs a retest',
+           'question': 'What did you test, and what did you find?', 'hint': 'What passed, what failed, and links to the bug tasks or screenshots'},
+}
+
+
 def _steps(user, task, kinds, latest_edit) -> list:
     """The one or two things this person should do next, as buttons. The rest of the controls sit under 'More'."""
     s = task.status
@@ -757,6 +769,7 @@ def _steps(user, task, kinds, latest_edit) -> list:
                      {'verb': 'decline_task', 'label': 'Decline', 'style': 'btn-secondary', 'modal': 'decline'}]
         return steps
     client_step = task.has_client_step
+    words = DEV_WORDS.get(task.category, {})
     who = svc.assignee_label(task.category, internal=task.client_id is None).lower()
     draft = f'Draft {task.drafts_sent}' if task.drafts_sent else ''
     if 'K' in kinds and s == 'client_review':
@@ -770,18 +783,18 @@ def _steps(user, task, kinds, latest_edit) -> list:
             if task.is_meeting:
                 steps.append({'verb': 'finish', 'label': 'The meeting is done', 'style': 'btn-primary', 'modal': 'finish'})
             else:
-                steps.append({'verb': 'start', 'label': 'Start work' if not photo else 'Start editing', 'style': 'btn-primary'})
+                steps.append({'verb': 'start', 'label': words.get('start') or ('Start editing' if photo else 'Start work'), 'style': 'btn-primary'})
                 if not client_step:
-                    steps.append({'verb': 'finish', 'label': 'Work is done', 'style': 'btn-secondary', 'modal': 'finish'})
+                    steps.append({'verb': 'finish', 'label': words.get('finish', 'Work is done'), 'style': 'btn-secondary', 'modal': 'finish'})
         if s == 'revision_requested' and task.assignee_id:
             steps.append({'verb': 'start', 'label': 'Start the revision', 'style': 'btn-primary'})
         if s in ('editing', 'revision_in_progress', 'changes_internal'):
             if client_step:
                 steps += _draft_steps(task)
             elif s != 'changes_internal':
-                steps.append({'verb': 'finish', 'label': 'The meeting is done' if task.is_meeting else 'Work is done', 'style': 'btn-primary', 'modal': 'finish'})
+                steps.append({'verb': 'finish', 'label': 'The meeting is done' if task.is_meeting else words.get('finish', 'Work is done'), 'style': 'btn-primary', 'modal': 'finish'})
             if s == 'changes_internal':
-                steps.append({'verb': 'start', 'label': 'Back to editing' if photo else 'Back to work', 'style': 'btn-secondary' if client_step else 'btn-primary'})
+                steps.append({'verb': 'start', 'label': words.get('back') or ('Back to editing' if photo else 'Back to work'), 'style': 'btn-secondary' if client_step else 'btn-primary'})
     send_back = {'verb': 'changes', 'label': 'Send back for changes', 'style': 'btn-secondary', 'modal': 'changes'}
     approve_label = 'Approve and send to client' if client_step else 'Approve'
     may_approve = 'S' in kinds and (task.assignee_id != user.pk or permissions.is_super_admin(user))
@@ -800,7 +813,7 @@ def _steps(user, task, kinds, latest_edit) -> list:
                 steps.append({**send, 'label': approve_label} if task.needs_approval else send)
             else:
                 steps.append({**done, 'label': 'Approve'} if task.needs_approval else done)
-            steps.append({**send_back, 'label': 'Ask for changes' if who == 'person' else f'Ask {who} for changes'})
+            steps.append({**send_back, 'label': words.get('fix') or ('Ask for changes' if who == 'person' else f'Ask {who} for changes')})
         if s == 'approved':
             if client_step:
                 has_production = task.versions.filter(kind='final').exists()
@@ -808,7 +821,7 @@ def _steps(user, task, kinds, latest_edit) -> list:
                               'confirm': 'Deliver now? The client gets the production files and the approved draft without the watermark.' if has_production
                               else 'No production files were added. Deliver the approved draft as it is? The client gets it without the watermark.'})
             else:
-                steps.append(send_back)
+                steps.append({**send_back, 'label': 'Reopen'} if words else send_back)
         if s == 'on_hold':
             steps.append({'verb': 'resume', 'label': 'Resume', 'style': 'btn-primary'})
         if s == 'client_review':
@@ -984,8 +997,9 @@ def _act_coordinator(request, a):
 
 def _act_comment(request, a):
     files = request.FILES.getlist('files')
-    svc.comment(a, request.user, request.POST.get('body', ''), visibility=request.POST.get('visibility', 'internal'), files=files)
-    return 'Message sent.' if files else 'Comment added.'
+    daylog = bool(request.POST.get('daylog'))
+    svc.comment(a, request.user, request.POST.get('body', ''), visibility=request.POST.get('visibility', 'internal'), files=files, daylog=daylog)
+    return "Today's work added." if daylog else ('Message sent.' if files else 'Comment added.')
 
 
 def _act_replace(request, a):

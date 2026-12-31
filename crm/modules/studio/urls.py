@@ -1,11 +1,12 @@
 from django.urls import path
 
-from . import views
+from . import calendar, views
 
 urlpatterns = [
     path('studio/', views.home, name='studio_home'),
     path('studio/list/', views.WorkList.as_view(), name='studio_list'),
     path('studio/mine/', views.mine, name='studio_mine'),
+    path('studio/calendar/', calendar.task_calendar, name='studio_calendar'),
     path('studio/mine/live/', views.mine_live, name='studio_mine_live'),
     path('studio/new/', views.new_request, name='studio_new'),
     path('studio/<int:pk>/add-file/', views.task_file, name='studio_task_file'),

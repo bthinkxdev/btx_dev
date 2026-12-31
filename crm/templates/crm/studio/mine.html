@@ -3,7 +3,7 @@
 {% block page_header %}
 <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
   <h1 class="page-title">My tasks</h1>
-  <div class="flex flex-wrap gap-2"><a href="{% url 'crm:studio_list' %}" class="btn btn-secondary">All tasks</a>{% if can_create %}<a href="{% url 'crm:studio_new' %}" class="btn btn-primary">{% icon 'plus' 18 %} New task</a>{% endif %}</div>
+  <div class="flex flex-wrap gap-2"><a href="{% url 'crm:studio_calendar' %}" class="btn btn-secondary">{% icon 'calendar' 16 %} Calendar</a><a href="{% url 'crm:studio_list' %}" class="btn btn-secondary">All tasks</a>{% if can_create %}<a href="{% url 'crm:studio_new' %}" class="btn btn-primary">{% icon 'plus' 18 %} New task</a>{% endif %}</div>
 </div>
 {% endblock %}
 {% block content %}

@@ -41,6 +41,22 @@ STATUSES = [
     ('on_hold', 'On hold'), ('cancelled', 'Cancelled'),
 ]
 STATUS_LABELS = dict(STATUSES)
+# Development, bug and QA tasks are named in the words developers use. The stages underneath are the same as every other task, so
+# assigning, review, notifications, sign-off and reports all work unchanged: To do -> Developing -> Testing -> Completed, and Fix needed
+# when testing sends it back.
+ENGINEERING_STAGES = {
+    'development': {'assigned': 'To do', 'editing': 'Developing', 'internal_review': 'Testing', 'changes_internal': 'Fix needed'},
+    'bug': {'assigned': 'To do', 'editing': 'Fixing', 'internal_review': 'Testing', 'changes_internal': 'Fix needed'},
+    'qa': {'assigned': 'To do', 'editing': 'Testing', 'internal_review': 'Results in review', 'changes_internal': 'Retest needed'},
+}
+
+
+def stage_name(category: str, status: str, client_step: bool) -> str:
+    """What a stage is called on this kind of task, for the team. (Clients see CLIENT_LABELS.)"""
+    if status == 'approved' and not client_step:
+        return 'Completed'
+    return ENGINEERING_STAGES.get(category, {}).get(status) or STATUS_LABELS.get(status, status)
+
 
 # What a client sees. Clients never need to know our internal steps.
 CLIENT_LABELS = {
@@ -234,10 +250,16 @@ class WorkTask(TimeStamped):
         return self.client.display_name if self.client_id else 'Internal task'
 
     @property
+    def is_engineering(self) -> bool:
+        return self.category in ENGINEERING
+
+    @property
     def status_label(self) -> str:
-        if self.status == 'approved' and not self.has_client_step:
-            return 'Completed'
-        return self.get_status_display()
+        return stage_name(self.category, self.status, self.has_client_step)
+
+    def stage(self, status: str) -> str:
+        """Any stage's name on this task, such as the one it came from."""
+        return stage_name(self.category, status, self.has_client_step)
 
     @property
     def client_tone(self):

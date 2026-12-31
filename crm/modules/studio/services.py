@@ -635,7 +635,7 @@ def transition(task, to: str, actor, *, reason: str = '', note: str = '', _quiet
         frm = a.status
         allowed = moves_from(a).get(to)
         if not allowed:
-            raise WorkError(f'A {noun(a)} that is "{STATUS_LABELS[frm]}" cannot be moved to "{STATUS_LABELS[to]}".')
+            raise WorkError(f'A {noun(a)} that is "{a.stage(frm)}" cannot be moved to "{a.stage(to)}".')
         if a.archived_at:
             raise WorkError(f'This {noun(a)} was removed. Restore it first.')
         if a.awaiting_ok and to in NEEDS_OK_FIRST:
@@ -701,8 +701,8 @@ def transition(task, to: str, actor, *, reason: str = '', note: str = '', _quiet
         a.save(update_fields=['status', 'status_changed_at', 'resume_status', 'revision_count', 'client_wait_since', 'drafts_sent', 'updated_at'])
         client_visible = to in CLIENT_SEES and a.has_client_step
         who = name_of(actor)
-        label_to = 'Completed' if to == 'approved' and not a.has_client_step else STATUS_LABELS[to]
-        text = f'{who} moved it from "{STATUS_LABELS[frm]}" to "{label_to}".'
+        label_to = a.stage(to)
+        text = f'{who} moved it from "{a.stage(frm)}" to "{label_to}".'
         if frm == 'supervisor_review' and to in ('client_review', 'approved'):
             text = f'{who} approved it as supervisor. It is now "{label_to}".'
         if acting_for_client:
@@ -893,13 +893,17 @@ def _notify_status(a, to, actor, ev, reason):
         _tell(clients, actor, f'Editing started on {name}' if photo else f'Work started on {name}',
               'Our editor has started working on your photo.' if photo else f'We have started working on your {n}.', a, ev, 'work_editing')
     elif to == 'internal_review':
-        _tell(coords, actor, f'{name} is ready for internal review', f'{name_of(a.assignee)} finished the {"edit" if photo else n}.', a, ev, 'work_review', level='warning')
+        title = f'{name} is ready for internal review'
+        if a.is_engineering:
+            title = f'{name}: the test results are ready to review' if a.category == 'qa' else f'{name} is ready for testing'
+        _tell(coords, actor, title, f'{name_of(a.assignee)} finished the {"edit" if photo else n}.', a, ev, 'work_review', level='warning')
     elif to == 'supervisor_review':
         _tell(supervisors_for(a), actor, f'{name} is waiting for your approval', f'{a.title}. {a.client_name}. Sent by {name_of(actor)}.', a, ev, 'work_supervisor', level='warning')
     elif to == 'approved' and not a.has_client_step:
         _tell(coords + editor, actor, f'{name} is completed', f'{a.title}. Approved by {name_of(actor)}.', a, ev, 'work_approved')
     elif to == 'changes_internal':
-        _tell(editor + (coords if ev.old_value == 'supervisor_review' else []), actor, f'Changes needed on {name}', reason, a, ev, 'work_changes')
+        _tell(editor + (coords if ev.old_value == 'supervisor_review' else []), actor,
+              f'{a.stage(to)}: {name}' if a.is_engineering else f'Changes needed on {name}', reason, a, ev, 'work_changes')
     elif to == 'client_review':
         _tell(clients, actor, 'Your edited photo is ready' if photo else f'Your {n} is ready', f'{name} is ready for you to review. Approve it or ask for a change.', a, ev, 'work_ready')
     elif to == 'revision_requested':
@@ -930,7 +934,7 @@ def resume(task, actor, reason: str = '') -> WorkTask:
         now = timezone.now()
         a.status, a.resume_status, a.status_changed_at = to, '', now
         a.save(update_fields=['status', 'resume_status', 'status_changed_at', 'updated_at'])
-        ev = _event(a.requirement, 'status', actor, f'{name_of(actor)} resumed it: back to "{STATUS_LABELS[to]}".', task=a,
+        ev = _event(a.requirement, 'status', actor, f'{name_of(actor)} resumed it: back to "{a.stage(to)}".', task=a,
                     visibility='client', client_summary=f'The {noun(a)} is moving again.', field='status', old='on_hold', new=to, reason=reason)
         audit.log('work.status', a, actor=actor, changes={'from': 'on_hold', 'to': to})
         _tell([a.assignee] if a.assignee_id else [], actor, f'{a.number} is back in progress', reason, a, ev, 'work_resumed')
@@ -982,7 +986,7 @@ def assign(task, editor, actor, *, deadline=None, priority: str | None = None, r
         if a.awaiting_ok and is_supervisor(actor, a):              # a supervisor who chooses who does it has accepted the task
             _clear_ok(a, actor)
         if frm:
-            _event(a.requirement, 'status', actor, f'{name_of(actor)} moved it from "{STATUS_LABELS[frm]}" to "Assigned".', task=a,
+            _event(a.requirement, 'status', actor, f'{name_of(actor)} moved it from "{a.stage(frm)}" to "{a.stage("assigned")}".', task=a,
                    field='status', old=frm, new='assigned', reason=reason)
         audit.log('work.assigned', a, actor=actor, changes={'assignee': str(editor), 'previous': str(previous) if previous else '', 'reason': reason})
     if priority and priority != a.priority:
@@ -1229,9 +1233,10 @@ def share_message(task, link: str) -> str:
 
 # ---------------------------------------------------------------- comments
 
-def comment(task, actor, body: str = '', *, visibility: str = 'internal', voice=None, files=()) -> WorkEvent:
+def comment(task, actor, body: str = '', *, visibility: str = 'internal', voice=None, files=(), daylog: bool = False) -> WorkEvent:
     """A message on the task: written, spoken (`voice` is the checked recording from storage.check_voice), with pictures, or any mix.
-    The pictures are kept as references of the task, tied to the message, and seen by whoever can read the message."""
+    The pictures are kept as references of the task, tied to the message, and seen by whoever can read the message. `daylog` marks a
+    team member's message as their work on the task for the day: it is shown as "Today's work" here and in their day's activity log."""
     body = (body or '').strip()
     files = [f for f in (files or ()) if f]
     if len(files) > MAX_POST_FILES:
@@ -1258,7 +1263,10 @@ def comment(task, actor, body: str = '', *, visibility: str = 'internal', voice=
         extras = ([f'a voice message, {v.seconds}s'] if body and v else []) + ([pics] if pictures and (body or v) else [])
         if extras:
             text = f'{text} (with {" and ".join(extras)})'
-        ev = _event(a.requirement, 'voice' if (v and not body and not pictures) else 'comment', actor, text, task=a, visibility=visibility,
+        kind = 'voice' if (v and not body and not pictures) else 'comment'
+        if daylog and not is_client and body:
+            kind = 'daylog'
+        ev = _event(a.requirement, kind, actor, text, task=a, visibility=visibility,
                     new=body[:2000], voice=v, client_summary=text if visibility == 'client' else '')
         for processed, name in pictures:
             _store(task=a, processed=processed, kind='reference', label='Reference', actor=actor,
@@ -1292,8 +1300,11 @@ CARD_MOVES = ('internal_review', 'client_review', 'clarification', 'revision_req
 POST_SALT = 'crm-studio-post'
 
 
+MESSAGE_KINDS = ('comment', 'voice', 'daylog')     # someone speaking on the task, as opposed to a step it went through
+
+
 def _look(e) -> str:
-    if e.kind in ('comment', 'voice'):
+    if e.kind in MESSAGE_KINDS:
         return 'message'
     if e.kind in ('image_decision', 'version') or (e.kind == 'status' and e.new_value in CARD_MOVES):
         return 'card'
@@ -1361,8 +1372,8 @@ def share_link(e, task, base: str) -> str:
 def share_text(e, task, link: str) -> str:
     """The update as a WhatsApp message: the task, who said what, how many pictures, and the link."""
     public = is_public(e, task)
-    body = (e.new_value or '').strip() if e.kind in ('comment', 'voice') else ''
-    if e.kind in ('comment', 'voice'):
+    body = (e.new_value or '').strip() if e.kind in MESSAGE_KINDS else ''
+    if e.kind in MESSAGE_KINDS:
         line = f'{e.actor_name}: {body}' if body else (f'{e.actor_name} sent a voice message.' if e.voice_id else f'{e.actor_name} sent pictures.')
     else:
         line = e.text_for_client if public else e.summary
@@ -2629,12 +2640,12 @@ def intervene(task, to: str, actor, *, reason: str) -> WorkTask:
         a.save(update_fields=['status', 'status_changed_at', 'resume_status', 'client_wait_since', 'supervisor', 'drafts_sent', 'updated_at'])
         client_visible = to in CLIENT_SEES and a.has_client_step
         ev = _event(a.requirement, 'intervention', actor,
-                    f'{name_of(actor)} stepped in and moved it from "{STATUS_LABELS[frm]}" to "{STATUS_LABELS[to]}". Reason: {reason}',
+                    f'{name_of(actor)} stepped in and moved it from "{a.stage(frm)}" to "{a.stage(to)}". Reason: {reason}',
                     task=a, visibility='client' if client_visible else 'internal',
                     client_summary=CLIENT_SEES.get(to, '') if client_visible else '', field='status', old=frm, new=to, reason=reason,
                     version=edit if to == 'client_review' else None)
         audit.log('work.intervened', a, actor=actor, changes={'from': frm, 'to': to, 'reason': reason})
     _notify_status(a, to, actor, ev, reason)
     _tell(coordinators_for(a) + ([a.assignee] if a.assignee_id else []), actor, f'The supervisor stepped in on {a.number}',
-          f'Now "{STATUS_LABELS[to]}". {reason}', a, ev, 'work_instruction', level='warning')
+          f'Now "{a.stage(to)}". {reason}', a, ev, 'work_instruction', level='warning')
     return a

@@ -12,7 +12,8 @@ history) are shown as lines.
     <div class="flex{% if e.actor_id == request.user.pk %} justify-end{% endif %}">
       <div class="max-w-[92%] rounded-2xl px-4 py-3 sm:max-w-[80%] {% if e.actor_id == request.user.pk %}bg-brand-50 dark:bg-brand-500/15{% else %}bg-gray-100 dark:bg-white/5{% endif %}">
         <p class="text-theme-xs font-medium text-gray-600 dark:text-gray-400">{% if e.actor_id == request.user.pk %}You{% else %}{{ e.actor_name|default:"The system" }}{% if e.actor_role and not is_client %} · {{ e.actor_role }}{% endif %}{% endif %}{% if not is_client and e.visibility == 'internal' %} <span class="badge badge-grey ml-1">Team only</span>{% endif %}</p>
-        {% if e.body %}<p class="mt-1 whitespace-pre-line break-words text-sm text-gray-800 dark:text-white/90">{{ e.body }}</p>
+        {% if e.kind == 'daylog' %}<span class="badge badge-blue mt-1">Today's work</span>{% endif %}
+        {% if e.body %}<p class="msg-text mt-1 whitespace-pre-line break-words text-sm text-gray-800 dark:text-white/90">{{ e.body|urlize }}</p>
         {% elif not e.voice_id and not e.files %}<p class="mt-1 text-sm text-gray-800 dark:text-white/90">{% if is_client %}{{ e.text_for_client }}{% else %}{{ e.summary }}{% endif %}</p>{% endif %}
         {% if e.voice_id %}<audio controls preload="none" class="mt-2 h-10 w-full max-w-xs" src="{% url 'crm:studio_voice' e.voice_id %}">Your browser cannot play this voice message.</audio>{% endif %}
         {% include "crm/studio/_thread_files.html" %}
@@ -32,8 +33,8 @@ history) are shown as lines.
       <div class="min-w-0 text-theme-xs text-gray-500 dark:text-gray-400">
         <p class="text-gray-700 dark:text-gray-300">{% if is_client %}{{ e.text_for_client }}{% else %}{{ e.summary }}{% endif %}{% if not is_client and e.visibility == 'internal' %} <span class="badge badge-grey ml-1">Team only</span>{% endif %}</p>
         {% if e.voice_id %}<audio controls preload="none" class="mt-2 h-10 w-full max-w-xs" src="{% url 'crm:studio_voice' e.voice_id %}">Your browser cannot play this voice message.</audio>{% endif %}
-        {% if e.field and e.old_value != e.new_value and e.kind != 'status' and e.kind != 'comment' %}<p class="mt-1">Was: <span class="text-gray-700 dark:text-gray-300">{{ e.old_value|default:"nothing"|truncatechars:160 }}</span> · Now: <span class="text-gray-700 dark:text-gray-300">{{ e.new_value|default:"nothing"|truncatechars:160 }}</span></p>{% endif %}
-        {% if e.reason and e.kind != 'comment' %}<p class="mt-1 whitespace-pre-line">Reason: {{ e.reason }}</p>{% endif %}
+        {% if e.field and e.old_value != e.new_value and e.kind != 'status' and e.kind != 'comment' and e.kind != 'daylog' %}<p class="mt-1">Was: <span class="text-gray-700 dark:text-gray-300">{{ e.old_value|default:"nothing"|truncatechars:160 }}</span> · Now: <span class="text-gray-700 dark:text-gray-300">{{ e.new_value|default:"nothing"|truncatechars:160 }}</span></p>{% endif %}
+        {% if e.reason and e.kind != 'comment' and e.kind != 'daylog' %}<p class="mt-1 whitespace-pre-line">Reason: {{ e.reason }}</p>{% endif %}
         <p class="mt-0.5">{% if e.actor_name %}{{ e.actor_name }}{% if e.actor_role and not is_client %} · {{ e.actor_role }}{% endif %} · {% endif %}{{ e.created_at|dt }}</p>
       </div>
     </div>

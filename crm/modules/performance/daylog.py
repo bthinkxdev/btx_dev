@@ -52,7 +52,7 @@ def entries(user, day: date) -> dict:
                            reverse('crm:lead_detail', args=[a.lead_id]), quiet=a.kind == 'system' and a.source_label != 'parked_review'))
     for ev in WorkEvent.objects.filter(actor=user, created_at__gte=s, created_at__lt=e).select_related('task'):
         if ev.task_id:
-            rows.append(_entry(ev.created_at, 'task', 'Task', f'{ev.task.number} {ev.task.title}: {ev.summary}',
+            rows.append(_entry(ev.created_at, 'task', "Today's work" if ev.kind == 'daylog' else 'Task', f'{ev.task.number} {ev.task.title}: {ev.summary}',
                                reverse('crm:studio_detail', args=[ev.task_id])))
         else:
             rows.append(_entry(ev.created_at, 'task', 'Task', ev.summary))

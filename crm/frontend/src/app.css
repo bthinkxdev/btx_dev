@@ -2015,3 +2015,26 @@ a.task-hero-client:hover { color: var(--brand); }
 @media (min-width: 640px) { .tp-composer { padding: 1.25rem 1.5rem; } }
 .tp-actions .btn.text-error-600 { color: var(--color-error-600); }
 .dark .tp-actions .btn.text-error-600 { color: var(--color-error-400); }
+
+/* Links written in a task update are clickable and read as links. */
+.msg-text a { color: var(--color-brand-600); text-decoration: underline; word-break: break-all; }
+.dark .msg-text a { color: var(--color-brand-400); }
+
+/* Task calendar: one colour per kind of work, red when late, faded when finished. */
+.cal-dot { display: inline-block; width: .5rem; height: .5rem; border-radius: 9999px; margin-right: .375rem; vertical-align: middle; background: var(--cal); }
+.cal-chip { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-radius: .375rem; padding: .125rem .375rem;
+  font-size: var(--text-theme-xs); border-left: 3px solid var(--cal); background: color-mix(in srgb, var(--cal) 10%, transparent); color: var(--color-gray-800); }
+.dark .cal-chip { color: rgb(255 255 255 / .85); }
+.cal-card { display: block; border-radius: 1rem; border: 1px solid var(--color-gray-200); border-left: 4px solid var(--cal); padding: .75rem; }
+.dark .cal-card { border-color: var(--color-gray-800); border-left-color: var(--cal); }
+.cal-card:hover { background: color-mix(in srgb, var(--cal) 6%, transparent); }
+.cal-engineering { --cal: var(--color-blue-light-500); }
+.cal-design { --cal: var(--color-brand-500); }
+.cal-marketing { --cal: var(--color-orange-500); }
+.cal-meeting { --cal: var(--color-success-500); }
+.cal-other { --cal: var(--color-gray-400); }
+.cal-chip.is-late, .cal-card.is-late { --cal: var(--color-error-500); }
+.cal-chip.is-late { color: var(--color-error-700); }
+.dark .cal-chip.is-late { color: var(--color-error-400); }
+.cal-chip.is-done, .cal-card.is-done { opacity: .55; }
+.cal-chip.is-done { text-decoration: line-through; }

@@ -491,3 +491,75 @@ class RoleMigrationTests(TaskCentreBase):
         self.migration.give_access(django_apps, None)
         self.assertEqual(Role.objects.get(code='team_member').grants['studio'], {'view': 'company'})
         self.assertEqual(Role.objects.get(code='studio_supervisor').name, 'Quality lead')
+
+
+class DeveloperTaskTests(TaskCentreBase):
+    """Development, bug and QA tasks: the same engine, in developers' words, with a day log, links and a calendar."""
+
+    def dev_task(self, category='development', **kw):
+        req = svc.create_requirement(client=None, actor=self.sales, category=category, title='Login with a phone number',
+                                     description='Let people sign in with an OTP', needs_approval=False, assignee=self.dev,
+                                     preferred_deadline=india.today() + timedelta(days=2), **kw)
+        return req.tasks.get()
+
+    def test_the_stages_are_named_in_developers_words(self):
+        task = self.dev_task()
+        page = self.web(self.dev).get(reverse('crm:studio_detail', args=[task.pk])).content.decode()
+        self.assertIn('To do', page)
+        self.assertIn('Start developing', page)
+        svc.transition(task, 'editing', self.dev)
+        task.refresh_from_db()
+        self.assertEqual(task.status_label, 'Developing')
+        self.assertIn('Send for testing', self.web(self.dev).get(reverse('crm:studio_detail', args=[task.pk])).content.decode())
+        svc.transition(task, 'internal_review', self.dev, note='Done: https://github.com/example/app/pull/7')
+        task.refresh_from_db()
+        self.assertEqual(task.status_label, 'Testing')
+        self.assertTrue(Notification.objects.filter(user=self.sales, title=f'{task.number} is ready for testing').exists())
+        self.assertIn('Needs a fix', self.web(self.sales).get(reverse('crm:studio_detail', args=[task.pk])).content.decode())
+        svc.transition(task, 'changes_internal', self.sales, reason='The OTP never arrives')
+        task.refresh_from_db()
+        self.assertEqual(task.status_label, 'Fix needed')
+        self.assertTrue(task.requirement.events.filter(summary__contains='from "Testing" to "Fix needed"').exists())
+        self.assertTrue(Notification.objects.filter(user=self.dev, title=f'Fix needed: {task.number}').exists())
+        svc.transition(task, 'editing', self.dev)
+        svc.transition(task, 'internal_review', self.dev, note='Fixed the sender id')
+        svc.transition(task, 'approved', self.sales)
+        task.refresh_from_db()
+        self.assertEqual(task.status_label, 'Completed')
+
+    def test_qa_and_bug_tasks_have_their_own_words(self):
+        qa, bug = self.dev_task('qa'), self.dev_task('bug')
+        svc.transition(qa, 'editing', self.dev)
+        svc.transition(bug, 'editing', self.dev)
+        qa.refresh_from_db(); bug.refresh_from_db()
+        self.assertEqual((qa.status_label, bug.status_label), ('Testing', 'Fixing'))
+        self.assertIn('Testing done', self.web(self.dev).get(reverse('crm:studio_detail', args=[qa.pk])).content.decode())
+
+    def test_todays_work_is_marked_and_reaches_the_day_log(self):
+        from crm.modules.performance import daylog
+        task = self.dev_task()
+        r = self.web(self.dev).post(reverse('crm:studio_action', args=[task.pk, 'comment']),
+                                    {'body': 'Built the OTP screen. Preview: https://preview.example.test/otp', 'daylog': '1'})
+        self.assertEqual(r.status_code, 302)
+        ev = task.requirement.events.get(kind='daylog')
+        page = self.web(self.sales).get(reverse('crm:studio_detail', args=[task.pk])).content.decode()
+        self.assertIn('badge badge-blue mt-1">Today\'s work</span>', page)
+        self.assertIn('href="https://preview.example.test/otp"', page)          # links in an update can be clicked
+        self.assertEqual(ev.actor, self.dev)
+        self.assertTrue(any(row['tag'] == "Today's work" for row in daylog.entries(self.dev, india.today())['rows']))
+
+    def test_the_calendar_shows_each_task_on_its_day(self):
+        task = self.dev_task()
+        undated = svc.create_requirement(client=None, actor=self.sales, category='bug', title='Footer overlaps on small phones',
+                                         description='Seen on a 360 px screen', needs_approval=False, assignee=self.dev).tasks.get()
+        r = self.web(self.dev).get(reverse('crm:studio_calendar') + '?view=month&group=engineering')
+        self.assertEqual(r.status_code, 200)
+        body = r.content.decode()
+        self.assertIn(f'{task.number} Login with a phone number', body)
+        self.assertIn('No date yet', body)
+        self.assertIn(f'{undated.number} Footer overlaps', body)
+        week = self.web(self.dev).get(reverse('crm:studio_calendar') + f'?view=week&start={india.today().isoformat()}').content.decode()
+        self.assertIn(f'{task.number} Login with a phone number', week)
+        design_only = self.web(self.dev).get(reverse('crm:studio_calendar') + '?view=month&group=design').content.decode()
+        self.assertNotIn(f'{task.number} Login', design_only)
+        self.assertEqual(self.web(self.client_user).get(reverse('crm:studio_calendar')).status_code, 302)
