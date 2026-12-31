@@ -77,6 +77,7 @@ FIELD_KINDS = [('text', 'Short answer'), ('textarea', 'Long answer'), ('choice',
                ('date', 'Date'), ('url', 'Web address'), ('number', 'Number')]
 
 VERSION_KINDS = [('original', 'Original photo'), ('reference', 'Reference'), ('edit', 'Draft'), ('final', 'Production file')]
+SERIES = {'edit': 'V', 'final': 'V', 'reference': 'R', 'original': 'O'}     # drafts and production files are the versions of the work
 # How many drafts the person doing the work may send before a supervisor has to allow more. Each draft is sent once and never again.
 MAX_DRAFTS = 6
 QUESTION_AUDIENCES = [('team', 'The team'), ('client', 'The client')]
@@ -296,6 +297,7 @@ class WorkVersion(models.Model):
     task = models.ForeignKey(WorkTask, on_delete=models.PROTECT, related_name='versions')
     kind = models.CharField(max_length=10, choices=VERSION_KINDS, db_index=True)
     number = models.PositiveIntegerField(help_text='1, 2, 3... within the image')
+    serial = models.PositiveIntegerField(null=True, blank=True, help_text='The number people see: the work (drafts and production files) is V1, V2...; references are R1, R2...; the client\'s own photos O1, O2...')
     label = models.CharField(max_length=60, blank=True, help_text='Original, First edit, Revision 1, Final')
     storage_key = models.CharField(max_length=400)
     thumb_key = models.CharField(max_length=400, blank=True)
@@ -332,10 +334,23 @@ class WorkVersion(models.Model):
     def __str__(self):
         return self.code
 
+    def save(self, *args, **kwargs):
+        if self.serial is None:          # files are only ever added, under the task's lock, so the next number in the series is free
+            same = [k for k, prefix in SERIES.items() if prefix == SERIES[self.kind]]
+            last = WorkVersion.objects.filter(task_id=self.task_id, kind__in=same).aggregate(m=models.Max('serial'))['m']
+            self.serial = (last or 0) + 1
+        super().save(*args, **kwargs)
+
+    @property
+    def short(self) -> str:
+        """V3 for the work itself, R2 for a reference, O1 for the client's own photo."""
+        return f'{SERIES[self.kind]}{self.serial}'
+
     @property
     def code(self) -> str:
-        """Task number and version: #125-V3. The same on the screen, in the link and in the downloaded file name."""
-        return f'{self.task.number or "#" + str(self.task_id)}-V{self.number}'
+        """Task number and version: #125-V3. Only the work itself is a version; references are #125-R1 and the client's own photos
+        #125-O1. The same on the screen, in the link and in the downloaded file name."""
+        return f'{self.task.number or "#" + str(self.task_id)}-{self.short}'
 
     @property
     def download_name(self) -> str:

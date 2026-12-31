@@ -116,10 +116,26 @@ class ImageTests(StudioBase):
 
     def test_every_file_is_named_by_task_and_version(self):
         a, (one, two) = self.two_in_review()
-        self.assertEqual((one.code, two.code), (f'{a.number}-V2', f'{a.number}-V3'))     # V1 is the client's own photo
+        self.assertEqual((one.code, two.code), (f'{a.number}-V1', f'{a.number}-V2'))     # the client's own photo does not take a version
         resp = self.web(self.u['sales']).get(reverse('crm:studio_file', args=[one.pk]) + '?dl=1')
-        self.assertIn(f'{a.number.lstrip("#")}-V2-poster-1.jpg', resp['Content-Disposition'])
+        self.assertIn(f'{a.number.lstrip("#")}-V1-poster-1.jpg', resp['Content-Disposition'])
         self.assertEqual(body(resp), open(svc.storage.get_storage()._path(one.storage_key), 'rb').read())   # the untouched original
+
+    def test_only_the_work_is_numbered_as_versions(self):
+        """References and the client's photos have their own numbers (R1, O1), so the first draft is always V1 and a production
+        file carries on the same V series."""
+        a = self.tasks(self.submit(n=1))[0]
+        original = a.versions.get()
+        self.assertEqual(original.code, f'{a.number}-O1')
+        self.assign(a)
+        svc.transition(a, 'editing', self.editor)
+        ref1 = svc.upload_version(a, self.editor, photo('ref-1.jpg'), kind='reference')
+        ref2 = svc.upload_version(a, self.editor, photo('ref-2.jpg'), kind='reference')
+        draft = svc.upload_version(a, self.editor, photo('draft.jpg', color=(10, 90, 90)))
+        self.assertEqual([ref1.code, ref2.code, draft.code], [f'{a.number}-R1', f'{a.number}-R2', f'{a.number}-V1'])
+        page = self.web(self.u['sales']).get(reverse('crm:studio_detail', args=[a.pk])).content.decode()
+        self.assertIn('>V1</span>', page)
+        self.assertIn('>R2</span>', page)
 
     def test_the_client_decides_picture_by_picture_and_the_draft_follows(self):
         a, (one, two) = self.two_in_review()

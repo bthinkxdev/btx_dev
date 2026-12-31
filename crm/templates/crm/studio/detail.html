@@ -75,7 +75,7 @@
           {% for v in versions %}
             <button type="button" role="tab" @click="sel = {{ v.pk }}; cmp = false" :aria-selected="sel === {{ v.pk }}" class="relative shrink-0 overflow-hidden rounded-lg border-2" :class="sel === {{ v.pk }} ? 'border-brand-500' : 'border-transparent'" title="{{ v.label }}{% if v.superseded_at %} (replaced){% endif %}">
               {% if v.is_image %}<img src="{% url 'crm:studio_thumb' v.pk %}" alt="{{ v.label }}" class="h-16 w-16 object-cover" loading="lazy">{% else %}<span class="flex h-16 w-16 flex-col items-center justify-center bg-gray-100 text-gray-500 dark:bg-gray-800">{% icon 'document' 22 %}<span class="mt-0.5 text-[10px] uppercase">{{ v.media }}</span></span>{% endif %}
-              <span class="absolute left-0 top-0 rounded-br bg-black/60 px-1 text-[10px] font-semibold text-white">V{{ v.number }}</span>
+              <span class="absolute left-0 top-0 rounded-br bg-black/60 px-1 text-[10px] font-semibold text-white">{{ v.short }}</span>
               <span class="absolute inset-x-0 bottom-0 truncate px-1 text-center text-[10px] text-white {% if v.decision == 'approved' or v.is_final %}bg-success-600/90{% elif v.decision == 'rejected' %}bg-error-600/90{% elif v.kind == 'final' %}bg-brand-600/90{% else %}bg-black/55{% endif %}">{% if v.decision == 'approved' or v.is_final %}Approved{% elif v.decision == 'rejected' %}Changes asked{% elif v.can_decide %}Needs your OK{% elif v.kind == 'final' %}Final file{% else %}{{ v.label }}{% endif %}</span>
             </button>
           {% endfor %}
