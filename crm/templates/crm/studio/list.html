@@ -3,7 +3,7 @@
 {% block page_header %}
 <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
   <div><h1 class="page-title">{% if is_client %}My work{% else %}All tasks{% endif %} <span class="ml-1 text-base font-normal text-gray-500 dark:text-gray-400">({{ total }})</span></h1>
-    <p class="muted mt-1">{% if is_client %}Tap any item to see how it is going.{% else %}Each item is tracked on its own.{% endif %}</p></div>
+    <p class="muted mt-1">{% if is_client %}Tap any item to see how it is going.{% else %}Each item is tracked on its own.{% endif %}{% if hiding %} Cancelled ones are hidden: search, or open <a class="btn-link" href="?quick=cancelled">Cancelled</a>.{% endif %}</p></div>
   <div class="flex flex-wrap gap-2">
     {% include "crm/studio/_share.html" with share_title="Work list" %}
     {% if not is_client %}<a href="{% url 'crm:studio_home' %}" class="btn btn-secondary">Overview</a>{% endif %}
@@ -13,10 +13,6 @@
 {% endblock %}
 {% block content %}
 <div class="card">
-  <div class="chip-row flex flex-wrap gap-2 px-5 pt-4">
-    <a href="{{ request.path }}" class="chip {% if not request.GET.quick %}chip-active{% else %}chip-inactive{% endif %}">All</a>
-    {% for key, label in quick_filters %}<a href="?quick={{ key }}" class="chip {% if request.GET.quick == key %}chip-active{% else %}chip-inactive{% endif %}">{{ label }}</a>{% endfor %}
-  </div>
   {% include "crm/components/list_toolbar.html" with search_placeholder=search_placeholder %}
   {% if object_list %}
   <ul class="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">{% for a in object_list %}{% include "crm/studio/_card.html" with a=a %}{% endfor %}</ul>

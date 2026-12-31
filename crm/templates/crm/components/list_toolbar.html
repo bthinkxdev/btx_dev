@@ -1,5 +1,5 @@
 {% load crm_tags %}
-{# Search (debounced 300 ms), quick filters, filter selects, saved filters, export (Part 2.7). #}
+{# Search (debounced 300 ms), quick filters, filter selects, saved filters, export (Part 2.7). On a phone: search and Filters on one line, then one sideways-scrolling chip row that starts with Clear. #}
 <div class="space-y-3 border-b border-gray-100 px-5 py-4 dark:border-gray-800">
   <form method="get" class="flex flex-col gap-3 lg:flex-row lg:items-start" data-filter-form x-data="{ f: {% if active_filters %}true{% else %}false{% endif %} }">
     {% if request.GET.quick %}<input type="hidden" name="quick" value="{{ request.GET.quick }}">{% endif %}
@@ -31,7 +31,7 @@
       <noscript><button class="btn btn-secondary">Apply</button></noscript>
     </div>
     {% endif %}
-    <div class="flex flex-wrap items-center gap-2 lg:ml-auto">
+    <div class="flex flex-wrap items-center gap-2 max-sm:hidden lg:ml-auto lg:shrink-0 lg:flex-nowrap">
       {% if any_filter %}<a href="{{ request.path }}{% if request.GET.view %}?view={{ request.GET.view }}{% endif %}" class="btn btn-secondary">Clear all</a>{% endif %}
       {% if can_export and total %}
         <div class="relative max-sm:hidden" x-data="{ o: false }" @click.outside="o = false">
@@ -48,8 +48,9 @@
     <div class="chip-row"><span class="chip chip-active">{{ date_range.label|capfirst }}: {{ date_range.start|date:"d-M-Y"|default:"…" }} – {{ date_range.end|date:"d-M-Y"|default:"…" }}
       <a href="{% qs from='' to='' on='' %}" class="ml-1" aria-label="Remove date range">×</a></span></div>
   {% endif %}
-  {% if quick_filters or saved_filters %}
+  {% if quick_filters or saved_filters or any_filter %}
     <div class="chip-row" role="group" aria-label="Quick filters">
+      {% if any_filter %}<a href="{{ request.path }}{% if request.GET.view %}?view={{ request.GET.view }}{% endif %}" class="chip chip-clear sm:hidden" aria-label="Clear all filters">{% icon 'x' 14 %} Clear</a>{% endif %}
       {% for key, label in quick_filters %}
         <a href="{% if request.GET.quick == key %}{% qs quick='' %}{% else %}{% qs quick=key %}{% endif %}"
            class="chip {% if request.GET.quick == key %}chip-active{% else %}chip-inactive{% endif %}">{{ label }}</a>
