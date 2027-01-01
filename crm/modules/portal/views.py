@@ -19,6 +19,16 @@ def account(request):
 
 
 @staff_required
+def invoice_detail(request, pk):
+    if not permissions.is_client(request.user):
+        raise Http404
+    ctx = svc.invoice_detail(request.user, pk)
+    if ctx is None:
+        raise Http404
+    return render(request, 'crm/portal/invoice.html', ctx)
+
+
+@staff_required
 def invoice_pdf(request, pk):
     if not permissions.is_client(request.user):
         raise Http404

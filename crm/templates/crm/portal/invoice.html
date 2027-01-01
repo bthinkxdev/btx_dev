@@ -1,0 +1,102 @@
+{% extends "crm/base.html" %}{% load crm_tags %}
+{% block title %}Invoice {{ invoice.number }}{% endblock %}
+{% block page_header %}
+<div class="mb-6 flex flex-wrap items-start justify-between gap-3">
+  <div>
+    <h1 class="page-title">Invoice {{ invoice.number }}</h1>
+    <p class="muted mt-1">{{ invoice.customer_name|default:invoice.client.display_name }} · {{ invoice.invoice_date|d }}</p>
+  </div>
+  <div class="flex flex-wrap gap-2">
+    <a class="btn btn-secondary" href="{% url 'crm:client_invoice_pdf' invoice.pk %}" target="_blank" rel="noopener">{% icon 'eye' 16 %} View invoice</a>
+    <a class="btn btn-primary" href="{% url 'crm:client_invoice_pdf' invoice.pk %}?download=1">{% icon 'download' 16 %} Download invoice</a>
+  </div>
+</div>
+{% endblock %}
+{% block content %}
+<div class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Status</p><p class="mt-1.5">{% status_badge invoice %}</p></div>
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Total</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ invoice.grand_total|inr }}</p></div>
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">Paid</p><p class="text-title-sm mt-1 font-bold text-gray-800 dark:text-white/90">{{ invoice.collected|inr }}</p></div>
+  <div class="card p-4"><p class="text-theme-xs text-gray-500">To pay</p><p class="text-title-sm mt-1 font-bold {% if invoice.balance > 0 %}{% if invoice.is_overdue %}text-error-600{% else %}text-gray-800 dark:text-white/90{% endif %}{% else %}text-success-600{% endif %}">{{ invoice.balance|inr }}</p>{% if invoice.is_overdue %}<p class="text-theme-xs text-error-600">{{ invoice.days_overdue }} day{{ invoice.days_overdue|pluralize }} past the due date</p>{% endif %}</div>
+</div>
+
+<div class="mb-5 grid grid-cols-1 gap-5 lg:grid-cols-3">
+  <section class="card lg:col-span-1" aria-labelledby="h-det">
+    <div class="card-header"><h2 id="h-det" class="card-title">Details</h2></div>
+    <dl class="grid grid-cols-2 gap-x-4 gap-y-3 p-5 text-sm">
+      <div><dt class="dl-label">Invoice date</dt><dd class="dl-value">{{ invoice.invoice_date|d }}</dd></div>
+      <div><dt class="dl-label">Due date</dt><dd class="dl-value">{{ invoice.due_date|d }}</dd></div>
+      {% if invoice.contract %}<div><dt class="dl-label">Contract</dt><dd class="dl-value">{{ invoice.contract.number }}</dd></div>{% endif %}
+      {% if invoice.po_number %}<div><dt class="dl-label">PO number</dt><dd class="dl-value">{{ invoice.po_number }}</dd></div>{% endif %}
+      {% if invoice.milestone_ref %}<div class="col-span-2"><dt class="dl-label">For</dt><dd class="dl-value">{{ invoice.milestone_ref }}</dd></div>{% endif %}
+      <div class="col-span-2 pt-2"><dt class="dl-label">Billed to</dt><dd class="dl-value">{{ invoice.customer_name|default:invoice.client.display_name }}{% if invoice.billing_address %}<span class="mt-0.5 block whitespace-pre-line font-normal text-gray-500">{{ invoice.billing_address }}</span>{% endif %}{% if invoice.customer_gstin %}<span class="mt-0.5 block font-normal text-gray-500">GSTIN {{ invoice.customer_gstin }}</span>{% endif %}</dd></div>
+    </dl>
+  </section>
+
+  <section class="card lg:col-span-2" aria-labelledby="h-items">
+    <div class="card-header"><h2 id="h-items" class="card-title">Items</h2></div>
+    <div class="table-wrap"><table class="data-table responsive-cards">
+      <thead><tr><th class="th">Item</th><th class="th text-right">Qty</th><th class="th text-right">Rate</th><th class="th text-right">Amount</th></tr></thead>
+      <tbody>{% for l in lines %}
+        <tr>
+          <td class="td" data-label="Item"><span class="td-strong whitespace-pre-line">{{ l.description }}</span>{% if l.sac_code or l.tax %}<span class="block text-theme-xs text-gray-500">{% if l.sac_code %}SAC {{ l.sac_code }}{% endif %}{% if l.sac_code and l.tax %} · {% endif %}{% if l.tax %}GST {{ l.tax_rate|floatformat:"-2" }}%{% endif %}</span>{% endif %}</td>
+          <td class="td text-right whitespace-nowrap" data-label="Qty">{{ l.quantity|floatformat:"-2" }} {{ l.unit }}</td>
+          <td class="td text-right whitespace-nowrap" data-label="Rate">{{ l.unit_price|inr }}</td>
+          <td class="td text-right whitespace-nowrap font-medium" data-label="Amount">{{ l.taxable_value|inr }}</td>
+        </tr>{% endfor %}
+      </tbody>
+    </table></div>
+    <dl class="ml-auto w-full max-w-sm space-y-1.5 border-t border-gray-100 p-5 text-sm dark:border-gray-800">
+      <div class="flex justify-between"><dt class="text-gray-500">Subtotal</dt><dd>{{ invoice.subtotal|inr }}</dd></div>
+      {% if invoice.discount_total %}<div class="flex justify-between"><dt class="text-gray-500">Discount</dt><dd>−{{ invoice.discount_total|inr }}</dd></div>{% endif %}
+      {% if invoice.cgst_total %}<div class="flex justify-between"><dt class="text-gray-500">CGST</dt><dd>{{ invoice.cgst_total|inr }}</dd></div>{% endif %}
+      {% if invoice.sgst_total %}<div class="flex justify-between"><dt class="text-gray-500">SGST</dt><dd>{{ invoice.sgst_total|inr }}</dd></div>{% endif %}
+      {% if invoice.igst_total %}<div class="flex justify-between"><dt class="text-gray-500">IGST</dt><dd>{{ invoice.igst_total|inr }}</dd></div>{% endif %}
+      {% if invoice.round_off %}<div class="flex justify-between"><dt class="text-gray-500">Round off</dt><dd>{{ invoice.round_off|inr }}</dd></div>{% endif %}
+      <div class="flex justify-between border-t border-gray-100 pt-1.5 font-semibold text-gray-800 dark:border-gray-800 dark:text-white/90"><dt>Total</dt><dd>{{ invoice.grand_total|inr }}</dd></div>
+      {% if invoice.collected %}<div class="flex justify-between"><dt class="text-gray-500">Paid</dt><dd>−{{ invoice.collected|inr }}</dd></div>{% endif %}
+      {% if invoice.tds_withheld %}<div class="flex justify-between"><dt class="text-gray-500">TDS deducted by you</dt><dd>−{{ invoice.tds_withheld|inr }}</dd></div>{% endif %}
+      {% if invoice.credit_noted %}<div class="flex justify-between"><dt class="text-gray-500">Credit notes</dt><dd>−{{ invoice.credit_noted|inr }}</dd></div>{% endif %}
+      <div class="flex justify-between border-t border-gray-100 pt-1.5 font-semibold dark:border-gray-800 {% if invoice.balance > 0 %}text-gray-800 dark:text-white/90{% else %}text-success-600{% endif %}"><dt>To pay</dt><dd>{{ invoice.balance|inr }}</dd></div>
+    </dl>
+  </section>
+</div>
+
+<section class="card mb-5" aria-labelledby="h-rcpt">
+  <div class="card-header"><h2 id="h-rcpt" class="card-title">Payments and receipts</h2></div>
+  {% if checking %}
+  <ul class="divide-y divide-gray-100 border-b border-gray-100 dark:divide-gray-800 dark:border-gray-800">{% for p in checking %}
+    <li class="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
+      <div><p class="font-medium text-gray-800 dark:text-white/90">{{ p.amount|inr }} · {{ p.payment_date|d }}</p><p class="text-theme-xs text-gray-500">We are checking this payment. Its receipt appears here once it is confirmed.</p></div>
+      {% badge 'pending' 'Being checked' %}
+    </li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% if receipts %}
+  <div class="table-wrap"><table class="data-table responsive-cards">
+    <thead><tr><th class="th">Receipt</th><th class="th">Paid on</th><th class="th">Method</th><th class="th">Reference</th><th class="th text-right">Amount</th><th class="th"><span class="sr-only">Receipt</span></th></tr></thead>
+    <tbody>{% for a in receipts %}{% with p=a.payment %}
+      <tr>
+        <td class="td" data-label="Receipt"><a class="td-strong hover:text-brand-500" href="{% url 'crm:client_receipt_pdf' p.pk %}" target="_blank" rel="noopener">{{ p.receipt_number|default:"Receipt" }}</a></td>
+        <td class="td whitespace-nowrap" data-label="Paid on">{{ p.payment_date|d }}</td>
+        <td class="td" data-label="Method">{{ p.get_method_display }}</td>
+        <td class="td break-all" data-label="Reference">{{ p.reference_number|default:"—" }}</td>
+        <td class="td text-right whitespace-nowrap font-medium" data-label="Amount">{{ a.total|inr }}{% if a.total != p.amount %}<span class="block text-theme-xs font-normal text-gray-500">of {{ p.amount|inr }} paid</span>{% endif %}</td>
+        <td class="td text-right whitespace-nowrap" data-label=""><a class="btn btn-secondary btn-sm" href="{% url 'crm:client_receipt_pdf' p.pk %}" target="_blank" rel="noopener">{% icon 'eye' 16 %} View</a> <a class="btn btn-secondary btn-sm" href="{% url 'crm:client_receipt_pdf' p.pk %}?download=1">{% icon 'download' 16 %} Receipt</a></td>
+      </tr>{% endwith %}{% endfor %}
+    </tbody>
+  </table></div>
+  {% elif not checking %}<p class="px-5 pb-5 text-sm text-gray-500">No payments against this invoice yet.</p>{% endif %}
+</section>
+
+{% if invoice.notes or invoice.terms %}
+<section class="card mb-5" aria-labelledby="h-notes">
+  <div class="card-header"><h2 id="h-notes" class="card-title">Notes</h2></div>
+  <div class="space-y-3 p-5 text-sm text-gray-600 dark:text-gray-300">
+    {% if invoice.notes %}<p class="whitespace-pre-line">{{ invoice.notes }}</p>{% endif %}
+    {% if invoice.terms %}<div><p class="dl-label">Terms</p><p class="whitespace-pre-line">{{ invoice.terms }}</p></div>{% endif %}
+  </div>
+</section>
+{% endif %}
+<p class="muted text-sm">A question about this invoice? Reply to the invoice email or call us, and we will sort it out.</p>
+{% endblock %}

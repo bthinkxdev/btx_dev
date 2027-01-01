@@ -554,6 +554,7 @@ UP_PARENTS = {  # pages the names cannot place: parents to try, nearest first
     'desk_goals': ('desk_home',),
     'desk_plan': ('desk_home',),
     'bee_chat': ('bee_chats', 'desk_home'),
+    'client_invoice': ('client_account',),
 }
 
 

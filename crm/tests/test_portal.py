@@ -107,3 +107,40 @@ class ClientReceiptTests(PortalCase):
         p = self.pay(self.make_invoice(Decimal('10000')))
         self.client.force_login(self.them)
         self.assertEqual(self.client.get(reverse('crm:client_receipt_pdf', args=[p.pk])).status_code, 404)
+
+
+class ClientInvoiceDetailTests(PortalCase):
+    pay = ClientReceiptTests.pay
+
+    def test_the_invoice_page_shows_items_totals_and_its_receipts(self):
+        inv = self.make_invoice(Decimal('10000'))
+        p = self.pay(inv)
+        inv.refresh_from_db()
+        self.client.force_login(self.me)
+        r = self.client.get(reverse('crm:client_invoice', args=[inv.pk]))
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual([a.payment_id for a in r.context['receipts']], [p.pk])
+        self.assertContains(r, inv.lines.first().description)
+        self.assertContains(r, reverse('crm:client_invoice_pdf', args=[inv.pk]) + '?download=1')
+        self.assertContains(r, reverse('crm:client_receipt_pdf', args=[p.pk]) + '?download=1')
+        self.assertContains(r, 'UTR-PORTAL')
+        self.assertContains(self.client.get(reverse('crm:client_account')), reverse('crm:client_invoice', args=[inv.pk]))
+
+    def test_a_payment_being_checked_is_listed_without_a_receipt(self):
+        inv = self.make_invoice(Decimal('10000'))
+        p = self.pay(inv, verify=False)
+        self.client.force_login(self.me)
+        r = self.client.get(reverse('crm:client_invoice', args=[inv.pk]))
+        self.assertEqual(r.context['receipts'], [])
+        self.assertEqual([x.pk for x in r.context['checking']], [p.pk])
+        self.assertNotContains(r, reverse('crm:client_receipt_pdf', args=[p.pk]))
+
+    def test_no_one_else_sees_the_invoice_page(self):
+        inv = self.make_invoice(Decimal('10000'))
+        draft = self.make_invoice(Decimal('5000'), issue=False)
+        self.client.force_login(self.them)
+        self.assertEqual(self.client.get(reverse('crm:client_invoice', args=[inv.pk])).status_code, 404)
+        self.client.force_login(self.me)
+        self.assertEqual(self.client.get(reverse('crm:client_invoice', args=[draft.pk])).status_code, 404)
+        self.client.force_login(self.u['owner'])
+        self.assertEqual(self.client.get(reverse('crm:client_invoice', args=[inv.pk])).status_code, 404)

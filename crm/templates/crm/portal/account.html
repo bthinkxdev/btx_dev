@@ -36,13 +36,13 @@
     <thead><tr><th class="th">Invoice</th><th class="th">Date</th><th class="th">Due</th><th class="th text-right">Total</th><th class="th text-right">To pay</th><th class="th">Status</th><th class="th"><span class="sr-only">Download</span></th></tr></thead>
     <tbody>{% for i in invoices %}
       <tr>
-        <td class="td" data-label="Invoice"><a class="td-strong hover:text-brand-500" href="{% url 'crm:client_invoice_pdf' i.pk %}" target="_blank" rel="noopener">{{ i.number }}</a>{% if clients|length > 1 %}<span class="block text-theme-xs">{{ i.client.display_name }}</span>{% endif %}</td>
+        <td class="td" data-label="Invoice"><a class="td-strong hover:text-brand-500" href="{% url 'crm:client_invoice' i.pk %}">{{ i.number }}</a>{% if clients|length > 1 %}<span class="block text-theme-xs">{{ i.client.display_name }}</span>{% endif %}</td>
         <td class="td whitespace-nowrap" data-label="Date">{{ i.invoice_date|d }}</td>
         <td class="td whitespace-nowrap" data-label="Due">{{ i.due_date|d }}</td>
         <td class="td text-right whitespace-nowrap" data-label="Total">{{ i.grand_total|inr }}</td>
         <td class="td text-right whitespace-nowrap font-medium" data-label="To pay">{{ i.balance|inr }}</td>
         <td class="td" data-label="Status">{% status_badge i %}</td>
-        <td class="td text-right" data-label=""><a class="btn btn-secondary btn-sm" href="{% url 'crm:client_invoice_pdf' i.pk %}?download=1">{% icon 'download' 16 %} PDF</a></td>
+        <td class="td text-right whitespace-nowrap" data-label=""><a class="btn btn-secondary btn-sm" href="{% url 'crm:client_invoice' i.pk %}">{% icon 'eye' 16 %} Details</a> <a class="btn btn-secondary btn-sm" href="{% url 'crm:client_invoice_pdf' i.pk %}?download=1">{% icon 'download' 16 %} PDF</a></td>
       </tr>{% endfor %}
     </tbody>
   </table></div>
@@ -61,11 +61,12 @@
   {% endif %}
   {% if payments %}
   <div class="table-wrap"><table class="data-table responsive-cards">
-    <thead><tr><th class="th">Receipt</th><th class="th">Date</th><th class="th">Method</th><th class="th text-right">Amount</th><th class="th"><span class="sr-only">Download</span></th></tr></thead>
+    <thead><tr><th class="th">Receipt</th><th class="th">Date</th><th class="th">For</th><th class="th">Method</th><th class="th text-right">Amount</th><th class="th"><span class="sr-only">Download</span></th></tr></thead>
     <tbody>{% for p in payments %}
       <tr>
         <td class="td" data-label="Receipt"><a class="td-strong hover:text-brand-500" href="{% url 'crm:client_receipt_pdf' p.pk %}" target="_blank" rel="noopener">{{ p.receipt_number|default:"Receipt" }}</a></td>
         <td class="td whitespace-nowrap" data-label="Date">{{ p.payment_date|d }}</td>
+        <td class="td" data-label="For">{% for a in p.allocations.all %}{% if not a.reversed_at %}<a class="hover:text-brand-500 block" href="{% url 'crm:client_invoice' a.invoice_id %}">{{ a.invoice.number }}</a>{% endif %}{% empty %}<span class="text-gray-400">Advance</span>{% endfor %}</td>
         <td class="td" data-label="Method">{{ p.get_method_display }}</td>
         <td class="td text-right whitespace-nowrap font-medium" data-label="Amount">{{ p.amount|inr }}{% if p.status != 'verified' %}<span class="block text-theme-xs">{{ p.get_status_display }}</span>{% endif %}</td>
         <td class="td text-right" data-label=""><a class="btn btn-secondary btn-sm" href="{% url 'crm:client_receipt_pdf' p.pk %}?download=1">{% icon 'download' 16 %} Receipt</a></td>

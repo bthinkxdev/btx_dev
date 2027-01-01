@@ -28,6 +28,22 @@ def get_invoice(user, pk):
     return invoices(clients_of(user)).filter(pk=pk).first()
 
 
+def invoice_detail(user, pk) -> dict | None:
+    """One issued invoice with its items and the payments against it, or None if it is not this login's."""
+    inv = get_invoice(user, pk)
+    if inv is None:
+        return None
+    allocs = list(inv.allocations.filter(reversed_at__isnull=True).select_related('payment')
+                  .order_by('payment__payment_date', 'payment__pk'))
+    return {
+        'invoice': inv,
+        'lines': list(inv.lines.all()),
+        'receipts': [a for a in allocs if a.payment.status in P_COUNTED],  # a payment still being checked has no allocation yet
+        'checking': list(inv.direct_payments.filter(status__in=(P_PENDING, P_REVIEW)).order_by('payment_date', 'pk')),
+        'multi_client': len(clients_of(user)) > 1,
+    }
+
+
 def amount_due(user):
     """What this login's clients still have to pay on issued invoices."""
     return (invoices(clients_of(user)).filter(status__in=INV_OPEN, balance__gt=0).aggregate(t=Sum('balance'))['t'] or ZERO)
@@ -45,7 +61,7 @@ def account(user) -> dict:
     open_inv = inv.filter(status__in=INV_OPEN, balance__gt=0)
     overdue = [i for i in open_inv if i.is_overdue]
     payments = (Payment.objects.filter(client__in=clients, status__in=P_COUNTED).select_related('client')
-                .order_by('-payment_date', '-pk'))
+                .prefetch_related('allocations__invoice').order_by('-payment_date', '-pk'))
     checking = (Payment.objects.filter(client__in=clients, status__in=(P_PENDING, P_REVIEW)).select_related('client')
                 .order_by('-payment_date', '-pk'))
     contracts = (Contract.objects.filter(client__in=clients, status__in=SHOWN_CONTRACTS).select_related('client')
