@@ -13,10 +13,13 @@ from __future__ import annotations
 from decimal import Decimal
 
 from django.urls import reverse
+from django.utils import timezone
 
 from crm.models import Client, Lead, LeadSource, Service
 
 from .base import CrmTestCase, days
+
+FOLLOW_UP = (timezone.localtime() + days(7)).strftime('%Y-%m-%dT10:00')  # a form refuses a follow-up in the past
 
 
 class LeadCrudTest(CrmTestCase):
@@ -27,7 +30,7 @@ class LeadCrudTest(CrmTestCase):
             'name': 'Test Lead', 'phone': '+919812345678', 'email': '', 'company': 'Test Co', 'city': 'Kochi',
             'state': '32', 'services': [self.service.pk], 'budget_min': '', 'budget_max': '', 'value': '25000',
             'expected_close_date': '', 'decision_maker': '', 'source': src.pk, 'campaign': '', 'referrer': '',
-            'priority': 'warm', 'next_follow_up_at': '2027-01-01T10:00', 'notes': '', 'tags': [],
+            'priority': 'warm', 'next_follow_up_at': FOLLOW_UP, 'notes': '', 'tags': [],
         })
         self.assertEqual(r.status_code, 302, r.context['form'].errors if r.status_code == 200 else '')
         self.assertTrue(Lead.objects.filter(name='Test Lead').exists())
@@ -40,7 +43,7 @@ class LeadCrudTest(CrmTestCase):
             'name': 'Blank Value Lead', 'phone': '+919812345679', 'email': '', 'company': '', 'city': '',
             'state': '32', 'services': [self.service.pk], 'budget_min': '', 'budget_max': '', 'value': '',
             'expected_close_date': '', 'decision_maker': '', 'source': src.pk, 'campaign': '', 'referrer': '',
-            'priority': 'warm', 'next_follow_up_at': '2027-01-01T10:00', 'notes': '', 'tags': [],
+            'priority': 'warm', 'next_follow_up_at': FOLLOW_UP, 'notes': '', 'tags': [],
         })
         self.assertEqual(r.status_code, 302)
         lead = Lead.objects.get(name='Blank Value Lead')
@@ -58,7 +61,7 @@ class LeadCrudTest(CrmTestCase):
             'name': 'Edit Me', 'phone': '+919812345680', 'email': '', 'company': '', 'city': '', 'state': '32',
             'services': [self.service.pk], 'budget_min': '', 'budget_max': '2000', 'value': '', 'expected_close_date': '',
             'decision_maker': '', 'source': lead.source_id, 'campaign': '', 'referrer': '', 'priority': 'warm',
-            'next_follow_up_at': '2027-01-01T10:00', 'notes': '', 'tags': [], 'row_version': lead.row_version,
+            'next_follow_up_at': FOLLOW_UP, 'notes': '', 'tags': [], 'row_version': lead.row_version,
         })
         self.assertNotEqual(r.status_code, 500)
         self.assertEqual(r.status_code, 302, r.context['form'].errors if r.status_code == 200 else '')
@@ -185,7 +188,7 @@ class LeadPackageValueTests(CrmTestCase):
         data = {'name': 'Pack Lead', 'phone': '+919812340001', 'email': '', 'company': '', 'city': '', 'state': '32',
                 'services': [s.pk for s in services], 'budget_min': '', 'budget_max': '', 'value': value,
                 'expected_close_date': '', 'decision_maker': '', 'source': self.src.pk, 'campaign': '', 'referrer': '',
-                'priority': 'warm', 'next_follow_up_at': '2027-01-01T10:00', 'notes': '', 'tags': [], **extra}
+                'priority': 'warm', 'next_follow_up_at': FOLLOW_UP, 'notes': '', 'tags': [], **extra}
         r = self.client.post(url, data)
         self.assertEqual(r.status_code, 302, r.context['form'].errors if r.status_code == 200 else '')
 
