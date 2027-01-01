@@ -209,8 +209,8 @@ class JournalList(ListPage):
     title = 'Journal entries'
     search_fields = ('number__icontains', 'narration__icontains', 'source_id')
     select_related = ('created_by', 'posted_by')
-    default_sort = '-entry_date'
-    sort_fields = {'date': 'entry_date', 'amount': 'total_debit'}
+    default_sort = '-date'
+    sort_fields = {'date': ('entry_date', 'Date'), 'amount': ('total_debit', 'Amount')}
     filters = [Filter('status', 'Status', JournalEntry.STATUSES),
                Filter('source_type', 'Source', lambda r: [(s, s.replace('_', ' ').capitalize()) for s in
                                                           JournalEntry.objects.values_list('source_type', flat=True).distinct().order_by('source_type')]),

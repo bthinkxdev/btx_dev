@@ -30,6 +30,7 @@ class EmployeeList(ListPage):
     search_fields = ('name__icontains', 'code__icontains', 'work_email__icontains', 'designation__icontains')
     select_related = ('department', 'manager')
     default_sort = 'name'
+    sort_fields = {'name': ('name', 'Name'), 'joined': ('joining_date', 'Joining date'), 'code': ('code', 'Employee code')}
     filters = [Filter('status', 'Status', EMPLOYEE_STATUSES),
                Filter('department', 'Department', lambda r: [(d.pk, d.name) for d in Department.objects.all()], lookup='department_id')]
     quick_filters = {'active': ('Active', lambda qs, r: qs.exclude(status='exited')),

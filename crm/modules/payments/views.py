@@ -41,7 +41,8 @@ class LinkList(ListPage):
     search_fields = ('code__icontains', 'client__display_name__icontains', 'description__icontains',
                      'quotation__number__icontains', 'invoice__number__icontains')
     select_related = ('client', 'owner', 'quotation', 'invoice')
-    sort_fields = {'amount': 'amount', 'expires': 'expires_at', 'created': 'created_at'}
+    default_sort = '-created'
+    sort_fields = {'created': ('created_at', 'Created'), 'expires': ('expires_at', 'Expires'), 'amount': ('amount', 'Amount')}
     filters = [Filter('status', 'Status', LINK_STATUSES), Filter('client', 'Client', _client_choices, lookup='client_id')]
     quick_filters = {
         'mine': ('Mine', lambda qs, r: qs.filter(owner=r.user)),
@@ -244,8 +245,8 @@ class PaymentList(ListPage):
     search_fields = ('receipt_number__icontains', 'client__display_name__icontains', 'reference_number__icontains',
                      'provider_payment_id__icontains')
     select_related = ('client', 'link', 'invoice', 'submitted_by', 'verified_by')
-    default_sort = '-payment_date'
-    sort_fields = {'date': 'payment_date', 'amount': 'amount'}
+    default_sort = '-date'
+    sort_fields = {'date': ('payment_date', 'Payment date'), 'amount': ('amount', 'Amount')}
     filters = [Filter('status', 'Status', PAYMENT_STATUSES), Filter('method', 'Method', METHODS),
                Filter('kind', 'Type', [('gateway', 'Gateway'), ('manual', 'Manual')]),
                Filter('client', 'Client', _client_choices, lookup='client_id')]
@@ -478,6 +479,8 @@ def allocate_payment(request, pk):
 
 class RefundList(ListPage):
     model = Refund
+    default_sort = '-created'
+    sort_fields = {'created': ('created_at', 'Requested'), 'amount': ('amount', 'Amount')}
     module = 'refunds'
     template_name = 'crm/payments/refund_list.html'
     title = 'Refunds'
@@ -522,6 +525,8 @@ def refund_action(request, pk, action):
 
 class GatewayEventList(ListPage):
     model = GatewayEvent
+    default_sort = '-received'
+    sort_fields = {'received': ('received_at', 'Received')}
     module = 'payments'
     action = 'approve'
     template_name = 'crm/payments/event_list.html'

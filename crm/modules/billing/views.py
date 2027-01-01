@@ -49,8 +49,9 @@ class InvoiceList(ListPage):
     title = 'Invoices'
     search_fields = ('number__icontains', 'client__display_name__icontains', 'customer_name__icontains', 'po_number__icontains')
     select_related = ('client', 'owner')
-    default_sort = '-id'
-    sort_fields = {'date': 'invoice_date', 'due': 'due_date', 'total': 'grand_total', 'balance': 'balance'}
+    default_sort = '-date'
+    sort_fields = {'date': ('invoice_date', 'Invoice date'), 'due': ('due_date', 'Due date'), 'number': ('number', 'Invoice number'),
+                   'total': ('grand_total', 'Total'), 'balance': ('balance', 'Balance')}
     filters = [Filter('status', 'Status', INVOICE_STATUSES), Filter('client', 'Client', _client_choices, lookup='client_id'),
                Filter('age', 'Overdue', [(k, f'{k} days') for k in BUCKETS],
                       apply=lambda qs, v, r: _overdue(*BUCKETS[v])(qs, v, r))]
@@ -378,6 +379,8 @@ def invoice_bulk_remind(request):
 
 class CreditNoteList(ListPage):
     model = CreditNote
+    default_sort = '-date'
+    sort_fields = {'date': ('note_date', 'Date'), 'total': ('total', 'Amount')}
     module = 'invoices'
     template_name = 'crm/billing/credit_note_list.html'
     title = 'Credit notes'
@@ -439,6 +442,8 @@ def advances(request):
 
 class TdsList(ListPage):
     model = TdsReceivable
+    default_sort = '-created'
+    sort_fields = {'created': ('created_at', 'Added'), 'certificate': ('certificate_date', 'Certificate date'), 'amount': ('amount', 'Amount')}
     module = 'payments'
     template_name = 'crm/billing/tds_list.html'
     title = 'TDS receivable'

@@ -96,9 +96,10 @@ class LeadList(ListPage):
     code_prefix = 'L'
     select_related = ('owner', 'source', 'closed_by')
     prefetch_related = ('services',)
-    default_sort = '-created_at'
-    sort_fields = {'name': 'name', 'next': 'next_follow_up_at', 'value': 'value', 'created': 'created_at',
-                   'last': 'last_activity_at', 'stage': 'stage'}
+    default_sort = '-created'
+    sort_fields = {'created': ('created_at', 'Added'), 'next': ('next_follow_up_at', 'Next follow-up'),
+                   'last': ('last_activity_at', 'Last interaction'), 'value': ('value', 'Value'), 'name': ('name', 'Name'),
+                   'stage': ('stage', 'Stage')}
     quick_filters = QUICK
     export_name = 'leads'
     export_columns = [

@@ -341,20 +341,21 @@ def qs(context, **kwargs):
 
 @register.simple_tag(takes_context=True)
 def sort_link(context, field, label):
+    """A sortable column heading. It shows the sort in force, the list's default included; a click on another column sorts
+    by it in its natural first direction (A to Z, or latest and highest first), a second click reverses it."""
     request = context['request']
-    current = request.GET.get('sort', '')
+    current = context.get('current_sort', request.GET.get('sort', ''))
     if current == field:
-        new, arrow = '-' + field, ' ↑'
+        new, state, mark = '-' + field, 'ascending', '↑'
     elif current == '-' + field:
-        new, arrow = field, ' ↓'
+        new, state, mark = field, 'descending', '↓'
     else:
-        new, arrow = field, ''
+        new, state, mark = context.get('sort_first', {}).get(field, field), 'none', '↕'
     params = request.GET.copy()
     params['sort'] = new
     params.pop('page', None)
-    return format_html('<a href="?{}" class="inline-flex items-center gap-1 hover:text-gray-700 dark:hover:text-gray-200" '
-                       'aria-sort="{}">{}{}</a>', params.urlencode(),
-                       'ascending' if arrow == ' ↑' else ('descending' if arrow == ' ↓' else 'none'), label, arrow)
+    return format_html('<a href="?{}" class="sort-link{}" aria-sort="{}" title="Sort by {}">{}<span aria-hidden="true">{}</span></a>',
+                       params.urlencode(), ' is-active' if state != 'none' else '', state, label.lower(), label, mark)
 
 
 @register.filter

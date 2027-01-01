@@ -1,0 +1,13 @@
+{% load crm_tags %}{# The list's Sort menu: every offered sort in both directions, the one in force ticked. #}
+<div class="relative shrink-0" x-data="{ o: false }" @click.outside="o = false" @keydown.escape="o = false">
+  <button type="button" class="btn btn-secondary" @click="o = !o" :aria-expanded="o" aria-haspopup="true" aria-label="Sort: {{ sort_label }}" title="Sort: {{ sort_label }}">
+    {% icon 'swap' 16 %}<span class="max-sm:hidden max-w-52 truncate">{{ sort_label|default:"Sort" }}</span>
+  </button>
+  <div x-show="o" x-cloak class="shadow-theme-lg absolute right-0 z-99 mt-2 max-h-96 w-64 overflow-y-auto rounded-xl border border-gray-200 bg-white p-2 dark:border-gray-800 dark:bg-gray-900" role="menu">
+    <p class="px-3 pt-1 pb-2 text-theme-xs font-medium text-gray-500 dark:text-gray-400">Sort by</p>
+    {% for o in sort_options %}
+    <a role="menuitem" href="{% qs sort=o.value %}" class="menu-dropdown-item {% if o.active %}menu-dropdown-item-active{% else %}menu-dropdown-item-inactive{% endif %} justify-between"{% if o.active %} aria-current="true"{% endif %}>
+      <span>{{ o.label }}</span>{% if o.active %}{% icon 'check' 16 %}{% endif %}</a>
+    {% endfor %}
+  </div>
+</div>

@@ -32,8 +32,8 @@ class ExpenseList(ListPage):
     title = 'Expenses and bills'
     search_fields = ('number__icontains', 'description__icontains', 'vendor__name__icontains', 'bill_number__icontains')
     select_related = ('vendor', 'employee', 'category', 'project')
-    default_sort = '-bill_date'
-    sort_fields = {'date': 'bill_date', 'total': 'total', 'due': 'due_date'}
+    default_sort = '-date'
+    sort_fields = {'date': ('bill_date', 'Bill date'), 'due': ('due_date', 'Due date'), 'total': ('total', 'Amount')}
     filters = [Filter('status', 'Status', EXPENSE_STATUSES), Filter('kind', 'Type', EXPENSE_KINDS),
                Filter('category', 'Category', _cats, lookup='category_id'),
                Filter('vendor', 'Vendor', lambda r: [(v.pk, v.name) for v in Vendor.objects.all()[:300]], lookup='vendor_id')]
@@ -225,6 +225,7 @@ class VendorList(ListPage):
     title = 'Vendors'
     search_fields = ('name__icontains', 'gstin__icontains', 'pan__icontains')
     default_sort = 'name'
+    sort_fields = {'name': ('name', 'Name'), 'created': ('created_at', 'Added')}
     filters = [Filter('status', 'Status', Vendor.STATUSES)]
     export_name = 'vendors'
     export_columns = [('Name', 'name'), ('GSTIN', 'gstin'), ('State', 'state'), ('TDS section', 'tds_section'), ('Status', 'status')]

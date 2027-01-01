@@ -27,7 +27,8 @@ class CareerList(ListPage):
     template_name = 'crm/careers/list.html'
     title = 'Job openings'
     search_fields = ('title__icontains', 'department__icontains', 'location__icontains')
-    default_sort = 'sort_order'
+    default_sort = 'order'
+    sort_fields = {'order': ('sort_order', 'Display order'), 'created': ('created_at', 'Posted'), 'title': ('title', 'Title')}
     filters = [
         Filter('state', 'Status', [('live', 'Live on website'), ('draft', 'Draft')],
                apply=lambda qs, v, r: qs.filter(is_published=v == 'live')),
@@ -93,7 +94,8 @@ class ApplicationList(ListPage):
     template_name = 'crm/careers/applications.html'
     title = 'Job applications'
     search_fields = ('full_name__icontains', 'email__icontains', 'phone__icontains', 'job__title__icontains')
-    default_sort = '-created_at'
+    default_sort = '-created'
+    sort_fields = {'created': ('created_at', 'Applied'), 'name': ('full_name', 'Name')}
     quick_filters = {'new': ('New', lambda qs, r: qs.filter(status='new'))}
     filters = [
         Filter('status', 'Status', JobApplication.STATUS_CHOICES),
@@ -248,7 +250,8 @@ class InterviewList(ListPage):
     title = 'Interviews'
     search_fields = ('application__full_name__icontains', 'application__email__icontains',
                      'application__job__title__icontains', 'round_name__icontains')
-    default_sort = 'scheduled_at'
+    default_sort = 'when'
+    sort_fields = {'when': ('scheduled_at', 'Interview time'), 'created': ('created_at', 'Scheduled on')}
     quick_filters = {
         'upcoming': ('Upcoming', lambda qs, r: qs.filter(status='scheduled', scheduled_at__gte=timezone.now())),
         'today': ('Today', lambda qs, r: qs.filter(status='scheduled', scheduled_at__date=timezone.localdate())),

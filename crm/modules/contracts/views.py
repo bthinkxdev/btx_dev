@@ -31,7 +31,8 @@ class ContractList(ListPage):
     title = 'Contracts'
     search_fields = ('number__icontains', 'title__icontains', 'client__display_name__icontains')
     select_related = ('client', 'owner')
-    sort_fields = {'end': 'end_date', 'start': 'start_date'}
+    default_sort = '-start'
+    sort_fields = {'start': ('start_date', 'Start date'), 'end': ('end_date', 'End date'), 'created': ('created_at', 'Added')}
     filters = [Filter('status', 'Status', CONTRACT_STATUSES)]
     quick_filters = {
         'active': ('Active', lambda qs, r: qs.filter(status='active')),

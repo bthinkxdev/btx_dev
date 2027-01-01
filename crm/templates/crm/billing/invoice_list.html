@@ -23,7 +23,7 @@
   <div class="table-wrap"><table class="data-table responsive-cards">
     <thead class="border-b border-gray-100 dark:border-gray-800"><tr>
       {% if can_remind %}<th class="th w-10"><input type="checkbox" class="form-checkbox-box" data-bulk-all aria-label="Select all"></th>{% endif %}
-      <th class="th">Number</th><th class="th">Client</th><th class="th">{% sort_link 'date' 'Issued' %}</th><th class="th">{% sort_link 'due' 'Due' %}</th><th class="th text-right">{% sort_link 'total' 'Total' %}</th><th class="th text-right">Paid</th><th class="th text-right">TDS</th><th class="th text-right">{% sort_link 'balance' 'Balance' %}</th><th class="th">Status</th><th class="th"></th></tr></thead>
+      <th class="th">{% sort_link 'number' 'Number' %}</th><th class="th">Client</th><th class="th">{% sort_link 'date' 'Issued' %}</th><th class="th">{% sort_link 'due' 'Due' %}</th><th class="th text-right">{% sort_link 'total' 'Total' %}</th><th class="th text-right">Paid</th><th class="th text-right">TDS</th><th class="th text-right">{% sort_link 'balance' 'Balance' %}</th><th class="th">Status</th><th class="th"></th></tr></thead>
     <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
     {% for i in object_list %}
       <tr data-href="{% url 'crm:invoice_detail' i.pk %}" class="hover:bg-gray-50 dark:hover:bg-white/3">

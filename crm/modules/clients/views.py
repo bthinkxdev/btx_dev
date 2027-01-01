@@ -31,8 +31,8 @@ class ClientList(ListPage):
     title = 'Clients'
     search_fields = ('display_name__icontains', 'legal_name__icontains', 'gstin__iexact', 'email__icontains', 'phone__contains')
     select_related = ('owner',)
-    default_sort = '-created_at'
-    sort_fields = {'name': 'display_name', 'created': 'created_at'}
+    default_sort = '-created'
+    sort_fields = {'created': ('created_at', 'Added'), 'name': ('display_name', 'Client name')}
     filters = [
         Filter('status', 'Status', CLIENT_STATUSES),
         Filter('owner', 'Owner', _owner_choices, lookup='owner_id'),
@@ -264,6 +264,8 @@ class ServiceList(ListPage):
     title = 'Service catalogue'
     search_fields = ('name__icontains', 'category__icontains', 'sac_code__icontains')
     default_sort = 'category'
+    sort_fields = {'category': ('category', 'Category'), 'name': ('name', 'Name'), 'price': ('default_price', 'Price'),
+                   'created': ('created_at', 'Added')}
     filters = [Filter('active', 'Status', [('1', 'Active'), ('0', 'Inactive')], apply=lambda qs, v, r: qs.filter(is_active=v == '1'))]
     export_name = 'services'
     export_columns = [('Name', 'name'), ('Code', 'code'), ('Category', 'category'), ('SAC/HSN', 'sac_code'),

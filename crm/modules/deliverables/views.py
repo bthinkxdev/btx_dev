@@ -217,8 +217,8 @@ class DeliverableList(ListPage):
     title = 'Deliverables'
     select_related = ('client', 'assignee', 'plan', 'plan__account_owner', 'reviewer')
     search_fields = ('title', 'client__display_name', 'delivery_note')
-    default_sort = 'due_date'
-    sort_fields = {'due': 'due_date', 'client': 'client__display_name', 'status': 'status'}
+    default_sort = 'due'
+    sort_fields = {'due': ('due_date', 'Due date'), 'client': ('client__display_name', 'Client'), 'status': ('status', 'Status')}
     export_name = 'deliverables'
     export_columns = [('Client', 'client.display_name'), ('Deliverable', 'title'), ('Promised for', 'original_due_date'),
                       ('Due now', 'due_date'), ('Status', lambda d: d.get_status_display()), ('Assignee', lambda d: _name(d.assignee)),

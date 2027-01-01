@@ -34,7 +34,9 @@ class ProjectList(ListPage):
     title = 'Projects'
     search_fields = ('code__icontains', 'name__icontains', 'client__display_name__icontains')
     select_related = ('client', 'manager')
-    sort_fields = {'due': 'due_date', 'start': 'start_date'}
+    default_sort = '-created'
+    sort_fields = {'created': ('created_at', 'Added'), 'start': ('start_date', 'Start date'), 'due': ('due_date', 'Due date'),
+                   'name': ('name', 'Name')}
     filters = [Filter('status', 'Status', PROJECT_STATUSES)]
     quick_filters = {'active': ('Active', lambda qs, r: qs.filter(status='active')),
                      'mine': ('I manage', lambda qs, r: qs.filter(manager=r.user)),
@@ -297,8 +299,8 @@ class TaskList(ListPage):
     title = 'Tasks'
     search_fields = ('title__icontains', 'project__code__icontains', 'project__name__icontains')
     select_related = ('project', 'assignee')
-    default_sort = 'due_date'
-    sort_fields = {'due': 'due_date', 'priority': 'priority'}
+    default_sort = 'due'
+    sort_fields = {'due': ('due_date', 'Due date'), 'created': ('created_at', 'Added'), 'priority': ('priority', 'Priority')}
     filters = [Filter('status', 'Status', TASK_STATUSES), Filter('priority', 'Priority', TASK_PRIORITIES),
                Filter('project', 'Project', lambda r: [(p.pk, str(p)) for p in Project.objects.filter(status__in=['planned', 'active', 'on_hold'])],
                       lookup='project_id')]
@@ -501,6 +503,8 @@ def blocker_action(request, pk):
 
 class TicketList(ListPage):
     model = Ticket
+    default_sort = '-created'
+    sort_fields = {'created': ('created_at', 'Opened'), 'sla': ('sla_due_at', 'Reply due'), 'priority': ('priority', 'Priority')}
     module = 'tickets'
     template_name = 'crm/projects/ticket_list.html'
     title = 'Support tickets'

@@ -21,7 +21,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import redirect_to_login
 from django.core.paginator import EmptyPage, Paginator
 from django.db import models
-from django.db.models import Q
+from django.db.models import F, Q
 from django.http import Http404, HttpResponse, StreamingHttpResponse
 from django.shortcuts import redirect
 from django.utils import timezone
@@ -129,8 +129,8 @@ class ListPage(PermissionMixin, View):
     code_prefix: str = ''             # e.g. 'L': "L-12" or "12" in the search box finds record 12
     filters: list = []
     quick_filters: dict = {}          # key -> (label, callable(qs, request))
-    sort_fields: dict = {}            # param -> order_by expression
-    default_sort = '-id'
+    sort_fields: dict = {}            # key -> (field path, label): the Sort menu and the sortable column headers
+    default_sort = ''                 # a sort_fields key; '-' first for newest, largest or Z first. Empty: newest record first.
     select_related: tuple = ()
     prefetch_related: tuple = ()
     export_columns: list = []         # [(header, callable(obj) or attr path)]
@@ -214,13 +214,32 @@ class ListPage(PermissionMixin, View):
                            'label': str(self.model._meta.get_field(field_name).verbose_name) if field else key}
         return qs
 
-    def apply_sort(self, qs):
+    def current_sort(self) -> str:
+        """The sort in force: the one asked for in the address if it is offered, else the list's default."""
         sort = self.request.GET.get('sort', '')
-        key = sort.lstrip('-')
-        if key in self.sort_fields:
-            expr = self.sort_fields[key]
-            return qs.order_by(('-' if sort.startswith('-') else '') + expr, '-pk')
-        return qs.order_by(self.default_sort, '-pk') if self.default_sort else qs
+        return sort if sort.lstrip('-') in self.sort_fields else self.default_sort
+
+    def apply_sort(self, qs):
+        sort = self.current_sort()
+        key, desc = sort.lstrip('-'), sort.startswith('-')
+        if key not in self.sort_fields:
+            return qs.order_by('-pk')
+        field = F(self.sort_fields[key][0])
+        # Records without the value (no due date yet) go last either way; equal values keep the same direction by record.
+        return qs.order_by(field.desc(nulls_last=True) if desc else field.asc(nulls_last=True), '-pk' if desc else 'pk')
+
+    def sort_options(self) -> list[dict]:
+        """The Sort menu: both directions of every offered sort, in words that fit the kind of value. Text starts A to Z,
+        dates and amounts start latest or highest; `first` is what a click on that column's header does first."""
+        current = self.current_sort()
+        options = []
+        for key, (path, label) in self.sort_fields.items():
+            desc_words, asc_words, text = _sort_words(self.model, path)
+            pair = [(key, asc_words), (f'-{key}', desc_words)] if text else [(f'-{key}', desc_words), (key, asc_words)]
+            for value, words in pair:
+                options.append({'key': key, 'value': value, 'label': f'{label}: {words}', 'active': value == current,
+                                'first': pair[0][0]})
+        return options
 
     def get_filtered(self):
         return self.apply_sort(self.apply_filters(self.base_queryset()))
@@ -244,6 +263,7 @@ class ListPage(PermissionMixin, View):
         except (EmptyPage, ValueError, TypeError):
             page = paginator.page(paginator.num_pages if request.GET.get('page') else 1)
         from django.shortcuts import render
+        sort_options = self.sort_options()
         ctx = {
             'page_obj': page, 'object_list': page.object_list, 'paginator': paginator, 'total': paginator.count,
             'filters': [(f, f.choices(request)) for f in self.filters], 'active_filters': self.active_filters,
@@ -253,6 +273,9 @@ class ListPage(PermissionMixin, View):
             'date_range': self.date_range,
             'can_export': permissions.has_perm(request.user, self.module, 'export') and bool(self.export_columns),
             'pdf_max_rows': list_pdf.MAX_ROWS,
+            'current_sort': self.current_sort(), 'sort_options': sort_options,
+            'sort_label': next((o['label'] for o in sort_options if o['active']), ''),
+            'sort_first': {o['key']: o['first'] for o in sort_options},
             'title': self.title, 'saved_filters': self.saved_filters(),
         }
         ctx.update(self.extra_context(qs))
@@ -342,6 +365,23 @@ class ListPage(PermissionMixin, View):
             out.append(f'{str(rng["label"]).capitalize()}: {rng["start"]:%d-%b-%Y} to {rng["end"]:%d-%b-%Y}' if rng['start'] and rng['end']
                        else f'{str(rng["label"]).capitalize()}: ' + (f'from {rng["start"]:%d-%b-%Y}' if rng['start'] else f'up to {rng["end"]:%d-%b-%Y}'))
         return out
+
+
+def _sort_words(model, path: str) -> tuple[str, str, bool]:
+    """(descending words, ascending words, is text) for a sort on this field: dates latest/earliest, amounts highest/lowest,
+    text and choices Z-A/A-Z."""
+    field = None
+    try:
+        for part in path.split('__'):
+            field = model._meta.get_field(part)
+            model = field.related_model or model
+    except Exception:  # noqa: BLE001 - an annotation or unusual path: plain wording
+        field = None
+    if isinstance(field, (models.DateField, models.DateTimeField)):
+        return 'latest first', 'earliest first', False
+    if isinstance(field, (models.DecimalField, models.IntegerField, models.FloatField)) and not field.choices:
+        return 'highest first', 'lowest first', False
+    return 'Z to A', 'A to Z', True
 
 
 def _raw(obj, accessor):

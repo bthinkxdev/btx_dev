@@ -149,7 +149,8 @@ class RegistrationList(ListPage):
     title = 'Webinar registrations'
     search_fields = ('registration__name__icontains', 'registration__email__icontains',
                      'registration__phone__icontains', 'registration__business_name__icontains')
-    default_sort = '-created_at'
+    default_sort = '-created'
+    sort_fields = {'created': ('created_at', 'Registered'), 'next': ('next_follow_up_at', 'Next follow-up')}
     quick_filters = {
         'paid': ('Paid seats', lambda qs, r: qs.filter(registration__status='paid')),
         'followup': ('Not paid', lambda qs, r: qs.exclude(registration__status='paid')),

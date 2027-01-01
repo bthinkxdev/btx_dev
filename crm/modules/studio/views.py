@@ -144,8 +144,9 @@ class WorkList(ListPage):
     title = 'All tasks'
     search_fields = ('number__icontains', 'title__icontains', 'client__display_name__icontains', 'requirement__number__icontains')
     select_related = ('client', 'assignee', 'coordinator', 'requirement')
-    default_sort = '-last_activity_at'
-    sort_fields = {'updated': 'last_activity_at', 'deadline': 'deadline', 'client': 'client__display_name', 'created': 'created_at'}
+    default_sort = '-updated'
+    sort_fields = {'updated': ('last_activity_at', 'Last update'), 'created': ('created_at', 'Created'), 'deadline': ('deadline', 'Deadline'),
+                   'client': ('client__display_name', 'Client')}
     staff_filters = [
         Filter('status', 'Status', [(k, l) for k, l in STATUSES if k not in svc.RETIRED_STATUSES]),
         Filter('category', 'Kind of work', CATEGORIES),

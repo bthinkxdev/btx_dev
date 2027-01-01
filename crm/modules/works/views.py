@@ -23,7 +23,8 @@ class WorkList(ListPage):
     template_name = 'crm/works/list.html'
     title = 'Our works'
     search_fields = ('title__icontains', 'short_description__icontains', 'stack__name__icontains')
-    default_sort = 'sort_order'
+    default_sort = 'order'
+    sort_fields = {'order': ('sort_order', 'Display order'), 'created': ('created_at', 'Added')}
     quick_filters = {'featured': ('Featured', lambda qs, r: qs.filter(is_featured=True))}
     filters = [
         Filter('state', 'Status', [('live', 'Live on website'), ('hidden', 'Hidden')],

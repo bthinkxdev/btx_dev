@@ -2038,3 +2038,27 @@ a.task-hero-client:hover { color: var(--brand); }
 .dark .cal-chip.is-late { color: var(--color-error-400); }
 .cal-chip.is-done, .cal-card.is-done { opacity: .55; }
 .cal-chip.is-done { text-decoration: line-through; }
+
+/* =====================================================================================
+   Sortable column headings: a faint ↕ says "click to sort"; the column in force is darker with a brand arrow
+   ===================================================================================== */
+.sort-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.sort-link:hover {
+  color: var(--ink);
+}
+.sort-link > span {
+  font-size: 0.9em;
+  opacity: 0.35;
+}
+.sort-link.is-active {
+  color: var(--ink);
+}
+.sort-link.is-active > span {
+  color: var(--brand);
+  opacity: 1;
+}

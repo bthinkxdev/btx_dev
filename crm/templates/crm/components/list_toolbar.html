@@ -12,6 +12,7 @@
         <span class="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-gray-500 dark:text-gray-400">{% icon 'search' 18 %}</span>
         <input type="search" name="q" value="{{ q }}" placeholder="{{ search_placeholder|default:'Search…' }}" aria-label="Search" class="form-input pl-11" data-debounce-submit>
       </div>
+      {% if sort_options %}<div class="sm:hidden">{% include "crm/components/sort_menu.html" %}</div>{% endif %}
       {% if filters %}
       <button type="button" class="btn btn-secondary shrink-0 sm:hidden" @click="f = !f" :aria-expanded="f" aria-controls="filter-group">
         {% icon 'filter' 16 %} Filters{% if active_filters %} <span class="badge badge-brand">{{ active_filters|length }}</span>{% endif %}
@@ -33,6 +34,7 @@
     {% endif %}
     <div class="flex flex-wrap items-center gap-2 max-sm:hidden lg:ml-auto lg:shrink-0 lg:flex-nowrap">
       {% if any_filter %}<a href="{{ request.path }}{% if request.GET.view %}?view={{ request.GET.view }}{% endif %}" class="btn btn-secondary">Clear all</a>{% endif %}
+      {% if sort_options %}{% include "crm/components/sort_menu.html" %}{% endif %}
       {% if can_export and total %}
         <div class="relative max-sm:hidden" x-data="{ o: false }" @click.outside="o = false">
           <button type="button" class="btn btn-secondary" @click="o = !o">{% icon 'download' 16 %} Export</button>

@@ -409,7 +409,8 @@ class InboxList(ListPage):
     template_name = 'crm/leads/inbox.html'
     title = 'Inbound inbox'
     select_related = ('source', 'lead')
-    default_sort = '-received_at'
+    default_sort = '-received'
+    sort_fields = {'received': ('received_at', 'Received')}
     search_fields = ('raw_body__icontains', 'external_id__icontains', 'last_error__icontains')
     quick_filters = {
         'attention': ('Needs attention', lambda qs, r: qs.filter(status__in=['failed', 'review'])),

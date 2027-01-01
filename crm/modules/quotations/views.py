@@ -33,8 +33,9 @@ class QuotationList(ListPage):
     search_fields = ('number__icontains', 'title__icontains', 'customer_name__icontains', 'client__display_name__icontains',
                      'lead__name__icontains', 'lead__company__icontains')
     select_related = ('client', 'lead', 'owner')
-    default_sort = '-id'
-    sort_fields = {'date': 'quotation_date', 'total': 'grand_total', 'valid': 'valid_until', 'sent': 'sent_at'}
+    default_sort = '-date'
+    sort_fields = {'date': ('quotation_date', 'Quotation date'), 'valid': ('valid_until', 'Valid until'), 'sent': ('sent_at', 'Sent'),
+                   'total': ('grand_total', 'Total')}
     filters = [Filter('status', 'Status', QUOTATION_STATUSES)]
     quick_filters = {
         'mine': ('Mine', lambda qs, r: qs.filter(owner=r.user)),
