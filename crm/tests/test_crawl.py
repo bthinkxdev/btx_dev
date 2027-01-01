@@ -199,7 +199,7 @@ class CrawlTest(CrmTestCase):
         return out
 
     EXTRA = ['?tab=tasks', '?tab=milestones', '?tab=time', '?tab=activity', '?tab=payroll', '?tab=attendance', '?tab=leave',
-             '?export=csv', '?view=board', '?preset=fy', '?quick=overdue', '?tab=log', '?status=failed']
+             '?export=csv', '?export=pdf', '?view=board', '?preset=fy', '?quick=overdue', '?tab=log', '?status=failed']
 
     def test_no_page_errors_for_any_role(self):
         """Also: wherever a page offers Up (the page it belongs to), that page opens for the same person."""

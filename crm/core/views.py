@@ -27,7 +27,7 @@ from django.shortcuts import redirect
 from django.utils import timezone
 from django.views import View
 
-from . import audit, permissions
+from . import audit, list_pdf, permissions
 
 PER_PAGE_CHOICES = (10, 25, 50, 100)
 
@@ -231,7 +231,7 @@ class ListPage(PermissionMixin, View):
     def get(self, request, *args, **kwargs):
         qs = self.get_filtered()
         fmt = request.GET.get('export')
-        if fmt in ('csv', 'xlsx'):
+        if fmt in ('csv', 'xlsx', 'pdf') and self.export_columns:       # a list with nothing to export just shows the page
             return self.export(qs, fmt)
         try:
             per_page = int(request.GET.get('per_page', 25))
@@ -252,6 +252,7 @@ class ListPage(PermissionMixin, View):
             'any_filter': bool(self.active_filters or request.GET.get('q') or request.GET.get('quick') or self.date_range),
             'date_range': self.date_range,
             'can_export': permissions.has_perm(request.user, self.module, 'export') and bool(self.export_columns),
+            'pdf_max_rows': list_pdf.MAX_ROWS,
             'title': self.title, 'saved_filters': self.saved_filters(),
         }
         ctx.update(self.extra_context(qs))
@@ -285,6 +286,13 @@ class ListPage(PermissionMixin, View):
                 yield [_cell(obj, acc) for _, acc in self.export_columns]
 
         stamp = timezone.localtime().strftime('%Y%m%d-%H%M')
+        if fmt == 'pdf':
+            raw = [[_raw(obj, acc) for _, acc in self.export_columns] for obj in qs[:list_pdf.MAX_ROWS]]
+            data = list_pdf.build(title=self.title or self.export_name.replace('-', ' ').capitalize(), headers=headers, rows=raw,
+                                  total=count, filters=self.filter_summary(), exported_by=request.user.get_full_name() or request.user.username)
+            resp = HttpResponse(data, content_type='application/pdf')
+            resp['Content-Disposition'] = f'attachment; filename="{self.export_name}-{stamp}.pdf"'
+            return resp
         if fmt == 'xlsx':
             from openpyxl import Workbook
             wb = Workbook(write_only=True)
@@ -316,15 +324,40 @@ class ListPage(PermissionMixin, View):
         return resp
 
 
-def _cell(obj, accessor):
+    def filter_summary(self) -> list[str]:
+        """The filters behind this list in words, for the top of the PDF: 'Search: acme', 'Unpaid', 'Status: Issued'."""
+        out, get = [], self.request.GET
+        quick = get.get('quick', '')
+        if quick in self.quick_filters:
+            out.append(str(self.quick_filters[quick][0]))
+        if get.get('q', '').strip():
+            out.append(f'Search: {get["q"].strip()}')
+        for flt in self.filters:
+            value = getattr(self, 'active_filters', {}).get(flt.name)
+            if value:
+                label = next((str(lab) for val, lab in flt.choices(self.request) if val == value), value)
+                out.append(f'{flt.label}: {label}')
+        rng = getattr(self, 'date_range', None)
+        if rng:
+            out.append(f'{str(rng["label"]).capitalize()}: {rng["start"]:%d-%b-%Y} to {rng["end"]:%d-%b-%Y}' if rng['start'] and rng['end']
+                       else f'{str(rng["label"]).capitalize()}: ' + (f'from {rng["start"]:%d-%b-%Y}' if rng['start'] else f'up to {rng["end"]:%d-%b-%Y}'))
+        return out
+
+
+def _raw(obj, accessor):
+    """The value behind an export column, before it is turned into text."""
     if callable(accessor):
-        value = accessor(obj)
-    else:
-        value = obj
-        for part in accessor.split('.'):
-            value = getattr(value, part, '') if value is not None else ''
-            if callable(value) and not hasattr(value, 'all'):
-                value = value()
+        return accessor(obj)
+    value = obj
+    for part in accessor.split('.'):
+        value = getattr(value, part, '') if value is not None else ''
+        if callable(value) and not hasattr(value, 'all'):
+            value = value()
+    return value
+
+
+def _cell(obj, accessor):
+    value = _raw(obj, accessor)
     if value is None:
         return ''
     if hasattr(value, 'strftime'):

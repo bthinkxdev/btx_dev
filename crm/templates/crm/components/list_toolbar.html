@@ -36,9 +36,10 @@
       {% if can_export and total %}
         <div class="relative max-sm:hidden" x-data="{ o: false }" @click.outside="o = false">
           <button type="button" class="btn btn-secondary" @click="o = !o">{% icon 'download' 16 %} Export</button>
-          <div x-show="o" x-cloak class="shadow-theme-lg absolute right-0 z-99 mt-2 w-44 rounded-xl border border-gray-200 bg-white p-2 dark:border-gray-800 dark:bg-gray-900">
+          <div x-show="o" x-cloak class="shadow-theme-lg absolute right-0 z-99 mt-2 w-52 rounded-xl border border-gray-200 bg-white p-2 dark:border-gray-800 dark:bg-gray-900">
             <a class="menu-dropdown-item menu-dropdown-item-inactive" href="{% qs export='csv' %}">CSV ({{ total }} rows)</a>
             <a class="menu-dropdown-item menu-dropdown-item-inactive" href="{% qs export='xlsx' %}">Excel ({{ total }} rows)</a>
+            <a class="menu-dropdown-item menu-dropdown-item-inactive" href="{% qs export='pdf' %}">PDF ({% if total > pdf_max_rows %}first {{ pdf_max_rows }} rows{% else %}{{ total }} rows{% endif %})</a>
           </div>
         </div>
       {% endif %}
